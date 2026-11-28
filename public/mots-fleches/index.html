@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mots fléchés · Jeux de Papi</title>
+<meta name="description" content="Les mots fléchés en grand, pour les grands-parents : de grandes cases, la définition écrite en gros, un clavier à l’écran et trois niveaux. Sans publicité ni compte.">
+<link rel="canonical" href="https://jeux-papi.fr/mots-fleches/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Jeux de Papi">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:url" content="https://jeux-papi.fr/mots-fleches/">
+<meta property="og:title" content="Mots fléchés · Jeux de Papi">
+<meta property="og:description" content="Les mots fléchés en grand, avec la définition écrite en gros et trois niveaux. Sans publicité ni compte.">
+<meta property="og:image" content="https://jeux-papi.fr/og/jeux/mots-fleches.jpg">
+<meta property="og:image:alt" content="Mots fléchés, sur Jeux de Papi.">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../lib/kit.css">
+<style>
+  /* The mots fléchés play on a periwinkle blue felt. The grid is printed on a cream newspaper sheet, as in a
+     French magazine: light blue cells that carry their definitions in small print, small black arrows on
+     the edge of the first letter, white cells for the letters. Beside it, a card says the definition of the
+     word he is on in large type, shows that word letter by letter, and holds a keyboard of large keys.
+     Yellow is the word he is on, green a word found. */
+  :root {
+    --felt-top: #7088C8; --felt: #28386F; --shade: 28,36,82; --accent: #3D55A0;
+    --paper: #FBF7EC; --ink: #1D2B45; --rule: #2B3545; --line: #B9C0C8;
+    --tile: #D3E3F4; --tile-edge: #8FB0D2; --arrow: #16202F;
+    --pen: #1D4FA0; --given: #14171A; --word: #FFF0B8; --cur: #FFD45E; --ring: #8A6500;
+    --found: #DDF0DB; --found-tile: #BFE3C3; --green: #1B6E3A; --wrong: #C4122F;
+    --c: 56px; --cw: 56px; --f: 34px; --pad: 14px; --gap: 26px;
+  }
+  #title svg { width: 32px; height: 32px; }
+  button.game { --accent: #3D55A0; }
+  button.game:hover { background: #4A63B0; }
+  button.game:active { background: #33488A; }
+  #checkBtn svg { stroke-width: 2.4; }
+  #say { padding-block: clamp(10px, 3vh - 8px, 28px) clamp(8px, 6vh - 32px, 32px); }
+
+  /* A window too small for the grid scrolls to the rest of it. */
+  #table { position: relative; overflow: auto; display: flex; touch-action: pan-x pan-y; }
+  #desk { margin: auto; display: flex; align-items: flex-start; gap: var(--gap); padding: var(--pad); }
+  #desk.stack { flex-direction: column; align-items: stretch; }
+  .paper { position: relative; background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 30%), var(--paper); color: var(--ink);
+    border-radius: 6px; box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 18px 40px rgba(0,0,0,.32), 0 3px 8px rgba(0,0,0,.22); }
+  #sheet { flex: none; padding: 8px; }
+
+  /* The grid: a frame of two rules, as in a newspaper. */
+  #board { position: relative; width: calc(var(--cols) * var(--cw) + 4px); height: calc(var(--rows) * var(--c) + 4px);
+    border: 2px solid var(--rule); box-shadow: 0 0 0 3px var(--paper), 0 0 0 4px var(--rule); border-radius: 2px; background: #FFFEF9; }
+  #grid { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--cols), var(--cw)); grid-auto-rows: var(--c); }
+  #arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+  #arrows path { fill: var(--arrow); stroke: none; }
+  #arrows path.stem { fill: none; stroke: var(--arrow); stroke-linecap: square; stroke-linejoin: miter; }
+  .cell, .clue { position: relative; box-shadow: inset -1px -1px 0 var(--line); cursor: pointer; }
+  .cell { display: flex; align-items: center; justify-content: center; font: 600 var(--f)/1 var(--ui); color: var(--pen); }
+  .cell:hover { background-color: #F2F6FB; }
+  /* Three kinds of letters. His own, in blue pen: he can change them. The letters of the game, printed in
+     bold black ink with a small printed corner. The letters of a word found, on green: they are right and stay. */
+  .cell.given { color: var(--given); font-weight: 700; background-image: linear-gradient(315deg, #A9B2BF 0 calc(var(--c) * .11), transparent calc(var(--c) * .11)); }
+  .cell.given.aid { background-image: none; }
+  .cell.found { background-color: var(--found); color: #17402B; }
+  /* The word he is on: soft yellow, inside one gold frame (#run). The cell where the next letter goes: deep
+     yellow with a dark edge, and a line to write on while it is empty. */
+  .cell.word { background-color: var(--word); }
+  .cell.word.found { background-color: #CDE9C8; }
+  .cell.cur, .cell.word.found.cur { background-color: var(--cur); box-shadow: inset 0 0 0 3px #5A4300; z-index: 2; }
+  .cell.cur.blank::before { content: ""; position: absolute; left: 26%; right: 26%; bottom: 17%; height: max(3px, calc(var(--c) * .07)); border-radius: 3px; background: #5A4300; }
+  #run { display: none; position: absolute; z-index: 4; pointer-events: none; border: 3px solid var(--ring); border-radius: 8px;
+    box-shadow: 0 0 0 2px #FFFEF9, 0 5px 14px rgba(60,44,0,.34); }
+  /* A letter of the hint keeps a small gold corner. */
+  .cell.aid::after { content: ""; position: absolute; right: 3px; top: 3px; width: calc(var(--c) * .2); height: calc(var(--c) * .2);
+    background: linear-gradient(225deg, #E0A526 50%, transparent 50%); border-radius: 0 3px 0 0; }
+  /* « Vérifier »: a letter that does not go is struck in red on a pale red, kindly, until he changes it. */
+  .cell.wrong { background-color: #FBE3E1; color: #8E1F1A; }
+  .cell.wrong.cur { background-color: #F7C9C4; }
+  .cell.wrong::before, #strip button.wrong::after, .gg > i.x::after { content: ""; position: absolute; left: 18%; right: 18%; top: 50%; height: 3px; border-radius: 2px; background: var(--wrong); rotate: -35deg; }
+  .ch { position: relative; z-index: 1; }
+
+  /* A blue cell holds one or two definitions, printed small as in a magazine, centred, a long
+     word cut with a hyphen. Two definitions are stacked with a rule between them: the one on top goes to the
+     right, the one under it goes down. Each takes the largest type that fits its cell (fitPrint), a little
+     narrowed so more letters fit a line. The definition of the word he is on is yellow like its word, the
+     definition of a word found green. The card says it in large type. */
+  .clue { display: flex; flex-direction: column; background: var(--tile); box-shadow: inset -1px -1px 0 var(--tile-edge); }
+  .part, .gp { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; background: var(--tile); color: var(--ink); }
+  .part + .part, .gp + .gp { border-top: 1.5px solid var(--tile-edge); }
+  .print { position: absolute; left: 50%; top: 50%; width: calc((100% - 6px) / .86); transform: translate(-50%, -50%) scaleX(.86); pointer-events: none;
+    font: 600 var(--pf, 10px)/1.06 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; text-align: center; text-rendering: geometricPrecision;
+    overflow-wrap: normal; word-break: normal; hyphens: manual; }
+  .part:hover { background: #C2D8EF; }
+  .part.done, .gp.done { background: var(--found-tile); color: #17402B; }
+  .part.on, .gp.on { background: var(--cur); color: #2A2000; box-shadow: inset 0 0 0 2px var(--ring); }
+  .clue::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; box-shadow: inset -1px -1px 0 var(--tile-edge); }
+
+  /* The win: a stamp, as a newspaper prints « Bravo ». */
+  #stamp { display: none; position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; background: var(--paper); padding: 10px 22px;
+    border: 4px solid var(--accent); border-radius: 14px; color: var(--accent); font: 800 32px/1 var(--ui); letter-spacing: .04em; text-transform: uppercase; rotate: -6deg; }
+  #sheet.wave #stamp { display: block; }
+
+  /* The card, from top to bottom: the words found, the definition of the word he is on in large type, that
+     word letter by letter, then the keyboard. Every size comes
+     from layout(), so the card is as tall as the grid and leaves no hole. */
+  #side { flex: none; width: var(--side); display: flex; flex-direction: column; justify-content: space-between; gap: var(--sg, 8px); padding: var(--py, 12px) 16px; }
+  #sideTop { display: flex; flex-direction: column; gap: 6px; }
+  #sideHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  #kicker { font: 700 var(--t, 20px)/1.2 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  #count { font: 500 var(--t, 20px)/1.2 var(--ui); color: #3F4A5C; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #count b { font-weight: 700; color: var(--green); }
+  #meter { height: 8px; border-radius: 4px; background: #DDE2EA; box-shadow: inset 0 0 0 1px #C3CBD8; overflow: hidden; }
+  #meter i { display: block; height: 100%; width: var(--p, 0%); border-radius: 4px; background: #2F8F5B; }
+  .def { display: flex; align-items: center; gap: 14px; text-align: left; }
+  .badge { flex: none; display: grid; place-items: center; width: var(--bw, 54px); height: var(--bw, 54px); border-radius: 6px; background: var(--tile); box-shadow: inset 0 0 0 2px var(--tile-edge); }
+  .badge svg { width: 68%; height: 68%; fill: none; stroke: var(--arrow); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+  /* The arrow of the definition is the yellow arrow of the grid. */
+  #defBadge { background: var(--cur); box-shadow: inset 0 0 0 3px var(--ring); }
+  #defBadge svg { stroke: #3A2C00; }
+  #def.found #defBadge { background: var(--found-tile); box-shadow: inset 0 0 0 3px #5FAE74; }
+  #def.found #defBadge svg { stroke: var(--green); }
+  #def { min-height: calc(var(--df, 28px) * 2.36 + var(--t, 20px) * 1.2 + 2px); }
+  #defText { margin: 0; font: 700 var(--df, 28px)/1.18 var(--ui); color: var(--ink); overflow-wrap: break-word; }
+  #defMeta { margin: 2px 0 0; font: 500 var(--t, 20px)/1.2 var(--ui); color: #3F4A5C; white-space: nowrap; }
+  /* The word he is on, letter by letter, in the reading order: a word that goes down reads flat here, and the
+     letter he types lands just above the keys. A click on a box moves the yellow cell. */
+  #strip { display: flex; gap: var(--kg, 6px); }
+  #strip button { position: relative; flex: 0 1 var(--sh, 46px); min-width: 0; min-height: 0; height: var(--sh, 46px); padding: 0; justify-content: center; border-radius: 8px;
+    border: 2px solid #A9B4C2; box-shadow: none; background: #FFFEF9; color: var(--pen); font: 600 var(--sf, 26px)/1 var(--ui); }
+  #strip button:hover { background: #F2F6FB; }
+  #strip button:active { transform: none; }
+  #strip button.given { color: var(--given); font-weight: 700; }
+  #strip button.found { background: var(--found); color: #17402B; border-color: #86BF93; }
+  #strip button.wrong { background: #FBE3E1; color: #8E1F1A; border-color: #D9A29D; }
+  #strip button.cur { background: var(--cur); border: 3px solid #5A4300; }
+  #strip button.cur.blank::before { content: ""; position: absolute; left: 24%; right: 24%; bottom: 15%; height: 4px; border-radius: 2px; background: #5A4300; }
+  /* The keyboard: large keys of the newspaper paper in the order of the alphabet, as in the pendu. The
+     keys of the PC work too, so the screen keys are for the hand that hunts each letter with the mouse. */
+  #keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: var(--kg, 6px); }
+  #keys button { min-width: 0; min-height: 0; height: var(--kh, 46px); padding: 0; justify-content: center; border-radius: 10px;
+    font: 700 var(--kf, 24px)/1 var(--ui); color: var(--ink); background: #fff; border-color: #A9B4C2; box-shadow: 0 3px 0 #A9B4C2; }
+  #keys button:hover { background: #EEF3F9; }
+  #keys button:active { background: #DCE6F1; box-shadow: none; }
+  #keys #erase { grid-column: span 4; gap: 6px; font-size: var(--t, 20px); font-weight: 600; }
+  #keys #erase svg { width: 24px; height: 24px; stroke-width: 2.4; }
+  /* A low window: the card is wide and short, so the alphabet takes two rows, A to M and N to Z, and « Effacer »
+     stands at their end, two rows tall. The definition takes one line, and the words found one line with their
+     green line. */
+  #desk.rows2 #side { padding-inline: 14px; }
+  #desk.rows2 #sideTop { flex-direction: row; align-items: center; gap: 12px; }
+  #desk.rows2 #kicker { display: none; }
+  #desk.rows2 #sideHead { order: 2; }
+  #desk.rows2 #meter { flex: 1; }
+  #desk.rows2 #defMeta { line-height: 1.1; }
+  #desk.rows2 #def { min-height: 0; }
+  #desk.rows2 #keys { grid-template-columns: repeat(13, 1fr) 3fr; }
+  #desk.rows2 #keys #erase { grid-column: 14; grid-row: 1 / span 2; height: auto; flex-direction: column; gap: 2px; font-size: 20px; }
+
+  /* ---------- The rules guide ----------
+     Each page: one picture on the periwinkle felt, made of the same paper, cells and arrows as the game, then
+     one or two short sentences. The cells of the guide use their own classes, so only the real grid plays. */
+  #help { --guide-edge: #1D2B45; --guide-more: #3D4A3F; }
+  .guide-pic { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px 22px;
+    margin: 2px 0 12px; padding: 16px; border-radius: 18px; background: radial-gradient(120% 100% at 50% 0%, var(--felt-top), var(--felt) 80%); }
+  .gpaper { position: relative; flex: none; padding: 9px; border-radius: 6px; background: var(--paper); color: var(--ink);
+    box-shadow: 0 10px 24px rgba(0,0,0,.35), 0 2px 6px rgba(0,0,0,.25); }
+  .gg { --gc: 62px; position: relative; display: grid; grid-template-columns: var(--cols); grid-auto-rows: var(--gc); border: 2px solid var(--rule); background: #FFFEF9; }
+  .gg > i { position: relative; display: flex; align-items: center; justify-content: center; font: 600 34px/1 var(--ui); font-style: normal; color: var(--pen);
+    box-shadow: inset -1px -1px 0 var(--line); }
+  /* A grid with holes: each cell has its own frame. */
+  .gg.open { border: 0; background: none; }
+  .gg.open > i { background: #FFFEF9; box-shadow: inset 0 0 0 1px #7C8796; }
+  .gg > i.void { visibility: hidden; }
+  .gg > i.q { flex-direction: column; align-items: stretch; background: var(--tile); }
+  .gg .gp { display: flex; align-items: center; justify-content: center; padding: 2px 4px; text-align: center; font: 600 20px/1.05 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .gg .q.two .gp { font-size: 17px; }
+  .gg > i.p { color: var(--given); font-weight: 700; }
+  .gg > i.f { background: var(--found); color: #17402B; }
+  .gg > i.w { background: var(--word); }
+  .gg > i.k { background: var(--cur); box-shadow: inset 0 0 0 3px #5A4300; }
+  .gg > i.h { z-index: 3; box-shadow: var(--guide-ring); background: #FFF1C7; }
+  .gg > i.x { background: #FBE3E1; color: #8E1F1A; }
+  .gg > i.a { color: var(--given); font-weight: 700; }
+  .gg > i.a::before { content: ""; position: absolute; right: 3px; top: 3px; width: 12px; height: 12px; background: linear-gradient(225deg, #E0A526 50%, transparent 50%); }
+  .gg svg.ga { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 4; }
+  .gg svg.ga path { fill: var(--arrow); }
+  .gcard { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; max-width: 300px; text-align: left; }
+  .gcard b { font: 700 26px/1.15 var(--ui); }
+  .gcard small { font: 500 20px/1.2 var(--ui); color: #3F4A5C; }
+  .gkeys { display: grid; grid-template-columns: repeat(4, 48px); gap: 6px; }
+  .gkeys span { display: grid; place-items: center; height: 48px; border-radius: 9px; background: #fff; border: 2px solid #A9B4C2; box-shadow: 0 3px 0 #A9B4C2; font: 700 24px var(--ui); color: var(--ink); }
+  .gkeys span.here { position: relative; z-index: 3; box-shadow: var(--guide-ring); background: #FFF1C7; }
+  .gkeys .guide-hand { left: 18px; top: 26px; }
+  .gg .guide-hand { z-index: 4; width: 40px; height: 48px; left: 50%; top: 52%; }
+  .garrow { flex: none; width: 54px; height: 40px; fill: none; stroke: #FFFDF6; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+  .guide-btn { flex: none; padding: 6px 48px 6px 22px; }
+  .guide-btn.plain { padding-right: 22px; }
+  .guide-btn > .guide-hand { left: auto; right: -14px; top: 36%; }
+  .guide-pic .guide-btns { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 12px 20px; padding: 0; }
+  .guide-pic.down { flex-direction: column; gap: 4px; } .guide-pic.down .garrow { rotate: 90deg; height: 34px; }
+  html.low .guide-pic { padding: 10px; }
+  html.low .gg { --gc: 54px; }
+
+  @media (max-width: 700px) {
+    #hintBtn, #checkBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
+    #desk { padding: 10px; }
+    #side { padding-inline: 12px; }
+    .guide-pic { padding: 12px 8px; gap: 12px; }
+    .gg { --gc: 50px; } .gg > i { font-size: 28px; } .gg .gp { font-size: 15px; } .gg .q.two .gp { font-size: 13px; }
+    .gcard b { font-size: 22px; }
+    .garrow { width: 40px; }
+    .guide-pic.to-grid { flex-direction: column; gap: 6px; } .to-grid .garrow { rotate: 90deg; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cell { transition: background-color .22s; }
+    #run.glide { transition: left .2s ease-out, top .2s ease-out, width .2s ease-out, height .2s ease-out; }
+    #meter i { transition: width .5s ease-out; }
+    .cell.cur.blank::before, #strip button.cur.blank::before { animation: caret 1.2s ease-in-out infinite; }
+    .cell.just .ch, #strip button.just { animation: pencil .32s ease-out; }
+    .cell.wrong::before { animation: strike .36s ease-out; transform-origin: left; }
+    .cell.aid .ch { animation: aidIn .52s ease-out; }
+    .cell.pop .ch { animation: pop .5s ease-out var(--pd, 0ms) backwards; }
+      #def.new #defText { animation: defIn .36s ease-out; }
+    #sheet.deal .ch, #sheet.deal .print, #sheet.deal #arrows { animation: inkIn .4s ease-out var(--row-delay) backwards; }
+    #sheet.wave .cell .ch { animation: lift .76s ease-in-out var(--delay) both; }
+    #sheet.wave #stamp { animation: stampIn .56s ease-out var(--stamp-delay) backwards; }
+    .cell.shake { animation: shake .36s ease-in-out; }
+  }
+  @keyframes caret { 50% { opacity: .25; } }
+  @keyframes pencil { from { transform: translateY(-5px) scale(1.12); opacity: .2; } 70% { transform: translateY(1px) scale(.98); opacity: 1; } }
+  @keyframes strike { from { scale: 0 1; } }
+  @keyframes aidIn { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } }
+  @keyframes pop { 45% { transform: translateY(-16%) scale(1.18); } }
+  @keyframes defIn { from { opacity: .15; transform: translateY(4px); } }
+  @keyframes inkIn { from { opacity: 0; } }
+  @keyframes lift { 40% { transform: translateY(-14%); color: var(--accent); } }
+  @keyframes shake { 30% { transform: translateX(-3px); } 70% { transform: translateX(3px); } }
+  @keyframes stampIn {
+    from { transform: translateY(-22px) rotate(-7deg) scale(1.22); opacity: 0; }
+    66% { transform: translateY(2px) rotate(1deg) scale(.97); opacity: 1; }
+    to { transform: none; }
+  }
+</style>
+<script src="../lib/zoom.js"></script>
+<script src="../lib/sound.js"></script>
+<script src="../lib/ph.js"></script>
+</head>
+<body>
+<div id="bar">
+  <div id="title"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="3" fill="#FBF7EC" stroke="#28386F" stroke-width="1.4"/><rect x="2.7" y="2.7" width="9.3" height="9.3" fill="#D6E7F5"/><path d="M7 7.4h3.4M9 5.8l1.6 1.6L9 9" fill="none" stroke="#1F3F78" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2.7v18.6M2.7 12h18.6" stroke="#9AA4B0" stroke-width=".9"/><text x="16.6" y="10" text-anchor="middle" font-family="Lexend, Segoe UI, sans-serif" font-weight="700" font-size="7.4" fill="#1D4FA0">R</text><text x="16.6" y="19.4" text-anchor="middle" font-family="Lexend, Segoe UI, sans-serif" font-weight="700" font-size="7.4" fill="#1D4FA0">O</text></svg>Mots fléchés</div>
+  <button id="hintBtn" class="primary" data-icon="bulb" data-auto="no" title="Écrit une lettre juste et dit laquelle"><span class="long">Que jouer maintenant ?</span><span class="short">Que jouer ?</span><span class="tiny">Aide</span></button>
+  <button id="checkBtn" title="Barre en rouge les lettres qui ne vont pas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg><span class="long">Vérifier</span><span class="short">Vérifier</span><span class="tiny">Vérifier</span></button>
+  <span class="spacer"></span>
+  <button id="helpBtn" data-icon="help">Règles</button>
+  <button id="newBtn" class="game">Nouvelle partie</button>
+</div>
+<div id="say"><div id="msg" aria-live="polite"></div></div>
+<div id="table">
+  <div id="desk">
+    <div id="sheet" class="paper">
+      <div id="board"><div id="grid" role="grid" aria-label="Grille de mots fléchés"></div><svg id="arrows" aria-hidden="true"></svg><div id="run" aria-hidden="true"></div><div id="stamp" aria-hidden="true">Bravo !</div></div>
+    </div>
+    <aside id="side" class="paper" aria-label="La définition et le clavier">
+      <div id="sideTop">
+        <div id="sideHead"><span id="kicker">Définition</span><span id="count"></span></div>
+        <div id="meter" aria-hidden="true"><i></i></div>
+      </div>
+      <div id="def" class="def" aria-live="polite"><span class="badge" id="defBadge"></span><div><p id="defText"></p><p id="defMeta"></p></div></div>
+      <div id="strip" role="group" aria-label="Les lettres du mot"></div>
+      <div id="keys" role="group" aria-label="Clavier"></div>
+    </aside>
+  </div>
+</div>
+<footer id="rail"><div class="zoom"></div></footer>
+<div id="help" data-title="Comment jouer">
+  <section class="page">
+    <h3>Choisir un mot</h3>
+    <div class="guide-pic" aria-hidden="true">
+      <div class="gpaper"><div class="gg" data-g="#Animal qui ronronne>|.|.|.|." data-cols="2.6 1 1 1 1" data-h="1"></div></div>
+    </div>
+    <p class="guide-lead">Cliquez sur une case blanche, ou sur une définition.</p>
+    <p class="guide-more">La définition s’écrit en grand à côté. Remplissez toute la grille pour gagner.</p>
+  </section>
+  <section class="page">
+    <h3>Suivre la flèche</h3>
+    <div class="guide-pic" aria-hidden="true">
+      <div class="gpaper"><div class="gg open" data-cols="2.6 1 1 1 1" data-g="#Ville d’Italie>/Note de musiquev|R|O|M|E|D|_|_|_|_|O|_|_|_|_"></div></div>
+    </div>
+    <p class="guide-lead">La flèche montre où le mot commence.</p>
+    <p class="guide-more">La définition du haut va vers la droite, celle du bas descend.</p>
+  </section>
+  <section class="page">
+    <h3>Écrire les lettres</h3>
+    <div class="guide-pic" aria-hidden="true">
+      <div class="gpaper"><div class="gg" data-g="#Il chante à l’aube>*|C|O|." data-cols="2.6 1 1 1" data-w="1 2 3" data-k="3"></div></div>
+      <div class="gpaper"><div class="gkeys"><span>O</span><span>P</span><span class="here">Q</span><span>R</span></div></div>
+    </div>
+    <p class="guide-lead">Tapez les lettres au clavier, ou cliquez sur les grandes touches.</p>
+    <p class="guide-more">Les accents ne comptent pas : PÊCHE s’écrit PECHE.</p>
+  </section>
+  <section class="page">
+    <h3>Trouver un mot</h3>
+    <div class="guide-pic to-grid down" aria-hidden="true">
+      <div class="gpaper"><div class="gg" data-g="#Il chante à l’aube>+|C|O|Q" data-cols="2.6 1 1 1" data-f="1 2 3"></div></div>
+      <svg class="garrow" viewBox="0 0 54 40"><path d="M4 20h44M36 8l12 12-12 12"/></svg>
+      <div class="gpaper"><div class="gg" data-g="#Note de musique>*|.|." data-cols="2.6 1 1" data-w="1 2" data-k="1"></div></div>
+    </div>
+    <p class="guide-lead">Un mot juste devient vert : ses lettres ne bougent plus.</p>
+    <p class="guide-more">Le jeu passe au mot suivant, ou cliquez sur une autre définition.</p>
+  </section>
+  <section class="page">
+    <h3>Demander de l’aide</h3>
+    <div class="guide-pic to-grid down" aria-hidden="true">
+      <div class="guide-btns">
+        <span class="guide-btn plain" data-check="1">Vérifier</span>
+        <span class="guide-btn primary here" data-icon="bulb">Que jouer maintenant ?</span>
+      </div>
+      <svg class="garrow" viewBox="0 0 54 40"><path d="M4 20h44M36 8l12 12-12 12"/></svg>
+      <div class="gpaper"><div class="gg" data-g="#Fruit du pommier>*|P|U|M|.|." data-cols="2.6 1 1 1 1 1" data-w="1 2 3 4 5" data-k="4" data-x="2" data-a="3"></div></div>
+    </div>
+    <p class="guide-lead">« Que jouer maintenant ? » écrit une lettre juste.</p>
+    <p class="guide-more">« Vérifier » barre en rouge les lettres qui ne vont pas.</p>
+  </section>
+</div>
+
+<script src="../lib/store.js"></script>
+<script src="../lib/kit.js"></script>
+<script src="words.js"></script>
+<script src="grids.js"></script>
+<script src="engine.js"></script>
+<script>
+'use strict';
+const M = MotsFleches;
+const $ = id => document.getElementById(id);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const ID = 'mots-fleches';
+
+/* ---------- State ----------
+   G: the game (see engine.js). word: the index of the word he is on, in M.wordsOf(G). at: the cell where
+   the next letter goes. stats: { won }: the grids finished. wonNow: this grid is counted as won.
+   played: the grids of each level already opened, so a grid comes back only once all the others have. */
+let G, level = 'facile', stats = { won: 0 }, wonNow = false, word = 0, at = -1, timers = [];
+let played = { facile: [], moyen: [], fort: [] };
+let stale = false, saved = true;
+addEventListener('gg-stale', () => { stale = true; });
+
+const WS = () => M.wordsOf(G);
+const playing = () => !!G && !G.result && [...G.typed].some((x, i) => x !== '#' && x !== ' ' && G.given[i] !== '1');
+const plural = (n, one, many) => n === 1 ? `1 ${one}` : `${n} ${many}`;
+const FULL = "La partie n'a pas pu être enregistrée : la mémoire de l'ordinateur est pleine.";
+const DONE = 'Cette grille est finie : cliquez sur « Nouvelle partie » pour en commencer une autre.';
+const quote = w => `« ${G.defs[w]} »`;
+const name = w => WS()[w].word;
+
+/* ---------- Saves ----------
+   One save at a time, in order. A win that could not be saved is not counted: onFail takes it back. */
+let saving = Promise.resolve();
+function save(onFail) {
+  const run = saving.then(async () => {
+    const parts = [];
+    if (playing()) parts.push('Partie en cours');
+    if (stats.won) parts.push(plural(stats.won, 'grille finie', 'grilles finies'));
+    if (await GG.save(ID, { v: 1, G, level, stats, played, wonNow, word, at }, { summary: parts.join(' · ') })) return (saved = true);
+    saved = false;
+    onFail?.();
+    if (!stale) Kit.say(FULL);
+    return false;
+  });
+  saving = run.catch(() => false);
+  return run;
+}
+// Many letters typed fast: one save after the last one.
+let saveTimer;
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; save(); }, 300); };
+// Leaving the page saves at once the letters still waiting.
+addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; save(); } });
+function load() {
+  try {
+    const v = GG.load(ID);
+    if (!v) return false;
+    if (v.stats && Number.isInteger(v.stats.won) && v.stats.won >= 0) stats = { won: v.stats.won };
+    for (const lv of Object.keys(played)) if (Array.isArray(v.played?.[lv])) played[lv] = v.played[lv].filter(Number.isInteger);
+    if (!M.valid(v.G)) return false;
+    G = v.G; level = G.level;
+    wonNow = !!v.wonNow && G.result === 'won';
+    const n = WS().length;
+    word = Number.isInteger(v.word) && v.word >= 0 && v.word < n ? v.word : 0;
+    at = Number.isInteger(v.at) && WS()[word].cells.includes(v.at) ? v.at : WS()[word].cells[0];
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- Words found ----------
+   A word is found once every one of its letters is right. Its letters then stay: they turn green, typing
+   skips them, and « Effacer » leaves them. The save keeps only the letters, so this is read from them.
+   done: the words found. sure: their cells. locked: those cells and the letters given by the game. */
+function marks() {
+  const done = new Set(), sure = new Set();
+  WS().forEach((w, k) => {
+    if (!w.cells.every(i => G.typed[i] === G.grid[i])) return;
+    done.add(k);
+    w.cells.forEach(i => sure.add(i));
+  });
+  const locked = new Set(sure);
+  for (let i = 0; i < G.given.length; i++) if (G.given[i] === '1') locked.add(i);
+  return { done, sure, locked };
+}
+const isFound = w => WS()[w].cells.every(i => G.typed[i] === G.grid[i]);
+// The next word still to find after this one, in reading order, round the grid.
+function nextTodo(from) {
+  const n = WS().length;
+  for (let k = 1; k < n; k++) if (!isFound((from + k) % n)) return (from + k) % n;
+  return undefined;
+}
+
+/* ---------- Choosing a word ----------
+   A click on a white cell takes the word through it in the same direction as before, when there is one.
+   A second click on the same cell takes the other word. A click on a definition takes its word. */
+const wordsAt = i => WS().map((w, k) => w.cells.includes(i) ? k : -1).filter(k => k >= 0);
+const filled = i => G.typed[i] !== ' ';
+const firstEmpty = w => WS()[w].cells.find(i => !filled(i));
+function choose(w, cell, why) {
+  word = w;
+  const ws = WS()[w];
+  at = cell !== undefined && ws.cells.includes(cell) ? cell : firstEmpty(w) ?? ws.cells[0];
+  render({ newDef: true });
+  if (why !== false) Kit.say(why || askLine());
+  saveSoon();
+}
+const lettersOf = w => plural(WS()[w].cells.length, 'lettre', 'lettres');
+// The keys are beside the grid, or under it on a phone.
+const keysPlace = () => innerWidth < 700 ? 'sous la grille' : 'à droite';
+// What does not go in a word that is full: how many letters, and the button that shows them.
+function almost(w) {
+  const bad = WS()[w].cells.filter(i => G.typed[i] !== G.grid[i]).length;
+  return bad === 1 ? 'Presque : une lettre de ce mot ne va pas. Cliquez sur « Vérifier » pour la voir.'
+    : `Presque : ${bad} lettres de ce mot ne vont pas. Cliquez sur « Vérifier » pour les voir.`;
+}
+function askLine() {
+  if (G.result) return DONE;
+  if (isFound(word)) return `Le mot ${name(word)} est trouvé. Cliquez sur une autre définition dans la grille.`;
+  if (firstEmpty(word) === undefined) return almost(word);
+  return `${quote(word)}, en ${lettersOf(word)} : tapez les lettres au clavier, ou cliquez-les ${keysPlace()}.`;
+}
+let lastTap = null;
+// A double-click is one click.
+function again(key) {
+  const t = performance.now(), prev = lastTap;
+  lastTap = { key, t };
+  return !!prev && t - prev.t < 500 && prev.key === key;
+}
+function tapCell(i) {
+  if (Kit.isOpen() || !G) return;
+  stay();
+  if (again('c' + i)) return;
+  const ws = wordsAt(i);
+  const same = ws.find(k => WS()[k].dir === WS()[word]?.dir);
+  let w = ws.includes(word) ? word : same ?? ws[0];
+  if (i === at && ws.length > 1) w = ws.find(k => k !== word);
+  choose(w, i);
+}
+function tapArrow(w) {
+  if (Kit.isOpen() || !G) return;
+  stay();
+  if (again('w' + w)) return;
+  choose(w);
+}
+
+/* ---------- Writing ----------
+   A letter goes in the yellow cell, then the next empty cell of the word takes the yellow. The letters
+   that stay (given by the game, or of a word found) are skipped. A word found is said and turns green,
+   then the next word to find is chosen. A word full but not right says so, and how to see why. */
+// The next word, chosen a moment after a word is found. Any other action of his cancels it.
+let advance = 0;
+const stay = () => { clearTimeout(advance); advance = 0; };
+function type(letter) {
+  if (!G || Kit.isOpen()) return;
+  stay();
+  if (G.result) return Kit.say(DONE);
+  const ws = WS()[word], { done, locked } = marks();
+  let i = at;
+  // The cell he is on holds a letter that stays: the letter goes in an empty cell of the word, the next
+  // one after it, else the first one. A full word is never changed this way: he clicks the letter to change.
+  if (locked.has(i)) {
+    const k0 = ws.cells.indexOf(at), free = ws.cells.filter(k => !locked.has(k));
+    i = free.find(k => ws.cells.indexOf(k) > k0 && !filled(k)) ?? free.find(k => !filled(k)) ?? -1;
+    if (i < 0) {
+      window.Sound?.play('bad');
+      return Kit.say(free.length ? `Le mot ${quote(word)} est rempli. Pour changer une lettre, cliquez d’abord sur elle.`
+        : `Le mot ${name(word)} est déjà trouvé : ses lettres restent. Cliquez sur une autre définition dans la grille.`);
+    }
+  }
+  const before = G;
+  G = M.write(G, i, letter);
+  if (G === before) return;
+  window.Sound?.play('write');
+  justCell = i;
+  at = i;
+  if (G.result) { render(); return win(); }
+  settle(done);
+}
+// After a letter of his or of the hint. was: the words found before it. lead: what the hint said. tail:
+// what to do next when the word goes on.
+function settle(was, lead = '', tail) {
+  const fresh = [...marks().done].filter(k => !was.has(k));
+  let bravo = '';
+  if (fresh.length) {
+    popWords = fresh;
+    window.Sound?.play('good');
+    bravo = `Bravo, ${fresh.map(name).join(' et ')} ${fresh.length > 1 ? 'sont justes' : 'est juste'} ! `;
+  }
+  saveSoon();
+  // The word is found: the next word to find, after a pause so its letters are seen turning green.
+  if (isFound(word)) {
+    const to = nextTodo(word), mine = G, wait = Math.max(900, WS()[word].cells.length * 55 + 560);
+    advance = later(() => { advance = 0; if (G === mine && !Kit.isOpen()) choose(to, undefined, false); }, reducedMotion.matches ? 0 : wait);
+    render();
+    Kit.say(`${lead}${bravo}Mot suivant : ${quote(to)}, en ${lettersOf(to)}.`);
+    return;
+  }
+  const cells = WS()[word].cells;
+  if (firstEmpty(word) === undefined) {
+    // A full word he corrects letter by letter: the yellow goes on to the next cell he can write, so a
+    // second letter typed goes after the first (KXXLA, the first X, then « OA », gives KOALA).
+    {
+      const { locked } = marks(), k0 = cells.indexOf(at);
+      const next = cells.find((c, k) => k > k0 && !locked.has(c));
+      if (next !== undefined) at = next;
+    }
+    // Every cell of the grid is written, but some letters do not go: they are struck in red.
+    if (!M.empty(G)) {
+      G = M.mark(G);
+      render();
+      window.Sound?.play('bad');
+      const bad = M.mistakes(G).length;
+      return Kit.say(`La grille est pleine, mais ${plural(bad, 'lettre ne va pas', 'lettres ne vont pas')} : barrée${bad > 1 ? 's' : ''} en rouge. Tapez la bonne lettre par-dessus.`);
+    }
+    render();
+    return Kit.say(lead + bravo + almost(word));
+  }
+  const k0 = cells.indexOf(at);
+  at = cells.find((c, k) => k > k0 && !filled(c)) ?? firstEmpty(word);
+  render();
+  Kit.say(lead + bravo + (tail ?? `${quote(word)}, en ${lettersOf(word)} : tapez la lettre suivante.`));
+}
+// Backspace erases the yellow cell, or, when it is empty, goes back one cell and erases it.
+function erase(back = true) {
+  if (!G || Kit.isOpen()) return;
+  stay();
+  if (G.result) return Kit.say(DONE);
+  const ws = WS()[word], { locked } = marks();
+  let i = at;
+  if (back && (!filled(i) || locked.has(i))) {
+    const k = ws.cells.indexOf(at);
+    const prev = ws.cells.slice(0, k).reverse().find(j => !locked.has(j));
+    if (prev !== undefined) i = prev;
+  }
+  if (locked.has(i) || !filled(i)) {
+    at = i; render();
+    return Kit.say(G.given[i] === '1' ? 'Cette lettre est donnée par le jeu : elle reste. Tapez une lettre dans une case blanche.'
+      : locked.has(i) ? 'Cette lettre est juste : elle reste. Cliquez sur une autre case blanche.'
+      : `Rien à effacer ici. ${quote(word)} : tapez une lettre.`);
+  }
+  G = M.write(G, i, '');
+  at = i;
+  render();
+  saveSoon();
+  Kit.say(`Lettre effacée. ${quote(word)} : tapez la bonne lettre.`);
+}
+// The arrow keys move the yellow cell to the next white cell that way, and take the word in that direction.
+function move(dr, dc) {
+  if (!G || Kit.isOpen()) return;
+  stay();
+  let r = Math.floor(at / G.cols), c = at % G.cols;
+  for (;;) {
+    r += dr; c += dc;
+    if (r < 0 || c < 0 || r >= G.rows || c >= G.cols) return Kit.tell('C’est le bord de la grille.');
+    if (G.grid[r * G.cols + c] !== '#') break;
+  }
+  const i = r * G.cols + c, ws = wordsAt(i), dir = dr ? 'v' : 'h';
+  const w = ws.find(k => WS()[k].dir === dir) ?? (ws.includes(word) ? word : ws[0]);
+  choose(w, i);
+}
+
+/* ---------- The buttons ---------- */
+// Enter: the next word still to find, in reading order.
+let lastNext = -Infinity;
+function nextWord() {
+  if (!G || Kit.isOpen()) return;
+  stay();
+  if (G.result) return Kit.say(DONE);
+  const t = performance.now();
+  if (t - lastNext < 500) return;
+  lastNext = t;
+  const to = nextTodo(word);
+  if (to === undefined) return Kit.tell(`C’est le dernier mot à trouver : ${quote(word)}, en ${lettersOf(word)}. Tapez ses lettres.`);
+  choose(to);
+}
+function check() {
+  if (!G || Kit.isOpen()) return;
+  stay();
+  if (G.result) return Kit.say(DONE);
+  const mine = [...G.typed].filter((x, i) => x !== ' ' && x !== '#' && G.given[i] !== '1').length;
+  if (!mine) return Kit.say('Écrivez d’abord quelques lettres : il n’y a encore rien à vérifier. Tapez une lettre dans la case jaune.');
+  G = M.mark(G);
+  const bad = M.mistakes(G);
+  render();
+  saveSoon();
+  if (!bad.length) {
+    window.Sound?.play('good');
+    return Kit.say(`Bravo : ${plural(mine, 'lettre écrite est juste', 'lettres écrites sont justes')}. Continuez : tapez les lettres du mot en jaune.`);
+  }
+  window.Sound?.play('bad');
+  if (!reducedMotion.matches) bad.forEach(i => { cellEls[i].classList.remove('shake'); void cellEls[i].offsetWidth; cellEls[i].classList.add('shake'); });
+  Kit.say(`${plural(bad.length, 'lettre ne va pas', 'lettres ne vont pas')} : barrée${bad.length > 1 ? 's' : ''} en rouge. Tapez la bonne lettre par-dessus.`);
+}
+let lastHint = -Infinity;
+function showHint() {
+  if (!G || G.result || Kit.isOpen()) return;
+  stay();
+  const t = performance.now();
+  if (t - lastHint < 500) return;
+  lastHint = t;
+  const { done } = marks();
+  const h = M.hint(G, word);
+  if (!h) return;
+  G = h.G;
+  word = h.w;
+  aidCell = h.i;
+  at = h.i;
+  if (G.result) { render({ newDef: true }); return win(); }
+  const pos = WS()[word].cells.indexOf(h.i) + 1;
+  const where = pos === 1 ? 'la première lettre' : `la ${pos}e lettre`;
+  settle(done, `${h.fixed ? 'Corrigé : ' : ''}${where} de ${quote(word)} est un ${G.grid[h.i]}. `, 'Tapez la lettre suivante.');
+}
+// During his first game, the hand points at the key of the next letter, so he learns where to type.
+function coach() {
+  if (!Kit.coaching() || !G || G.result || Kit.isOpen()) return;
+  const i = firstEmpty(word);
+  if (i !== undefined) Kit.point(keyEls[G.grid[i]]);
+}
+
+// A grid of the level he has not opened yet, drawn at random. Once all are opened, they all come back.
+function pick(lv) {
+  const total = M.count(lv), done = new Set(played[lv]);
+  if (done.size >= total) { played[lv] = []; done.clear(); }
+  const free = [];
+  for (let k = 0; k < total; k++) if (!done.has(k)) free.push(k);
+  return free[crypto.getRandomValues(new Uint32Array(1))[0] % free.length];
+}
+function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame); }
+async function newGame(lv) {
+  pendingWin = null; clearTimeout(winTimer);
+  stopAll(); lastTap = null;
+  if (lv) level = lv;
+  Kit.showLevel(level);
+  G = M.newGame(level, pick(level));
+  played[level] = [...played[level], G.n];
+  wonNow = false;
+  // The first word to fill: the first one with an empty cell.
+  word = isFound(0) ? nextTodo(0) ?? 0 : 0;
+  at = firstEmpty(word) ?? WS()[word].cells[0];
+  const written = save();
+  render({ newDef: true });
+  showDeal();
+  if (!stale) Kit.say(level === 'facile'
+    ? `Les premières lettres sont données. ${quote(word)}, en ${lettersOf(word)} : tapez les lettres.`
+    : `${quote(word)}, en ${lettersOf(word)} : tapez les lettres au clavier, ou cliquez-les ${keysPlace()}.`);
+  if (await written) GG.track(ID, 'start');
+}
+
+/* ---------- The end of the grid ---------- */
+async function win() {
+  const mine = G;
+  const firstWin = !wonNow;
+  if (firstWin) { wonNow = true; stats.won++; }
+  const ok = await save(firstWin ? () => { if (G === mine) wonNow = false; stats.won--; } : null);
+  if (ok && firstWin) GG.track(ID, 'won');
+  if (G !== mine) return;
+  render();
+  finish(!stale);
+}
+function finish(show) {
+  const text = 'Bravo, la grille est finie ! Cliquez sur « Nouvelle partie » pour en commencer une autre.';
+  Kit.gameOver(true);
+  if (saved && !stale) Kit.say(text);
+  if (!show) return;
+  window.Sound?.play('win');
+  const wait = showWin();
+  const game = G;
+  pendingWin = () => {
+    if (G !== game || stale) return;
+    Kit.dialog('Bravo, vous avez gagné !',
+      `Vous avez rempli toute la grille. ` + (saved ? `Grilles finies : ${stats.won}.` : FULL),
+      [['Nouvelle partie', askNewGame, true], ['Retour aux jeux', Kit.home]], true);
+  };
+  if (!wait) return openWin();
+  later(endWave, wait);
+}
+
+/* ---------- Motions ---------- */
+function later(fn, ms) { const t = setTimeout(() => { timers = timers.filter(x => x !== t); fn(); }, ms); timers.push(t); return t; }
+let pendingWin = null, winTimer;
+function endWave() { sheet.classList.remove('wave'); openWin(); }
+function openWin() {
+  clearTimeout(winTimer);
+  if (!pendingWin) return;
+  if (Kit.isOpen()) { winTimer = setTimeout(openWin, 300); return; }
+  const open = pendingWin;
+  pendingWin = null;
+  open();
+}
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches && pendingWin) endWave(); });
+function stopAll() {
+  timers.forEach(clearTimeout); timers = [];
+  sheet.classList.remove('wave', 'deal');
+  if (pendingWin) { clearTimeout(winTimer); winTimer = setTimeout(openWin, 300); }
+}
+// A new grid: the arrows and the given letters come in row by row.
+const ROW_MS = 40;
+function showDeal() {
+  sheet.classList.remove('deal');
+  if (reducedMotion.matches) return;
+  [...gridEl.children].forEach((e, i) => e.style.setProperty('--row-delay', Math.floor(i / G.cols) * ROW_MS + 'ms'));
+  void sheet.offsetWidth;
+  sheet.classList.add('deal');
+  later(() => sheet.classList.remove('deal'), G.rows * ROW_MS + 450);
+}
+// The win: the letters lift in a wave from the top left, then the stamp comes down. Returns the wait
+// before the dialog.
+function showWin() {
+  if (reducedMotion.matches) return 0;
+  cellEls.forEach((e, i) => { if (e) e.style.setProperty('--delay', (Math.floor(i / G.cols) + i % G.cols) * 55 + 'ms'); });
+  const wave = (G.rows + G.cols) * 55 + 760;
+  sheet.style.setProperty('--stamp-delay', wave - 200 + 'ms');
+  sheet.classList.remove('wave'); void sheet.offsetWidth;
+  sheet.classList.add('wave');
+  return wave + 900;
+}
+
+/* ---------- Drawing ---------- */
+const table = $('table'), desk = $('desk'), sheet = $('sheet'), side = $('side'), gridEl = $('grid'), runEl = $('run'), stripEl = $('strip'), arrowsEl = $('arrows');
+let cellEls = [], partEls = new Map(), stripEls = [], built = '', cell = 56, cw = 56, justCell = -1, aidCell = -1, popWords = [];
+const keyEls = {};
+// A key of the card clicked with the mouse gives the focus back: his next key of the PC then writes a letter,
+// and never shows a ring on that key or presses it again. A key reached with Tab keeps the focus.
+const unfocus = e => { if (e.detail && e.currentTarget instanceof HTMLElement) e.currentTarget.blur(); };
+// The keyboard: the letters in the order of the alphabet, then « Effacer ».
+(() => {
+  const k = $('keys');
+  for (const L of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const b = document.createElement('button');
+    b.textContent = L; b.dataset.k = L; b.setAttribute('aria-label', 'Lettre ' + L);
+    b.onclick = e => { type(L); unfocus(e); };
+    k.appendChild(b); keyEls[L] = b;
+  }
+  const e = document.createElement('button');
+  e.id = 'erase'; e.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>Effacer';
+  e.title = 'Efface la lettre de la case jaune';
+  e.onclick = ev => { erase(true); unfocus(ev); };
+  k.appendChild(e);
+})();
+
+// The arrows of the card. The two bent ones belong to the first row and the first column: the word starts
+// beside the cell and reads down (rightDown), or starts under it and reads to the right (downRight).
+const ARROWS = {
+  right: 'M4 12h15M13 6l6 6-6 6',
+  down: 'M12 4v15M6 13l6 6 6-6',
+  rightDown: 'M3 7h9a3 3 0 0 1 3 3v10M10 15l5 5 5-5',
+  downRight: 'M7 3v9a3 3 0 0 0 3 3h10M15 10l5 5-5 5',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+};
+const glyph = (a, cls) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROWS[a]}"/></svg>`;
+// A definition as the grid prints it: a long word may be cut at a syllable, with a hyphen, as magazines do.
+// A soft hyphen goes before a consonant that starts a syllable (vowel, consonant, vowel), never inside a
+// group such as ch, gn or tr, and leaves two letters before and three after.
+const VOWELS = 'aeiouyàâäéèêëîïôöùûüœ', GROUPS = ['ch', 'ph', 'th', 'gn', 'qu', 'gu', 'bl', 'br', 'cl', 'cr', 'dr', 'fl', 'fr', 'gl', 'gr', 'pl', 'pr', 'tr', 'vr'];
+function hyphenate(text) {
+  return text.split(' ').map(w => {
+    if (w.length < 6 || !/^[\p{L}]+$/u.test(w)) return w;
+    const l = w.toLowerCase(), v = i => VOWELS.includes(l[i]);
+    let out = '';
+    for (let i = 0; i < w.length; i++) {
+      // A syllable starts here: a consonant, or a group of two, before a vowel, with a vowel somewhere before.
+      const one = !v(i) && v(i + 1) && i + 1 < w.length && !GROUPS.includes(l.slice(i - 1, i + 1));
+      const two = GROUPS.includes(l.slice(i, i + 2)) && v(i + 2) && i + 2 < w.length;
+      if ((one || two) && i >= 2 && w.length - i >= 3 && [...l.slice(0, i)].some(ch => VOWELS.includes(ch)) && !out.endsWith('\u00AD')) out += '\u00AD';
+      out += w[i];
+    }
+    return out;
+  }).join(' ');
+}
+function build() {
+  const k = G.cols + ':' + G.grid;
+  if (built === k) return;
+  built = k;
+  gridEl.innerHTML = ''; cellEls = []; partEls = new Map();
+  const ws = WS();
+  desk.style.setProperty('--cols', G.cols); desk.style.setProperty('--rows', G.rows);
+  for (let i = 0; i < G.grid.length; i++) {
+    const e = document.createElement('div');
+    e.dataset.i = i;
+    e.setAttribute('role', 'gridcell');
+    if (G.grid[i] === '#') {
+      const mine = ws.map((w, k) => w.clue === i ? k : -1).filter(k => k >= 0);
+      e.className = 'clue';
+      e.setAttribute('aria-label', 'Définition : ' + mine.map(k => G.defs[k]).join(' ; '));
+      // With two definitions, the one whose arrow leaves on the right (part 0) is on top, as printed grids do.
+      for (const w of mine) {
+        const p = document.createElement('div');
+        p.className = 'part'; p.dataset.w = w;
+        p.innerHTML = '<span class="print"></span>';
+        p.firstChild.textContent = G.defs[w];
+        e.appendChild(p); partEls.set(w, p);
+      }
+      cellEls.push(null);
+    } else {
+      e.className = 'cell';
+      e.innerHTML = '<span class="ch"></span>';
+      cellEls.push(e);
+    }
+    gridEl.appendChild(e);
+  }
+  runEl.classList.remove('glide');
+  fitted = '';
+}
+
+// The sizes. The grid takes the tallest cells that fit the height, and its cells are up to 30 % wider
+// than tall where the width allows, so a definition has room for its words. The card takes the room left, and
+// everything in it grows with the height of the grid (s), so the card is as tall as the grid and its parts
+// stay close together. A low window (rows2), where the card with three rows of keys would not fit, gives it
+// two rows of keys. base: the height of the card at s = 1, with a little room.
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const SIZES = {
+  tall: { base: 382, py: 12, df: 28, bw: 54, sh: 46, kh: 46, kg: 6, sg: 8 },
+  rows2: { base: 252, py: 7, df: 24, bw: 44, sh: 44, kh: 44, kg: 4, sg: 6 },
+  phone: { base: 0, py: 12, df: 24, bw: 46, sh: 44, kh: 46, kg: 5, sg: 10 },
+};
+function layout() {
+  const W = table.clientWidth, H = table.clientHeight, phone = innerWidth < 700;
+  const pad = phone ? 6 : Math.round(clamp(H * .02, 8, 16));
+  const gap = phone ? 12 : Math.round(clamp(W * .018, 14, 32));
+  const frame = 16 + 4;
+  let sideW, s = 1, rows2 = false, sheetH = 0;
+  if (phone) {
+    cw = cell = Math.max(24, Math.floor(Math.min((W - 2 * pad - frame) / G.cols, 64)));
+    sideW = W - 2 * pad;
+  } else {
+    // A low window keeps 570 px for the card, so its two rows of keys are wide enough.
+    const low = H - 2 * pad < 380, least = low ? 570 : 400;
+    const wide = (W - 2 * pad - gap - least - frame - 2) / G.cols;
+    cell = Math.max(24, Math.floor(Math.min((H - 2 * pad - frame) / G.rows, wide, 104)));
+    cw = Math.max(cell, Math.floor(Math.min(cell * 1.3, wide)));
+    sheetH = cell * G.rows + frame;
+    const room = W - 2 * pad - gap - (cw * G.cols + frame) - 2;
+    rows2 = low && room >= 540;
+    s = clamp(sheetH / SIZES[rows2 ? 'rows2' : 'tall'].base, 1, 1.6);
+    sideW = Math.round(clamp(room, 380, rows2 ? 700 : Math.min(720, 520 * s ** .8)));
+  }
+  const T = SIZES[phone ? 'phone' : rows2 ? 'rows2' : 'tall'];
+  const set = (k, v) => desk.style.setProperty(k, Math.round(v) + 'px');
+  desk.classList.toggle('stack', phone);
+  desk.classList.toggle('rows2', rows2);
+  set('--pad', pad); set('--gap', gap); set('--c', cell); set('--cw', cw); set('--side', sideW);
+  // Letters large in their cells: 60 % of the cell, never under 20 px (15 on a phone).
+  set('--f', Math.max(phone ? 15 : 20, cell * .6));
+  const kg = rows2 ? T.kg : T.kg * Math.min(s, 1.4);
+  set('--py', T.py * s); set('--sg', T.sg * s); set('--kg', kg);
+  set('--df', Math.min(40, T.df * s)); set('--bw', Math.min(76, T.bw * s)); set('--t', Math.min(24, 20 * s));
+  const sh = Math.min(72, T.sh * s), kh = Math.min(72, T.kh * s);
+  set('--sh', sh); set('--sf', clamp(sh * .56, 22, 40));
+  // The letter of a key: half its height, but never wider than the key.
+  const keyW = rows2 ? (sideW - 28 - 13 * kg) / 16 : (sideW - (phone ? 24 : 32) - 9 * kg) / 10;
+  set('--kh', kh); set('--kf', clamp(Math.min(kh * .5, keyW * .7), 20, 34));
+  // The card stands as tall as the grid, so the two sheets line up.
+  side.style.minHeight = phone ? '' : sheetH + 'px';
+  fitPrint();
+}
+// The print of the definitions and the arrows, drawn again when the grid or the size of its cells changes.
+// Each definition takes the largest type, by half pixels up to a quarter of the cell and 24 px, at which it stands
+// whole in its cell or its half of one, nothing past the edge. Its words stay whole when they can: a word is
+// cut at a hyphen only where that gains 1.5 px of type or more.
+let fitted = '';
+function fitPrint() {
+  const k = cell + ':' + cw + ':' + built;
+  if (fitted === k) return;
+  fitted = k;
+  const most = Math.round(Math.min(24, cell * .26) * 2);
+  for (const [w, p] of partEls) {
+    const t = p.firstChild, H = p.clientHeight - 2;
+    const fits = half => { t.style.setProperty('--pf', half / 2 + 'px'); return t.offsetHeight <= H && t.scrollWidth <= t.clientWidth; };
+    const best = text => {
+      t.textContent = text;
+      let lo = 6, hi = most;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (fits(mid)) lo = mid; else hi = mid - 1; }
+      return lo;
+    };
+    const cut = hyphenate(G.defs[w]), whole = best(G.defs[w]), parted = cut === G.defs[w] ? whole : best(cut);
+    const size = parted >= whole + 3 ? parted : whole;
+    t.textContent = size === whole ? G.defs[w] : cut;
+    t.style.setProperty('--pf', size / 2 + 'px');
+  }
+  // The arrows: small and black, on the edge of the first letter of the word, as printed. A straight one is
+  // a point; a bent one, from the first row or the first column, a short line that turns, then the point.
+  const a = cell, t = a * .085, L = a * .14, st = a * .05, ws = WS();
+  arrowsEl.setAttribute('viewBox', `0 0 ${cw * G.cols} ${a * G.rows}`);
+  const n = v => Math.round(v * 10) / 10, tri = pts => `<path d="M${pts.map(q => q.map(n).join(' ')).join('L')}Z"/>`;
+  arrowsEl.innerHTML = ws.map((w, k) => {
+    const r = Math.floor(w.clue / G.cols), c = w.clue % G.cols;
+    const X = (c + 1) * cw + 1, Y = (r + 1) * a + 1, x = (c + .5) * cw, y = (r + (w.alone ? .5 : w.part ? .75 : .25)) * a;
+    const right = (px, py) => tri([[px, py - t], [px + L, py], [px, py + t]]), down = (px, py) => tri([[px - t, py], [px, py + L], [px + t, py]]);
+    const stem = d => `<path class="stem" stroke-width="${n(Math.max(1.5, a * .028))}" d="${d}"/>`;
+    const d = w.arrow === 'right' ? right(X, y) : w.arrow === 'down' ? down(x, Y)
+      : w.arrow === 'rightDown' ? stem(`M${n(X)} ${n(y)}h${n(st + t)}v${n(st)}`) + down(X + st + t, y + st)
+      : stem(`M${n(x)} ${n(Y)}v${n(st + t)}h${n(st)}`) + right(x + st, Y + st + t);
+    return `<g data-w="${k}">${d}</g>`;
+  }).join('');
+}
+
+const direction = w => WS()[w].dir === 'h' ? 'Horizontal' : 'Vertical';
+function render(opts = {}) {
+  if (!G) return;
+  build();
+  const ws = WS(), cur = ws[word], over = !!G.result;
+  if (!cur.cells.includes(at)) at = cur.cells[0];
+  const { done, sure } = marks();
+  // The words found: « 12 mots sur 23 » and its green line.
+  $('count').innerHTML = over ? 'Grille finie' : `<b>${done.size}</b> ${done.size < 2 ? 'mot' : 'mots'} sur ${ws.length}`;
+  $('meter').style.setProperty('--p', Math.round(done.size / ws.length * 100) + '%');
+  Kit.showWins(stats.won);
+  layout();
+  const inWord = new Set(cur.cells), pop = new Map();
+  popWords.forEach(k => ws[k].cells.forEach((i, j) => { if (!pop.has(i)) pop.set(i, j * 55); }));
+  const given = i => G.given[i] === '1';
+  cellEls.forEach((e, i) => {
+    if (!e) return;
+    const ch = G.typed[i] === ' ' ? '' : G.typed[i];
+    e.firstChild.textContent = ch;
+    e.classList.toggle('word', inWord.has(i) && !over);
+    e.classList.toggle('cur', i === at && !over);
+    e.classList.toggle('blank', !ch);
+    e.classList.toggle('given', given(i));
+    e.classList.toggle('found', sure.has(i));
+    e.classList.toggle('aid', given(i) && !(LEVEL_GIVEN() && ws.some(w => w.cells[0] === i)));
+    e.classList.toggle('wrong', G.wrong[i] === '1');
+    e.classList.toggle('just', i === justCell);
+    e.classList.toggle('pop', pop.has(i));
+    if (pop.has(i)) e.style.setProperty('--pd', pop.get(i) + 'ms');
+    const r = Math.floor(i / G.cols) + 1, c = i % G.cols + 1;
+    e.setAttribute('aria-label', `Ligne ${r}, colonne ${c} : ${ch || 'vide'}${G.wrong[i] === '1' ? ', à corriger' : ''}${sure.has(i) ? ', juste' : ''}${i === at ? ', case choisie' : ''}`);
+  });
+  if (aidCell >= 0 && cellEls[aidCell]) { const e = cellEls[aidCell]; e.classList.remove('aid'); void e.offsetWidth; e.classList.add('aid'); }
+  for (const [w, p] of partEls) {
+    p.classList.toggle('on', w === word && !over);
+    p.classList.toggle('done', done.has(w));
+  }
+  // One gold frame around the word he is on. It glides from word to word, but not onto a new grid.
+  const a = cur.cells[0], r0 = Math.floor(a / G.cols), c0 = a % G.cols, n = cur.cells.length;
+  runEl.style.display = over ? 'none' : 'block';
+  runEl.style.left = c0 * cw - 2 + 'px'; runEl.style.top = r0 * cell - 2 + 'px';
+  runEl.style.width = (cur.dir === 'h' ? n : 1) * cw + 3 + 'px'; runEl.style.height = (cur.dir === 'v' ? n : 1) * cell + 3 + 'px';
+  void runEl.offsetWidth;
+  runEl.classList.add('glide');
+  // The card: the definition he is on, then its word letter by letter.
+  const d = $('def');
+  d.classList.toggle('found', done.has(word));
+  $('defBadge').innerHTML = glyph(done.has(word) ? 'check' : cur.arrow);
+  $('defText').textContent = G.defs[word];
+  $('defMeta').textContent = `${direction(word)} · ${lettersOf(word)}`;
+  if (opts.newDef && !reducedMotion.matches) { d.classList.remove('new'); void d.offsetWidth; d.classList.add('new'); }
+  while (stripEls.length < n) { const b = document.createElement('button'); stripEl.appendChild(b); stripEls.push(b); }
+  while (stripEls.length > n) stripEls.pop().remove();
+  cur.cells.forEach((i, k) => {
+    const b = stripEls[k], ch = G.typed[i] === ' ' ? '' : G.typed[i];
+    b.textContent = ch; b.dataset.i = i;
+    b.className = [sure.has(i) ? 'found' : given(i) ? 'given' : '', i === at && !over ? 'cur' : '', ch ? '' : 'blank', G.wrong[i] === '1' ? 'wrong' : '', i === justCell ? 'just' : ''].filter(Boolean).join(' ');
+    b.setAttribute('aria-label', `Lettre ${k + 1} du mot : ${ch || 'vide'}`);
+  });
+  justCell = -1; aidCell = -1; popWords = [];
+  for (const id of ['hintBtn', 'checkBtn']) { $(id).disabled = over; $(id).dataset.why = 'Cette grille est finie : cliquez sur « Nouvelle partie ».'; }
+  // The next button to press when he waits (lib/kit.js): « Vérifier » on a word full but not right, else the hint.
+  if (!over && !done.has(word) && firstEmpty(word) === undefined) $('checkBtn').dataset.nudge = ''; else delete $('checkBtn').dataset.nudge;
+  coach();
+}
+const LEVEL_GIVEN = () => M.LEVELS[G.level].given;
+
+/* ---------- His clicks and keys ---------- */
+gridEl.addEventListener('click', e => {
+  const p = e.target.closest('.part');
+  if (p) return tapArrow(+p.dataset.w);
+  const c = e.target.closest('.cell');
+  if (c) tapCell(+c.dataset.i);
+});
+stripEl.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !G || Kit.isOpen()) return;
+  stay();
+  choose(word, +b.dataset.i);
+  if (e.detail) b.blur();
+});
+$('hintBtn').onclick = e => { showHint(); unfocus(e); };
+$('checkBtn').onclick = check;
+$('helpBtn').onclick = () => { if (!pendingWin) stopAll(); Kit.openHelp(); };
+$('newBtn').onclick = askNewGame;
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { Kit.escape(); return; }
+  if (Kit.isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  // A key held down writes once.
+  if (e.repeat && e.key !== 'Backspace' && !e.key.startsWith('Arrow')) return;
+  const k = e.key;
+  if (k === 'Backspace') { e.preventDefault(); return erase(true); }
+  if (k === 'Delete') { e.preventDefault(); return erase(false); }
+  if (k === 'ArrowLeft') { e.preventDefault(); return move(0, -1); }
+  if (k === 'ArrowRight') { e.preventDefault(); return move(0, 1); }
+  if (k === 'ArrowUp') { e.preventDefault(); return move(-1, 0); }
+  if (k === 'ArrowDown') { e.preventDefault(); return move(1, 0); }
+  // Space and Enter press a button or link reached with the keyboard (Tab), as everywhere. A button clicked
+  // with the mouse keeps the focus too, but without the visible ring: there, Space takes the other word of
+  // the cell and Enter the next word, so neither presses the same key or the hint a second time.
+  const onControl = e.target instanceof Element && e.target.matches(':focus-visible') && !!e.target.closest('button, a, input, select, textarea, summary, [role="button"]');
+  if ((k === ' ' || k === 'Enter') && onControl) return;
+  if (k === 'Enter' && G) { e.preventDefault(); return nextWord(); }
+  if (k === ' ' && G) { e.preventDefault(); const o = wordsAt(at).find(w => w !== word); if (o !== undefined) choose(o, at); return; }
+  if (k.length === 1) {
+    const L = M.key(k);
+    if (/^[A-Z]$/.test(L)) { e.preventDefault(); type(L); }
+    else if (/^[0-9]$/.test(k)) Kit.tell('La grille ne prend que des lettres : tapez une lettre de A à Z.');
+  }
+});
+addEventListener('resize', () => render());
+
+/* ---------- The pictures of the rules ----------
+   Each grid of the guide is written in data-g, cell by cell with |: a letter, '.' for an empty cell, '_'
+   for no cell, or '#' for a blue cell, followed by its definition and its arrow: > to the right, v down.
+   Two definitions are split by /. After the arrow, * marks the definition of the word he is on and + a word
+   found. data-cols gives the widths of the columns in cells. data-w is the yellow word, data-k the yellow
+   cell, data-h the cell to click (a yellow ring and a hand), data-f a word found, data-p a letter given by
+   the game, data-x a letter struck by « Vérifier », data-a a letter of the hint. */
+for (const b of document.querySelectorAll('#help .gg')) {
+  const d = b.dataset, items = d.g.split('|'), widths = d.cols.split(' ').map(Number), n = widths.length;
+  const at = key => (d[key] || '').split(' ').filter(Boolean).map(Number);
+  b.style.setProperty('--cols', widths.map(x => `calc(var(--gc) * ${x})`).join(' '));
+  const total = widths.reduce((a, b) => a + b, 0), rows = Math.ceil(items.length / n);
+  const left = k => widths.slice(0, k).reduce((a, b) => a + b, 0);
+  let arrows = '';
+  b.innerHTML = items.map((x, i) => {
+    if (x === '_') return '<i class="void"></i>';
+    if (x[0] === '#') {
+      const parts = x.slice(1).split('/').map(q => q.match(/^(.*?)([>v])([*+]?)$/));
+      const r = Math.floor(i / n), c = i % n, x0 = left(c), x1 = x0 + widths[c];
+      parts.forEach(([, , a], k) => {
+        const y = r + (parts.length > 1 ? (k ? .75 : .25) : .5), xm = (x0 + x1) / 2;
+        arrows += a === '>' ? `<path d="M${x1 + .02} ${y - .1}L${x1 + .2} ${y}L${x1 + .02} ${y + .1}Z"/>` : `<path d="M${xm - .1} ${r + 1.02}L${xm} ${r + 1.2}L${xm + .1} ${r + 1.02}Z"/>`;
+      });
+      return `<i class="q${parts.length > 1 ? ' two' : ''}">` + parts.map(([, text, , f]) => `<b class="gp${f === '*' ? ' on' : f === '+' ? ' done' : ''}">${text}</b>`).join('') + '</i>';
+    }
+    const cls = ['w', 'k', 'h', 'f', 'p', 'x', 'a'].filter(c => at(c).includes(i)).join(' ');
+    return `<i${cls ? ` class="${cls}"` : ''}>${x === '.' ? '' : x}${at('h').includes(i) ? Kit.icon('hand') : ''}</i>`;
+  }).join('');
+  b.insertAdjacentHTML('beforeend', `<svg class="ga" viewBox="0 0 ${total} ${rows}" preserveAspectRatio="none">${arrows}</svg>`);
+}
+document.querySelectorAll('#help .gkeys .here').forEach(k => k.insertAdjacentHTML('beforeend', Kit.icon('hand')));
+document.querySelectorAll('#help [data-check]').forEach(b => b.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>'));
+
+// The first visit starts a game at Facile at once, with the coach (lib/kit.js).
+if (load()) {
+  Kit.showLevel(level);
+  render({ newDef: true });
+  if (G.result) finish(false);
+  else Kit.say(askLine());
+} else {
+  Kit.firstVisit(newGame);
+}
+</script>
+</body>
+</html>
