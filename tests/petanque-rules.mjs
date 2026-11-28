@@ -230,8 +230,8 @@ test('the camera stays where he aimed from, keeps the thrown boule in view, and 
           dead = res.sim.events.find((e) => e.type === 'board' && e.id === ids[k])?.t ?? Infinity;
         for (const f of res.sim.frames) {
           if (f.t > dead) break;
-          // Still in the hand, under the foot of the frame: the boule comes into view as it leaves.
-          if (f.b[k][2] < 1.5) continue;
+          // Near the circle, under the foot of the frame (2.5 m out): the boule comes into view as it leaves.
+          if (f.b[k][2] < 2.6) continue;
           const q = D.project(plan.at(plan.lead + f.t), aspect, f.b[k]);
           assert.ok(q.z > 0, 'in front of the camera');
           worst = Math.max(worst, Math.abs(q.x), Math.abs(q.y));

@@ -63,11 +63,11 @@ const pitchFor = (D) => (Math.PI / 180) * Math.min(52, Math.max(17, 52 - (D - 2.
 // The aim is the view of a player standing just behind the circle, on the axis of the terrain, looking
 // straight down it with a natural lens, so both boards run symmetric to the far board and the village shows
 // beyond. The lens never changes: the site owner found a narrow lens on the jeu too zoomed, a close view from
-// above too zoomed, and a far view from the side too small and tilted. The frame runs from 1 m in front of
+// above too zoomed, and a far view from the side too small and tilted. The frame runs from 2.5 m in front of
 // the circle to just above the far board.
-export const EYE = [0, 2.0, -1.5];
-export const AIM_FOV = 38;
-const AIM_NEAR = 1.0;
+export const EYE = [0, 1.9, -1.0];
+export const AIM_FOV = 30;
+const AIM_NEAR = 2.5;
 // How high the preview draws an arc that flies h metres high: true for a low throw, squeezed above, so every
 // style stays in his view and the three still differ: a roulette 46 cm, a demi-portée 75 cm, a plombée 85 cm.
 export const ARC_TOP = 0.9;
@@ -208,7 +208,7 @@ export function throwPlan(sim, thrown, radii, from, after, aspect) {
   const most = TILT * STEP;
   const ahead = need.slice();
   for (let i = n - 2; i >= 0; i--) ahead[i] = Math.min(ahead[i], ahead[i + 1] + most);
-  const pre = Math.min(Math.round(1.2 / STEP), Math.ceil(Math.max(0, base - ahead[0]) / most));
+  const pre = Math.min(Math.round(2.0 / STEP), Math.ceil(Math.max(0, base - ahead[0]) / most));
   const lead = LEAD + pre * STEP;
   const track = [];
   for (let t = 0; t < LEAD; t += STEP) track.push(from);
