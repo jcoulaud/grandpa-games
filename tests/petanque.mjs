@@ -8,6 +8,9 @@ const browser = await launch();
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 680 }, reducedMotion: 'reduce' });
+  // The software renderer on a busy machine can be slow: every wait gets two minutes, and waits on a state.
+  const WAIT = 120000;
+  page.setDefaultTimeout(WAIT);
   const errors = [];
   const stats = [];
   page.on('pageerror', (err) => {
@@ -52,7 +55,7 @@ try {
       await GG.flush();
       return GG.load('petanque');
     });
-  const ready = () => page.waitForFunction(() => !document.querySelector('#shoot').disabled, null, { timeout: 60000 });
+  const ready = () => page.waitForFunction(() => !document.querySelector('#shoot').disabled, null, { timeout: WAIT });
   const msg = () => page.textContent('#msg');
 
   // The first visit starts a game at Facile at once, with the coach on « Lancer le cochonnet ».
@@ -72,7 +75,13 @@ try {
   for (let i = 0; i < 5; i++) await page.click('#longer');
   assert.match(await msg(), /^Le cochonnet se lance à 10 m au plus\./);
   // A click on the gravel sets its length, to the half metre; a click off the terrain says where to click.
-  const at = (x, z) => page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z), [x, z]);
+  // Where a point of the gravel is on the screen, once the camera has stopped moving: on a slow machine the
+  // glide to the aim can still be under way when the keys come back.
+  const still = () => page.waitForFunction(() => document.querySelector('canvas').dataset.phase === 'still');
+  const at = async (x, z) => {
+    await still();
+    return page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z), [x, z]);
+  };
   let p = await at(0.02, 7.1);
   await page.mouse.click(p.x, p.y);
   assert.equal(await msg(), 'Le cochonnet ira à 7 m, puis cliquez sur « Lancer le cochonnet ».');
@@ -115,7 +124,8 @@ try {
   assert.equal(await page.locator('#mode [data-mode="tirer"]').isVisible(), true);
   assert.match(await page.getAttribute('#mode [data-mode="tirer"]', 'data-why'), /pas de boule de Marius à tirer/);
   // While he aims, the camera holds still: a style, a key or a click on the terrain never moves it.
-  const still = await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot()));
+  await still();
+  const view0 = await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot()));
   await page.click('#styles [data-style="plombee"]');
   assert.match(await msg(), /^Plombée : la boule monte haut et tombe près de sa cible, puis cliquez sur « Lancer la boule »\.$/);
   assert.equal(await page.getAttribute('#styles [data-style="plombee"]', 'aria-pressed'), 'true');
@@ -134,8 +144,9 @@ try {
   p = await at(coch.x + 0.02, coch.z);
   await page.mouse.click(p.x, p.y);
   assert.equal(await msg(), 'Votre boule ira au cochonnet, puis cliquez sur « Lancer la boule ».');
-  await page.waitForTimeout(400);
-  assert.equal(await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot())), still);
+  // Nothing moves the camera: once the page is still, the view is the one before the clicks.
+  await still();
+  assert.equal(await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot())), view0, 'the aim view moved while he aimed');
   await page.click('#shorter');
   await page.click('#right');
   await page.click('#shoot');
@@ -203,6 +214,7 @@ try {
     const m = E.situation(GG.load('petanque')).mene;
     return m.boules.filter((b) => b.owner === 'cpu' && !b.dead).sort((a, b) => E.gap(b, m.cochonnet) - E.gap(a, m.cochonnet))[0];
   });
+  await still();
   p = await page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z, 0.0375), [cpuBoule.x, cpuBoule.z]);
   await page.mouse.click(p.x, p.y);
   assert.match(await msg(), /^Vous visez la boule de Marius à [0-9,]+ c?m du cochonnet, puis cliquez sur « Lancer la boule »\.$/);
@@ -278,6 +290,7 @@ try {
   // then comes down onto the jeu.
   {
     const live = await browser.newPage({ viewport: { width: 1366, height: 680 } });
+    live.setDefaultTimeout(WAIT);
     live.on('pageerror', (err) => errors.push(err.message));
     await live.route('http://localhost/**', serve);
     await live.goto('http://localhost/petanque/');
@@ -290,7 +303,7 @@ try {
       await GG.flush();
     });
     await live.reload();
-    await live.waitForFunction(() => !document.querySelector('#shoot').disabled, null, { timeout: 60000 });
+    await live.waitForFunction(() => !document.querySelector('#shoot').disabled, null, { timeout: WAIT });
     // The sounds of the throw: record what the scene asks for.
     await live.evaluate(() => {
       const s = document.querySelector('canvas').sounds,
@@ -301,17 +314,23 @@ try {
         play(name, info);
       };
     });
+    // Every frame the page draws is sampled in the page itself, until the throw is over: however slow the
+    // machine, the samples follow the frames, not a clock.
+    await live.evaluate(() => {
+      const c = document.querySelector('canvas');
+      window.seen = [];
+      window.thrown = false;
+      const look = () => {
+        const phase = c.dataset.phase;
+        if (phase === 'fly') window.seen.push({ phase, at: c.view.bodyAt(1), w: c.clientWidth, h: c.clientHeight });
+        if (phase === 'still' && window.seen.length) window.thrown = true;
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await live.click('#shoot');
-    const seen = [];
-    for (let guard = 0; guard < 400; guard++) {
-      const s = await live.evaluate(() => {
-        const c = document.querySelector('canvas');
-        return { phase: c.dataset.phase, at: c.view.bodyAt(1), w: c.clientWidth, h: c.clientHeight };
-      });
-      if (s.phase === 'fly') seen.push(s);
-      if (s.phase === 'still' && seen.length) break;
-      await live.waitForTimeout(60);
-    }
+    await live.waitForFunction(() => window.thrown, null, { timeout: WAIT });
+    const seen = await live.evaluate(() => window.seen);
     assert.ok(seen.length >= 3, 'samples of the flight and roll: ' + seen.length);
     for (const s of seen) assert.ok(s.at.x > 0 && s.at.x < s.w && s.at.y > 0 && s.at.y < s.h, 'boule off the screen ' + JSON.stringify(s));
     // A landing, then a roll whose speed rises from the landing and comes back to silence at the stop.
@@ -322,7 +341,8 @@ try {
     assert.ok(Math.max(...rolls) > 0.5, 'the roll is heard');
     assert.equal(rolls.at(-1), 0, 'the roll falls silent');
     const moving = rolls.filter((v) => v > 0);
-    assert.ok(moving.at(-1) < Math.max(...moving) / 2, 'the roll slows down before it stops');
+    // The last frame before the stop is slower than the fastest roll, even with few frames a second.
+    assert.ok(moving.at(-1) < Math.max(...moving) * 0.75, 'the roll slows down before it stops: ' + JSON.stringify(moving.slice(-5)) + ' of max ' + Math.max(...moving));
     await live.close();
   }
   // The end of a mène: the sheet on the terrain and « Mène suivante », also after a reload.
@@ -441,7 +461,7 @@ try {
     await GG.save('petanque', h, { summary: '' });
   });
   await page.reload();
-  await page.waitForSelector('#over.on', { timeout: 60000 });
+  await page.waitForSelector('#over.on', { timeout: WAIT });
   assert.match(await page.textContent('#overTitle'), /gagné/);
   assert.equal((await saved()).wins, 1);
   await page.waitForFunction(() => GG.load('petanque').reported === true);
@@ -474,6 +494,11 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
+  // One line for the check that failed, with what it saw, on the same output as the verdict.
+  console.log('FAIL check: ' + String(e?.message ?? e).split('\n')[0]);
+  if (e && 'actual' in e) console.log('  saw ' + JSON.stringify(e.actual) + (e.expected !== undefined ? ', expected ' + JSON.stringify(e.expected) : ''));
+  const at = String(e?.stack ?? '').split('\n').find((l) => l.includes('petanque.mjs'));
+  if (at) console.log('  at ' + at.trim());
   console.log('FAIL petanque');
 } finally {
   await browser.close();

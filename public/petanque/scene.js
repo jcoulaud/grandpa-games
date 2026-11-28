@@ -953,7 +953,8 @@ void main() {
   // The flight: a slim warm white arc with its shadow on the gravel. The roll: a white line with a dark
   // edge. A white ring where the boule lands, a wide ring for the zone at Difficile, a ring where it stops
   // at Facile, and his gold target with a soft zone round it for the spread of his hand.
-  const arcMat = new T.MeshBasicMaterial({ color: '#fff7e6', transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+  // Thin and see-through: from his point of view the arc runs over the jeu, and must never hide it.
+  const arcMat = new T.MeshBasicMaterial({ color: '#fff7e6', transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false });
   const arcShadowMat = new T.MeshBasicMaterial({ color: '#2b2116', transparent: true, opacity: 0.2, depthWrite: false, side: T.DoubleSide });
   const lineMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
   const lineEdgeMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
@@ -1087,7 +1088,7 @@ void main() {
       // throw (D.drawnHeight), so every style stays in the frame of the aim and looks like itself. Its shadow
       // on the gravel shows where it flies.
       const curve = new T.CatmullRomCurve3(flight.map((p) => v(p.x, Math.max(0.02, D.drawnHeight(p.y)), p.z)));
-      const tube = new T.Mesh(new T.TubeGeometry(curve, Math.min(160, flight.length * 3), 0.022, 8), arcMat);
+      const tube = new T.Mesh(new T.TubeGeometry(curve, Math.min(160, flight.length * 3), 0.009, 8), arcMat);
       tube.renderOrder = 5;
       preview.add(tube);
       const shadow = new T.Mesh(
