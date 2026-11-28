@@ -332,7 +332,11 @@ try {
     await live.waitForFunction(() => window.thrown, null, { timeout: WAIT });
     const seen = await live.evaluate(() => window.seen);
     assert.ok(seen.length >= 3, 'samples of the flight and roll: ' + seen.length);
-    for (const s of seen) assert.ok(s.at.x > 0 && s.at.x < s.w && s.at.y > 0 && s.at.y < s.h, 'boule off the screen ' + JSON.stringify(s));
+    // The camera stays where he aimed from, whose frame starts 1 m in front of the circle: the boule comes
+    // up from under the foot of the frame as it leaves the hand, then never leaves the screen.
+    const from = seen.findIndex((s) => s.at.y < s.h);
+    assert.ok(from >= 0, 'the boule never shows');
+    for (const s of seen.slice(from)) assert.ok(s.at.x > 0 && s.at.x < s.w && s.at.y > 0 && s.at.y < s.h, 'boule off the screen ' + JSON.stringify(s));
     // A landing, then a roll whose speed rises from the landing and comes back to silence at the stop.
     const heard = await live.evaluate(() => window.heard);
     const land = heard.findIndex(([n]) => n === 'land');

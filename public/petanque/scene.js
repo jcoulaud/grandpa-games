@@ -13,6 +13,7 @@
 import * as T from '../lib/three/three.module.min.js';
 import { R, RC, HALF, END, BACK, random } from './engine.js';
 import * as D from './director.js';
+import * as Mar from './marius.js';
 import { grove, FADE } from './grove.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -735,37 +736,136 @@ void main() {
   }
 
   // ---------- Marius in the circle ----------
-  // Two paintings of him seen from behind on his left: crouched with the boule, then his arm up after it
-  // leaves. He shows only for his own throws and fades once the camera has left the circle.
+  // A small figure in 3D, posed by marius.js at his own throws: about thirty small meshes in the colours of
+  // the paintings (black beret, white hair and moustache, cream shirt with rolled sleeves, brown waistcoat
+  // and trousers), lit by the same sun and the same shade of the trees. His shadow is the same meshes
+  // flattened onto the gravel along the sun, drawn once per pixel through the stencil, so it follows every
+  // pose. He never casts into the shadow map, which follows the boule.
   const marius = new T.Group();
-  const poses = ['marius-a.webp', 'marius-b.webp'].map((name) => {
-    const m = new T.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, toneMapped: false, color: '#f4ece2', fog: true, opacity: 0 });
-    load(name, (t) => {
-      t.colorSpace = T.SRGBColorSpace;
-      m.map = t;
-      m.needsUpdate = true;
-    });
-    const p = mesh(new T.PlaneGeometry(1.2, 1.8), m, marius);
-    // His feet are at a quarter of the picture's width, and 3 % above its foot.
-    p.position.set(1.2 * 0.25, 0.9 - 0.05, 0);
-    p.renderOrder = 2;
-    return p;
-  });
-  const mariusShadow = mesh(new T.PlaneGeometry(0.7, 0.5), new T.MeshBasicMaterial({ map: soft(30, 22, 14, 0.55), transparent: true, depthWrite: false, opacity: 0 }), marius);
-  mariusShadow.rotation.x = -Math.PI / 2;
-  mariusShadow.position.set(0, 0.004, 0);
-  marius.position.copy(v(-0.14, 0, 0.02));
   marius.visible = false;
   scene.add(marius);
-  // pose: 0 crouched, 1 arm up, between them a blend; alpha: how much he shows.
-  function showMarius(pose, alpha) {
-    marius.visible = alpha > 0.01;
+  const cloth = (color, extra) => mat(color, { roughness: 0.95, ...extra });
+  // The back of the waistcoat: warm brown wool, a centre seam and the strap with its buckle.
+  const waistcoat = texture(256, 128, (c, w, h) => {
+    const g = c.createLinearGradient(0, h, 0, 0);
+    g.addColorStop(0, '#7e4a22');
+    g.addColorStop(0.6, '#8d552a');
+    g.addColorStop(1, '#774420');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    const rnd = random(11);
+    for (let i = 0; i < 900; i++) {
+      c.fillStyle = `rgba(${rnd() < 0.5 ? '60,30,10' : '200,140,80'},${0.05 + rnd() * 0.06})`;
+      c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 6, 1);
+    }
+    // The strap, across the back at the waist (u 0 is the middle of his back).
+    for (const x0 of [-36, w - 36]) {
+      c.fillStyle = '#5e3416';
+      c.fillRect(x0, h * 0.68, 72, 6);
+      c.fillStyle = 'rgba(255,220,170,.25)';
+      c.fillRect(x0, h * 0.68, 72, 1);
+    }
+    for (const x0 of [-9, w - 9]) {
+      c.strokeStyle = '#c9a25a';
+      c.lineWidth = 1.5;
+      c.strokeRect(x0 + 3, h * 0.68 - 1, 12, 8);
+    }
+  });
+  const MAT = {
+    trousers: cloth('#6b4529'),
+    waistcoat: cloth('#ffffff', { map: waistcoat }),
+    shirt: cloth('#e2d2b0'),
+    skin: cloth('#d89a74', { roughness: 0.7 }),
+    hair: cloth('#d6d0c4'),
+    beret: cloth('#2b2623'),
+    shoe: cloth('#6a3c1c', { roughness: 0.55 })
+  };
+  // A limb: a tapered capsule hanging from its joint, r0 at the joint, r1 at len below it.
+  function limb(r0, r1, len) {
+    const pts = [];
+    for (let i = 0; i <= 5; i++) {
+      const a = ((i / 5) * Math.PI) / 2;
+      pts.push(new T.Vector2(r1 * Math.sin(a), -len - r1 * Math.cos(a)));
+    }
+    for (let i = 5; i >= 0; i--) {
+      const a = ((i / 5) * Math.PI) / 2;
+      pts.push(new T.Vector2(r0 * Math.sin(a), r0 * Math.cos(a)));
+    }
+    return new T.LatheGeometry(pts, 14);
+  }
+  const ball = new T.SphereGeometry(1, 18, 14);
+  const torso = new T.LatheGeometry(
+    [[0, -0.03], [0.14, -0.02], [0.158, 0.06], [0.168, 0.18], [0.174, 0.3], [0.176, 0.36], [0.168, 0.405], [0.14, 0.44], [0.095, 0.468], [0.06, 0.484], [0, 0.49]].map(([r, y]) => new T.Vector2(r, y)),
+    20
+  );
+    const parts = [];
+  // part(joint, geometry, material, position, scale, rotation): one mesh on a joint of marius.js.
+  function part(joint, geo, m, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [ax, ay, az] = [0, 0, 0]) {
+    const o = mesh(geo, m, marius);
+    o.matrixAutoUpdate = false;
+    const local = new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(ax, ay, az)), new T.Vector3(sx, sy, sz));
+    const shadow = mesh(geo, mariusShadow, marius);
+    shadow.matrixAutoUpdate = false;
+    shadow.frustumCulled = false;
+    parts.push({ joint, o, local, shadow });
+  }
+  const mariusShadow = new T.MeshBasicMaterial({
+    color: '#3a2412',
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: T.NotEqualStencilFunc,
+    stencilZPass: T.ReplaceStencilOp,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  part('pelvis', ball, MAT.trousers, [0, 0, 0.015], [0.165, 0.12, 0.13]);
+  part('spine', torso, MAT.waistcoat, [0, 0, 0], [1, 1, 0.7]);
+  part('spine', new T.TorusGeometry(0.052, 0.012, 8, 20), MAT.shirt, [0, 0.476, 0.006], [1, 1, 1], [Math.PI / 2, 0, 0]);
+  part('neck', limb(0.047, 0.05, 0.13), MAT.skin, [0, 0.1, 0]);
+  part('neck', ball, MAT.skin, [0, 0.14, -0.01], [0.092, 0.105, 0.1]);
+  // White hair at the back of the head under the beret, and a tuft over each ear.
+  part('neck', new T.SphereGeometry(1, 20, 10, -0.6, Math.PI + 1.2, 0.85, 1.12), MAT.hair, [0, 0.14, -0.006], [0.099, 0.11, 0.106]);
+  for (const x of [-1, 1]) {
+    part('neck', ball, MAT.hair, [x * 0.088, 0.168, 0.012], [0.022, 0.03, 0.04], [0.3, 0, x * 0.4]);
+    part('neck', ball, MAT.hair, [x * 0.082, 0.112, 0.03], [0.02, 0.026, 0.032], [-0.2, 0, x * 0.2]);
+  }
+  part('neck', ball, MAT.skin, [0.094, 0.132, 0.004], [0.02, 0.034, 0.024], [0, 0.35, 0]);
+  part('neck', ball, MAT.skin, [-0.094, 0.132, 0.004], [0.02, 0.034, 0.024], [0, -0.35, 0]);
+  part('neck', ball, MAT.skin, [0, 0.125, -0.112], [0.02, 0.026, 0.024]);
+  part('neck', ball, MAT.hair, [0.024, 0.093, -0.1], [0.032, 0.014, 0.02], [0, 0, -0.35]);
+  part('neck', ball, MAT.hair, [-0.024, 0.093, -0.1], [0.032, 0.014, 0.02], [0, 0, 0.35]);
+  part('neck', ball, MAT.beret, [0.01, 0.222, 0.004], [0.122, 0.044, 0.122], [0.1, 0, -0.12]);
+  part('neck', new T.CylinderGeometry(0.005, 0.007, 0.024, 6), MAT.beret, [0.016, 0.272, 0.01], [1, 1, 1], [0.1, 0, -0.12]);
+  for (const side of ['R', 'L']) {
+    part('sh' + side, ball, MAT.shirt, [0, -0.02, 0], [0.056, 0.064, 0.052]);
+    part('sh' + side, limb(0.052, 0.045, 0.25), MAT.shirt);
+    part('el' + side, new T.CylinderGeometry(0.048, 0.045, 0.06, 14), MAT.shirt, [0, -0.012, 0]);
+    part('el' + side, limb(0.041, 0.031, 0.23), MAT.skin, [0, -0.02, 0]);
+    part('ha' + side, ball, MAT.skin, [0, -0.045, 0.012], [0.038, 0.056, 0.03]);
+    part('hip' + side, limb(0.082, 0.068, 0.41), MAT.trousers);
+    part('kn' + side, limb(0.068, 0.06, 0.4), MAT.trousers);
+    part('an' + side, ball, MAT.shoe, [0, -0.035, -0.05], [0.05, 0.04, 0.125]);
+  }
+  // The gravel under the low sun: every point drops along the sun's rays onto the ground.
+  const flat = (() => {
+    const L = new T.Vector3(SUN.x, SUN.y, -SUN.z),
+      h = 0.006;
+    return new T.Matrix4().set(1, -L.x / L.y, 0, (L.x * h) / L.y, 0, 0, 0, h, 0, -L.z / L.y, 1, (L.z * h) / L.y, 0, 0, 0, 1);
+  })();
+  // pose: a pose of marius.js, or null to hide him.
+  function showMarius(pose) {
+    marius.visible = !!pose?.shown;
     if (!marius.visible) return;
-    poses[0].material.opacity = alpha * (1 - pose);
-    poses[1].material.opacity = alpha * pose;
-    mariusShadow.material.opacity = alpha;
-    // He faces the camera's way: a picture turned towards the lens.
-    marius.rotation.y = Math.atan2(camera.position.x - marius.position.x, camera.position.z - marius.position.z);
+    const J = Mar.skeleton(pose);
+    for (const p of parts) {
+      p.o.matrix.fromArray(J[p.joint]).multiply(p.local);
+      p.shadow.matrix.multiplyMatrices(flat, p.o.matrix);
+      p.o.matrixWorldNeedsUpdate = p.shadow.matrixWorldNeedsUpdate = true;
+    }
   }
 
   // The ring that follows the moving boule, so his eye never loses it: white with a soft dark edge, 24 px.
@@ -1471,6 +1571,10 @@ void main() {
       return Promise.resolve();
     }
     const plan = D.throwPlan(sim, k, ids.map(D.radiusOf), shot, final, aspect(), who);
+    // Marius's own throw: he walks in and throws, and the camera's plan waits for his swing, so the boule
+    // leaves his hand on the first frame of the physics.
+    const cast = who === 'cpu' ? Mar.castOf(sim, ids, k, thrownStyle, plan, after) : null;
+    const offset = cast ? cast.offset : 0;
     moving = true;
     canvas.dataset.phase = 'throw';
     const events = sim.events.slice();
@@ -1486,7 +1590,8 @@ void main() {
     let last = start;
     return new Promise((resolve) => {
       function tick(now) {
-        const t = Math.min(plan.total, (now - start) / 1000),
+        const clock = (now - start) / 1000,
+          t = Math.min(plan.total, clock - offset),
           dt = Math.min(0.1, (now - last) / 1000);
         // The time between two frames is what he sees: under 22 frames a second for 20 frames, this PC
         // gets a lighter picture (the time spent in render() alone misses the GPU's own work).
@@ -1496,8 +1601,8 @@ void main() {
         }
         last = now;
         const tp = Math.max(0, Math.min(sim.time, t - plan.lead));
-        // The boule shows in the hand a moment before it leaves.
-        const shown = t >= plan.lead - 0.05;
+        // The boule shows in the hand a moment before it leaves, or all along in Marius's hand.
+        const shown = cast ? true : t >= plan.lead - 0.05;
         items[k].m.visible = items[k].sh.visible = shown;
         items[k].sun.visible = shown && !quality.shadows;
         let i = Math.min(frames.length - 2, Math.max(0, Math.floor(tp * 60)));
@@ -1533,6 +1638,11 @@ void main() {
           place(body, x, y - bed, z);
         });
         prevT = tp;
+        const pose = cast ? cast.at(clock) : null;
+        if (pose?.held) {
+          const g = Mar.gripOf(pose);
+          place(items[k], g[0], g[1], g[2]);
+        }
         if (t >= plan.lead) sound('roll', { speed: fastest });
         while (events.length && events[0].t <= tp && t >= plan.lead) {
           const e = events.shift();
@@ -1566,14 +1676,10 @@ void main() {
         const tb = items[k].m.position;
         aimSun(tb.x, -tb.z);
         const dusty = stepDust(dt);
-        showHalo(items[k], shown && t < plan.lead + sim.time + 0.2);
+        showHalo(items[k], shown && t < plan.lead + sim.time + 0.2 && !pose?.held);
         shot = plan.at(t);
         applyShot(shot);
-        // Marius: crouched until 0.3 s before the boule leaves, his arm up as it leaves, then he fades.
-        if (who === 'cpu') {
-          const rel = t - plan.lead;
-          showMarius(Math.min(1, Math.max(0, (rel + 0.25) / 0.25)), rel < 1.2 ? Math.min(1, t / 0.4) : Math.max(0, 1 - (rel - 1.2) / 0.6));
-        } else showMarius(0, 0);
+        showMarius(pose);
         draw();
         if (!rested && t >= plan.end) {
           rested = true;
@@ -1585,7 +1691,7 @@ void main() {
         else {
           moving = false;
           halo.visible = false;
-          showMarius(0, 0);
+          showMarius(null);
           canvas.dataset.phase = 'still';
           if (!rested) rest();
           sound('roll', { speed: 0 });

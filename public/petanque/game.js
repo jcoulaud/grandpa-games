@@ -11,8 +11,8 @@ const THROW = 'cliquez sur « Lancer la boule ».',
   NEXT = 'Cliquez sur « Mène suivante ».',
   OVER = 'La partie est terminée : cliquez sur « Nouvelle partie ».',
   WAIT = NAME + ' joue. Attendez la fin de son lancer.';
-// Marius takes his time, so each throw can be followed and read.
-const PACE = { think: 1100, read: 2200, mine: 1600 };
+// Marius takes his time, so each throw can be followed and read. He thinks as he walks into the circle.
+const PACE = { think: 300, read: 2200, mine: 1600 };
 // The corrections: 10 cm longer or shorter, 5 cm to a side, 2 cm for a tir.
 const STEP = { len: 0.1, side: 0.05, tir: 0.02 };
 let game,

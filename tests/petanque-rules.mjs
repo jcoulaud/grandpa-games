@@ -482,3 +482,63 @@ test('no leaf, trunk or bench ever comes between the camera and the jeu, nor nea
   assert.ok(shots > 1000);
   assert.ok(worstLeaf >= G.FADE.near);
 });
+
+test('Marius lets go of the boule on the first frame of the physics, keeps his feet in the circle, and is off the line before the camera walks up', async () => {
+  const M = await import('../public/petanque/marius.js');
+  const F = 1 / 60;
+  let throws = 0;
+  const styles = new Set(),
+    outcomes = new Set();
+  for (const [level, seed] of [['facile', 3], ['moyen', 3], ['fort', 13], ['fort', 21]]) {
+    const g = E.fresh(level, 0, seed);
+    for (let guard = 0; E.turn(g) && guard < 40; guard++) {
+      const t = E.turn(g);
+      const before = E.situation(g).mene;
+      const choice = t.who === 'cpu' ? E.cpuChoice(g) : t.kind === 'cochonnet' ? { aim: { x: 0.6, z: 9 } } : E.choiceFor(g, 'you', 'moyen');
+      const res = E.play(g, choice, true);
+      g.ack = E.situation(g).menes.length;
+      if (t.who !== 'cpu') continue;
+      const ids = t.kind === 'cochonnet' ? [0] : [...E.onTerrain(before).map((b) => b.id), before.boules.length + 1];
+      const k = ids.length - 1,
+        aspect = 1366 / 512;
+      const plan = D.throwPlan(res.sim, k, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, 'cpu');
+      const style = t.kind === 'cochonnet' ? 'cochonnet' : choice.style;
+      const cast = M.castOf(res.sim, ids, k, style, plan, res.mene);
+      throws++;
+      styles.add(style);
+      // The scene runs the camera's plan offset seconds behind the clock: the physics starts at release.
+      assert.ok(Math.abs(cast.offset + plan.lead - cast.release) < F, 'the release is the start of the physics');
+      assert.ok(cast.at(cast.release - F).held && !cast.at(cast.release).held, 'the boule leaves the hand on that frame');
+      const start = res.sim.frames[0].b[k];
+      const g0 = M.gripOf(cast.at(cast.release - 1e-6));
+      assert.ok(Math.hypot(g0[0] - start[0], g0[1] - start[1], g0[2] - start[2]) < 0.005, 'the hand is where the boule starts: ' + JSON.stringify([g0, start]));
+      // In the frame before, the hand is close behind: the boule does not jump.
+      const g1 = M.gripOf(cast.at(cast.release - F));
+      assert.ok(Math.hypot(g1[0] - start[0], g1[1] - start[1], g1[2] - start[2]) < 0.15, 'the hand comes through smoothly');
+      // Both feet in the circle from the swing until the boule has landed.
+      const land = res.sim.events.find((e) => e.type === 'land' && e.id === ids[k])?.t ?? 0.5;
+      for (let c = cast.release - 1.2; c <= cast.release + land; c += F) {
+        const q = cast.at(c);
+        for (const f of [q.feet.l, q.feet.r]) assert.ok(Math.hypot(f.x, f.z) < 0.25, 'a foot out of the circle at ' + c.toFixed(2) + ': ' + JSON.stringify(f));
+      }
+      // He never comes within 60 cm of the lens.
+      const total = cast.offset + plan.total;
+      for (let c = 0; c <= total; c += 4 * F) {
+        const q = cast.at(c);
+        if (!q.shown) continue;
+        const h = M.headOf(q),
+          eye = plan.at(c - cast.offset).eye;
+        assert.ok(Math.hypot(h[0] - eye[0], h[1] - eye[1], h[2] - eye[2]) > 0.6, 'his head by the lens at ' + c.toFixed(2));
+      }
+      // Off the throwing line 0.6 s into the camera's walk up to the jeu, gone once his turn ends, so he is
+      // never in the view when the player aims.
+      const walk = cast.offset + plan.end + D.HOLD + 0.6;
+      const q = cast.at(walk);
+      assert.ok(Math.abs(q.x) > 0.6 && Math.abs(M.headOf(q)[0]) > 0.6, 'still on the line when the camera walks: ' + q.x.toFixed(2));
+      assert.equal(cast.at(total).shown, false);
+      outcomes.add(cast.at(cast.react + 0.6).ra > 2 ? 'good' : 'other');
+    }
+  }
+  console.log('Marius:', throws, 'throws checked,', [...styles].join(', '));
+  assert.ok(throws > 20 && styles.has('tir') && styles.has('cochonnet') && outcomes.size === 2);
+});
