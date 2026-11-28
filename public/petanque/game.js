@@ -713,10 +713,11 @@ function click(e) {
     return aimed('Vous visez la boule de ' + NAME + ' à ' + far(E.gap(best.b, mene().cochonnet)) + ' du cochonnet, puis ' + THROW);
   }
   if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', THROW);
-  // A click within 22 px of the cochonnet aims right at it.
+  // A click within 12 cm of the cochonnet, or 10 px of it on the screen, aims right at it. The view from
+  // behind the circle is wide, so a radius on the screen alone would swallow half a metre of gravel.
   const c = mene().cochonnet,
     cp = view.client(c.x, c.z);
-  if (Math.hypot(cp.x - e.clientX, cp.y - e.clientY) < 22 * (window.Zoom ? Zoom.z() : 1)) shot.aim = null;
+  if (Math.hypot(at.x - c.x, at.z - c.z) < 0.12 || Math.hypot(cp.x - e.clientX, cp.y - e.clientY) < 10 * (window.Zoom ? Zoom.z() : 1)) shot.aim = null;
   else shot.aim = inside(at);
   aimed('Votre boule ira ' + aimWords() + ', puis ' + THROW);
 }
@@ -743,8 +744,6 @@ function init() {
   $('newBtn').onclick = choose;
   $('helpBtn').onclick = () => Kit.openHelp();
   canvas.addEventListener('click', click);
-  // The square comes alive after his first click: the browser lets a page play only then.
-  addEventListener('pointerdown', () => setTimeout(() => sounds.startAmbience(), 400), { passive: true });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') Kit.escape();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {

@@ -5,12 +5,10 @@
 //   roll     a soft rumble of gravel that follows the speed of the rolling boule and fades as it stops
 //   hit      a bright steel « clac » between two boules, a duller wooden « toc » on the cochonnet
 //   board    the thud of a boule against an oak board
-//   carreau, biberon   a short fanfare with a patter of applause, a two-note bell with an « oh » of the café
-//   the square: very soft cicadas, the fountain, a few birds and the murmur of the café, ducked under the
-//   game sounds, and stopped while the window is hidden.
+//   carreau, biberon   a short fanfare with a patter of applause, a two-note bell with a soft « oh »
 //
-// The sounds sit between about 200 and 2,000 Hz, as docs/design.md asks; only the cicadas and the birds of
-// the ambience go higher, very softly. The roll lasts as long as the boule rolls.
+// The sounds sit between about 200 and 2,000 Hz, as docs/design.md asks. The roll lasts as long as the boule
+// rolls. There is no background sound: the site owner asked for none.
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // The loudness of the roll for a boule at v m/s: silent at rest, rising softly with the speed.
@@ -28,7 +26,6 @@ export function createSounds(win = window) {
   let ctx = null,
     out = null,
     bus = null,
-    amb = null,
     noise = null,
     grain = null;
   // The audio of lib/sound.js, or null while the sound is off or before his first click.
@@ -88,19 +85,9 @@ export function createSounds(win = window) {
     o.start(t);
     o.stop(t + len + 0.05);
   }
-  // The ambience steps aside for a moment under each game sound.
-  function duck() {
-    if (!amb) return;
-    const t = ctx.currentTime;
-    amb.gain.cancelScheduledValues(t);
-    amb.gain.setTargetAtTime(0.45, t, 0.03);
-    amb.gain.setTargetAtTime(1, t + 0.9, 0.5);
-  }
-
   // ---------- The game ----------
   function land({ speed = 3, style = 'demi', id = 1, again = false } = {}) {
     if (!ready()) return;
-    duck();
     const g = landGain(speed, { id, again });
     const len = CRUNCH[style] ?? 0.25;
     // The crunch: gravel grains, bright then darker as they settle.
@@ -145,7 +132,6 @@ export function createSounds(win = window) {
   }
   function hit({ speed = 1, wood = false } = {}) {
     if (!ready()) return;
-    duck();
     const g = hitGain(speed);
     if (wood) {
       // The wooden cochonnet: a short hollow « toc ».
@@ -162,14 +148,12 @@ export function createSounds(win = window) {
   }
   function board() {
     if (!ready()) return;
-    duck();
     tone(190, 0, 0.16, 0.42, 'sine', 0.8);
     tone(520, 0, 0.06, 0.18, 'triangle', 0.7);
     burst(noise, 0, 0.09, 0.3, 380, 0.9);
   }
   function celebrate(kind) {
     if (!ready()) return;
-    duck();
     if (kind === 'carreau') {
       // A short fanfare, and the café claps.
       [523, 659, 784, 1047].forEach((f, i) => {
@@ -187,100 +171,12 @@ export function createSounds(win = window) {
     }
   }
 
-  // ---------- The square ----------
-  let timers = [],
-    wanted = false;
-  function startAmbience() {
-    wanted = true;
-    if (amb || !ready() || win.document?.hidden) return;
-    amb = ctx.createGain();
-    amb.gain.value = 0.0001;
-    amb.gain.setTargetAtTime(1, ctx.currentTime, 1.5);
-    amb.connect(out);
-    const nodes = [];
-    const loop = (buffer, type, freq, q, vol) => {
-      const s = ctx.createBufferSource(),
-        f = ctx.createBiquadFilter(),
-        g = ctx.createGain();
-      s.buffer = buffer;
-      s.loop = true;
-      f.type = type;
-      f.frequency.value = freq;
-      f.Q.value = q;
-      g.gain.value = vol;
-      s.connect(f).connect(g).connect(amb);
-      s.start(ctx.currentTime, Math.random() * 1.5);
-      nodes.push(s);
-      return g;
-    };
-    const lfo = (freq, depth, target, type = 'sine') => {
-      const o = ctx.createOscillator(),
-        d = ctx.createGain();
-      o.type = type;
-      o.frequency.value = freq;
-      d.gain.value = depth;
-      o.connect(d).connect(target);
-      o.start();
-      nodes.push(o);
-    };
-    // Two cicadas: a buzz that pulses 28 times a second, and swells and rests in turn.
-    const cicadas = [4200, 3700].map((f, i) => {
-      const g = loop(noise, 'bandpass', f, 7, 0.0001);
-      const pulse = ctx.createGain();
-      g.disconnect();
-      g.connect(pulse).connect(amb);
-      pulse.gain.value = 0.5;
-      lfo(26 + i * 5, 0.5, pulse.gain, 'square');
-      return g;
-    });
-    const swell = (g, i) => {
-      const t = ctx.currentTime,
-        on = 3 + Math.random() * 4;
-      g.gain.setTargetAtTime(0.02 + Math.random() * 0.012, t, 0.6);
-      g.gain.setTargetAtTime(0.0001, t + on, 0.8);
-      timers.push(setTimeout(() => amb && swell(g, i), (on + 2 + Math.random() * 4) * 1000));
-    };
-    cicadas.forEach((g, i) => timers.push(setTimeout(() => amb && swell(g, i), i * 2500)));
-    // The fountain: a soft splash that breathes.
-    const water = loop(noise, 'bandpass', 950, 0.5, 0.012);
-    lfo(0.23, 0.004, water.gain);
-    // The café: a low murmur in the rhythm of talk.
-    const talk = loop(noise, 'bandpass', 430, 1.3, 0.008);
-    lfo(3.1, 0.004, talk.gain);
-    lfo(4.7, 0.003, talk.gain);
-    // Now and then a bird.
-    const bird = () => {
-      if (!amb) return;
-      const n = 2 + Math.floor(Math.random() * 3),
-        base = 2500 + Math.random() * 700;
-      for (let i = 0; i < n; i++) tone(base, i * 0.11, 0.07, 0.012, 'sine', 1.25, amb);
-      timers.push(setTimeout(bird, 7000 + Math.random() * 11000));
-    };
-    timers.push(setTimeout(bird, 4000));
-    amb.nodes = nodes;
-  }
-  function stopAmbience(forget = true) {
-    if (forget) wanted = false;
-    timers.forEach(clearTimeout);
-    timers = [];
-    if (!amb) return;
-    const a = amb;
-    amb = null;
-    a.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
-    setTimeout(() => {
-      a.nodes.forEach((n) => n.stop());
-      a.disconnect();
-    }, 900);
-  }
+  // « Couper le son » in the middle of a roll silences it at once.
   win.addEventListener?.('gg-sound', (e) => {
-    if (!e.detail?.on) {
-      stopAmbience(false);
-      roll({ speed: 0 });
-    } else if (wanted) setTimeout(startAmbience, 100);
-  });
-  win.document?.addEventListener?.('visibilitychange', () => {
-    if (win.document.hidden) stopAmbience(false);
-    else if (wanted) startAmbience();
+    if (!e.detail?.on && roller && ctx) {
+      roller.s.stop();
+      roller = null;
+    }
   });
   return {
     land,
@@ -288,12 +184,9 @@ export function createSounds(win = window) {
     hit,
     board,
     celebrate,
-    startAmbience,
-    stopAmbience,
     // The scene's events: land, roll, hit and board, with what it knows of them.
     play(name, info = {}) {
       ({ land, roll, hit, board })[name]?.(info);
-    },
-    ambient: () => !!amb
+    }
   };
 }

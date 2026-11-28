@@ -959,12 +959,17 @@ void main() {
   const lineEdgeMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
   const preview = new T.Group();
   scene.add(preview);
-  const landRing = ring(0.1, 0.022, '#ffffff', '#1d2125', 0.55),
+  const landRing = ring(0.1, 0.022, '#fff1d6', '#5a4128', 0.55),
     landArea = ring(0.4, 0.03, '#ffffff', '#1d2125', 0.55),
     stopRing = ring(R + 0.03, 0.016, '#ffffff', '#1d2125', 0.55),
     target = ring(0.12, 0.026, '#ffc83d', '#3a2a08', 0.75),
     targetDot = ring(0.011, 0.022, '#ffc83d', '#3a2a08', 0.75),
     tirRing = ring(R + 0.045, 0.024, '#ffc83d', '#3a2a08', 0.75);
+  const landDust = mesh(new T.CircleGeometry(0.16, 32), new T.MeshBasicMaterial({ map: soft(245, 228, 196, 0.8), transparent: true, depthWrite: false, toneMapped: false }));
+  landDust.rotation.x = -Math.PI / 2;
+  landDust.renderOrder = 3;
+  landDust.visible = false;
+  keepLegible(landDust, 0.16, 40);
   keepLegible(landRing, 0.1, 26);
   keepLegible(stopRing, R + 0.03, 20);
   keepLegible(target, 0.12, 34);
@@ -975,16 +980,16 @@ void main() {
     new T.MeshBasicMaterial({
       map: texture(128, 128, (c, w, h) => {
         const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-        g.addColorStop(0, 'rgba(255,214,102,.38)');
-        g.addColorStop(0.75, 'rgba(255,214,102,.24)');
-        g.addColorStop(0.97, 'rgba(255,214,102,.08)');
+        g.addColorStop(0, 'rgba(255,214,102,.26)');
+        g.addColorStop(0.7, 'rgba(255,214,102,.16)');
+        g.addColorStop(0.97, 'rgba(255,214,102,.05)');
         g.addColorStop(1, 'rgba(255,214,102,0)');
         c.fillStyle = g;
         c.fillRect(0, 0, w, h);
-        // A dashed gold edge.
-        c.setLineDash([9, 7]);
-        c.lineWidth = 3;
-        c.strokeStyle = 'rgba(255,200,61,.85)';
+        // A thin, soft dashed edge.
+        c.setLineDash([6, 8]);
+        c.lineWidth = 1.5;
+        c.strokeStyle = 'rgba(255,200,61,.55)';
         c.beginPath();
         c.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
         c.stroke();
@@ -1041,7 +1046,7 @@ void main() {
       preview.remove(m);
       m.geometry.dispose();
     }
-    for (const r of [landRing, landArea, stopRing, target, targetDot, tirRing, spreadZone]) r.visible = false;
+    for (const r of [landRing, landArea, landDust, stopRing, target, targetDot, tirRing, spreadZone]) r.visible = false;
     zone.visible = false;
     shown = null;
     invalidate();
@@ -1078,18 +1083,17 @@ void main() {
     const landAt = land ?? path[landing];
     flight.push({ x: landAt.x, y: land ? (land.id === 0 ? RC : R) : landAt.y, z: landAt.z });
     if (!area && flight.length > 2) {
-      // The arc is drawn low, at most 45 cm high, so the whole of it stays in the view of the aim; its
-      // shadow on the gravel shows where it flies. It fades in from the hand.
-      const top = Math.max(...flight.map((p) => p.y)),
-        k = Math.min(1, 0.45 / top);
-      const curve = new T.CatmullRomCurve3(flight.map((p) => v(p.x, Math.max(0.02, p.y * k), p.z)));
-      const tube = new T.Mesh(new T.TubeGeometry(curve, Math.min(140, flight.length * 3), 0.01, 8), arcMat);
+      // The arc stands up from the gravel as the boule flies: true for a roulette, gently squeezed for a high
+      // throw (D.drawnHeight), so every style stays in the frame of the aim and looks like itself. Its shadow
+      // on the gravel shows where it flies.
+      const curve = new T.CatmullRomCurve3(flight.map((p) => v(p.x, Math.max(0.02, D.drawnHeight(p.y)), p.z)));
+      const tube = new T.Mesh(new T.TubeGeometry(curve, Math.min(160, flight.length * 3), 0.022, 8), arcMat);
       tube.renderOrder = 5;
       preview.add(tube);
       const shadow = new T.Mesh(
         ribbon(
           flight,
-          0.022,
+          0.04,
           flight.map((_, i) => Math.min(1, i / 4)),
           0.003,
           '#2b2116'
@@ -1115,9 +1119,9 @@ void main() {
         alphas.push(cut < 1 ? Math.min(1, left / 0.6) : 1);
       }
       if (pts.length > 1) {
-        const edge = new T.Mesh(ribbon(pts, 0.046, alphas.map((a) => a * 0.45), 0.0035, '#2a2118'), lineEdgeMat);
+        const edge = new T.Mesh(ribbon(pts, 0.085, alphas.map((a) => a * 0.4), 0.0035, '#2a2118'), lineEdgeMat);
         edge.renderOrder = 4;
-        const line = new T.Mesh(ribbon(pts, 0.024, alphas, 0.0045, '#fff7e6'), lineMat);
+        const line = new T.Mesh(ribbon(pts, 0.045, alphas, 0.0045, '#fff7e6'), lineMat);
         line.renderOrder = 5;
         preview.add(edge, line);
       }
@@ -1125,6 +1129,9 @@ void main() {
     const lr = area ? landArea : landRing;
     lr.visible = !tir || area;
     lr.position.copy(v(landAt.x, 0, landAt.z));
+    // A little cloud of dust where it lands.
+    landDust.visible = lr.visible && !area;
+    landDust.position.copy(v(landAt.x, 0.004, landAt.z));
     const end = path.at(-1);
     stopRing.visible = stop && cut >= 1 && !tir;
     stopRing.position.copy(v(end.x, 0, end.z));
@@ -1147,6 +1154,7 @@ void main() {
     { repeat: true }
   );
   function clearMeasure() {
+    for (let i = legible.length - 1; i >= 0; i--) if (marksOf.includes(legible[i].obj)) legible.splice(i, 1);
     for (const g of marksOf.splice(0)) {
       scene.remove(g);
       g.traverse((o) => {
@@ -1170,6 +1178,8 @@ void main() {
       g.position.copy(v(b.x, 0, b.z));
       g.visible = true;
       marksOf.push(g);
+      // Seen from the circle, a boule is small: its ring stays 22 px wide (26 for the point).
+      legible.push({ obj: g, r: R + 0.035, px: b.first ? 26 : 22 });
       if (!tape || !c) continue;
       const dx = b.x - c.x,
         dz = b.z - c.z,

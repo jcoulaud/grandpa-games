@@ -60,7 +60,15 @@ const pitchFor = (D) => (Math.PI / 180) * Math.min(52, Math.max(17, 52 - (D - 2.
 // The throw is seen low, from behind the circle, as a player watches it: the boule flies away from him.
 // Never lower than 1.3 m, the height of the eyes of a man who bends to watch.
 // The aim looks down on the terrain at 38°: steep enough to click a place within a few centimetres.
-const AIM_PITCH = (38 * Math.PI) / 180;
+// The aim is seen from behind the circle and a little above a standing player, at 17°: the circle at the
+// foot of the frame, the jeu in the middle, the end of the terrain and the village above it. The site owner
+// found a close view from above too zoomed: he could not see his throw, nor tell one style from another.
+const AIM_PITCH = (17 * Math.PI) / 180;
+// How high the preview draws an arc that flies h metres high: true for a low throw, gently squeezed above,
+// so a plombée of 4 m is drawn 1.45 m high and stays in the frame of the aim, still well above a demi-portée.
+export const ARC_TOP = 1.6;
+export const AIM_SIDE = (19 * Math.PI) / 180;
+export const drawnHeight = (h) => ARC_TOP * (1 - Math.exp(-Math.max(0, h) / ARC_TOP));
 const THROW_PITCH = (D) => Math.min((16 * Math.PI) / 180, Math.max((9 * Math.PI) / 180, Math.asin(Math.min(1, 1.05 / D))));
 function shotAt(look, dir, D, pitch = pitchFor) {
   const p = typeof pitch === 'function' ? pitch(D) : pitch;
@@ -132,16 +140,29 @@ const around = (c, r) => [ball(c.x - r, 0, c.z), ball(c.x + r, 0, c.z), ball(c.x
 // The aim: the jeu, the boules near it, and the extra points the page asks for (the gravel where a throw
 // lands), held still for his whole turn. The village shows during the throw, which is seen low. m: the mène; extra: points of the preview, [{ x, z }].
 export function aimShot(m, aspect, extra = []) {
-  const c = m.cochonnet;
-  const pts = extra.map((p) => ball(p.x, 0, p.z));
-  if (!c || c.dead) {
-    // The cochonnet: from 5.5 to 10.5 m, the whole width.
-    pts.push(ball(-1.6, 0, 5.6), ball(1.6, 0, 5.6), ball(-1.6, 0, 10.4), ball(1.6, 0, 10.4));
-    return fit(pts, aspect, [0, 1], MARGIN, 0.8, AIM_PITCH);
+  const c = m.cochonnet && !m.cochonnet.dead ? m.cochonnet : null;
+  // The throwing circle, at the foot of the frame.
+  const pts = [ball(-0.4, 0, -0.15), ball(0.4, 0, -0.15), ball(0, 0, -0.4), ...extra.map((p) => ball(p.x, 0, p.z))];
+  const to = c ?? { x: 0, z: 10.4 };
+  if (!c) pts.push(ball(-1.6, 0, 5.6), ball(1.6, 0, 5.6), ball(-1.6, 0, 10.4), ball(1.6, 0, 10.4));
+  else {
+    pts.push(...around(c, 0.7));
+    for (const b of m.boules) if (!b.dead && Math.hypot(b.x - c.x, b.z - c.z) < 2.5) pts.push(ball(b.x, R, b.z));
   }
-  pts.push(...around(c, 0.9));
-  for (const b of m.boules) if (!b.dead && Math.hypot(b.x - c.x, b.z - c.z) < 2.5) pts.push(ball(b.x, R, b.z));
-  return fit(pts, aspect, dirTo(c), MARGIN, 0.8, AIM_PITCH);
+  // The room every drawn arc takes, whatever the style, so the view never moves when he changes it.
+  for (const f of [0.3, 0.5, 0.7, 0.85, 0.95]) pts.push(ball(to.x * f, ARC_TOP - 0.1, 0.3 + (to.z - 0.3) * f));
+  // Seen a little from the side, 19° off the line of the throw, so an arc stands out as a curve: from right
+  // behind, every arc is a straight line up and the three styles look alike.
+  // It stands on the side of a cochonnet thrown far to the left, so it never looks across under the trees.
+  // A narrow window stands it farther back: then it turns less, so it stays between the rows of trees.
+  const d = c ? dirTo(c) : [0, 1];
+  let shot;
+  for (const k of [1, 0.6, 0.3, 0]) {
+    const a = Math.atan2(d[0], d[1]) + (c && c.x < -0.6 ? 1 : -1) * AIM_SIDE * k;
+    shot = fit(pts, aspect, [Math.sin(a), Math.cos(a)], MARGIN, 0.72, AIM_PITCH, 3);
+    if (Math.abs(shot.eye[0]) < 2.2) break;
+  }
+  return shot;
 }
 // The jeu from above: the cochonnet and the boules within 1.5 m of it.
 export function jeuShot(m, aspect) {

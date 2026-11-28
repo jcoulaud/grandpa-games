@@ -256,25 +256,42 @@ test('the camera keeps the thrown boule in view through its flight and roll, and
   assert.ok(speedMax <= D.LIMITS.speed * 1.6 + 0.01, 'travel ' + speedMax);
 });
 
-test('the aim view is close enough to click near the cochonnet, and the jeu view reads the boules large', () => {
-  const m = { cochonnet: { x: 0.2, z: 8 }, boules: [{ id: 1, owner: 'cpu', x: 0.5, z: 8.3 }] };
-  // 460 px of terrain high, as on his laptop: 10 cm of gravel near the cochonnet takes at least 8 px.
-  const px = (shot, aspect, p, q) => {
-    const a = D.project(shot, aspect, p),
-      b = D.project(shot, aspect, q);
-    return Math.hypot((a.x - b.x) * aspect, a.y - b.y) * 230;
-  };
-  const aim = D.aimShot(m, 1.55);
-  assert.ok(px(aim, 1.55, [0.2, 0, 8], [0.3, 0, 8]) > 8);
-  assert.ok(px(aim, 1.55, [0.2, 0, 8], [0.2, 0, 8.1]) > 6);
-  const jeu = D.jeuShot(m, 1.55);
-  assert.ok(px(jeu, 1.55, [0.2, 0, 8], [0.2 + 2 * E.R, 0, 8]) > 24, 'a boule in the jeu view');
-  // The aim of his turn also holds the gravel where a demi-portée lands, still with 4 px per 10 cm.
-  const shot = D.aimShot(m, 1.55, [{ x: 0, z: 4.4 }]);
-  const q = D.project(shot, 1.55, [0, 0, 4.4]);
-  assert.ok(Math.abs(q.x) < 0.8 && Math.abs(q.y) < 0.8);
-  assert.ok(px(shot, 1.55, [0.2, 0, 8], [0.3, 0, 8]) > 8);
-  assert.ok(px(shot, 1.55, [0.2, 0, 8], [0.2, 0, 8.1]) > 4);
+test('the aim view frames the whole throw from behind the circle, and each style shows a path of its own', () => {
+  // The windows of his laptop, the monitor, a phone and the laptop at 125 %, as the stage shapes them.
+  for (const aspect of [1.6, 1.65, 1.15, 2.05, 0.75]) {
+    for (const c of [{ x: 0, z: 6 }, { x: 0.3, z: 8 }, { x: -1.2, z: 10 }, { x: 1.2, z: 6.5 }]) {
+      const m = { cochonnet: c, boules: [{ id: 1, owner: 'cpu', x: c.x + 0.5, z: c.z - 0.4 }, { id: 2, owner: 'you', x: c.x - 0.6, z: c.z + 0.5 }] };
+      const shot = D.aimShot(m, aspect);
+      const at = (p) => D.project(shot, aspect, p);
+      const inside = (q, k = 1) => q.z > 0 && Math.abs(q.x) < k && Math.abs(q.y) < k;
+      // The circle low in the frame, the cochonnet and the boules round it in the middle or above.
+      const circle = at([0, 0, 0]),
+        coch = at([c.x, 0, c.z]);
+      assert.ok(inside(circle, 0.9) && circle.y < -0.3, 'the circle ' + JSON.stringify([aspect, c, circle]));
+      assert.ok(inside(coch, 0.9) && coch.y > -0.2, 'the cochonnet ' + JSON.stringify([aspect, c, coch]));
+      for (const b of m.boules) assert.ok(inside(at([b.x, E.R, b.z]), 0.9), 'a boule');
+      // The horizon is in the frame, so the village shows above the terrain.
+      assert.ok(Math.tan((17 * Math.PI) / 180) < Math.tan((D.FOV * Math.PI) / 360), 'the village above');
+      // The preview of each style: the drawn arc and its roll stay inside the frame.
+      const shapes = {};
+      for (const style of ['roulette', 'demi', 'plombee']) {
+        const sim = E.simulate(E.onTerrain(m), E.launchOf({ kind: 'boule', style, aim: { x: c.x, z: c.z }, id: 3 }), null);
+        const land = sim.events.find((e) => e.type === 'land' && e.id === 3);
+        const drawn = sim.path.map((p) => [p.x, D.drawnHeight(p.y), p.z]);
+        for (const p of drawn) assert.ok(inside(at(p), 0.98), style + ' leaves the frame ' + JSON.stringify([aspect, c, p]));
+        shapes[style] = { top: Math.max(...drawn.map((p) => p[1])), land: Math.hypot(land.x, land.z - 0.3) / Math.hypot(c.x, c.z - 0.3), lift: Math.max(...drawn.map((p) => at(p).y - at([p[0], 0, p[2]]).y)) };
+      }
+      // Each looks like itself: a low roulette landing early, a demi-portée landing about halfway, a high plombée
+      // landing near the end, and on the screen each arc stands higher over its shadow than the one before.
+      const { roulette: r, demi: d, plombee: p } = shapes;
+      assert.ok(r.land < 0.35 && d.land > 0.4 && d.land < 0.7 && p.land > 0.8, JSON.stringify(shapes));
+      assert.ok(d.top > r.top + 0.25 && p.top > d.top + 0.25, JSON.stringify(shapes));
+      assert.ok(d.lift > r.lift * 1.4 && p.lift > d.lift * 1.1, JSON.stringify(shapes));
+    }
+  }
+  // The cochonnet's own aim: the circle and the whole zone where it may go.
+  const shot = D.aimShot({ cochonnet: null, boules: [] }, 1.6);
+  for (const p of [[0, 0, 0], [-1.6, 0, 6], [1.6, 0, 10]]) assert.ok(Math.abs(D.project(shot, 1.6, p).x) < 1 && Math.abs(D.project(shot, 1.6, p).y) < 1);
 });
 
 test('his hand is steadier at the easier levels, the page shows the spread, and old saves keep their old hand', () => {
@@ -369,6 +386,9 @@ test('the sounds of the throw follow the boule: the roll is silent at rest and l
   assert.ok(Math.abs(S.landGain(6, { again: true }) - S.landGain(6) * 0.2) < 1e-12);
   assert.ok(S.landGain(6, { id: 0 }) < S.landGain(6));
   assert.ok(S.hitGain(2.5) > S.hitGain(0.5));
+  // No background sound: the site owner asked for none.
+  const sounds = S.createSounds({});
+  assert.deepEqual(Object.keys(sounds).sort(), ['board', 'celebrate', 'hit', 'land', 'play', 'roll']);
 });
 
 test('no leaf, trunk or bench ever comes between the camera and the jeu, nor near the lens', async () => {
