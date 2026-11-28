@@ -1,6 +1,6 @@
 // Plays the mots fléchés with a real mouse and keyboard: the first visit and its coach, the rules, the look
 // of the grid (a definition printed whole in every blue cell, its arrow on the first letter) and of the card,
-// choosing a word by a cell, a definition, the letters of the card or « Mot suivant »,
+// choosing a word by a cell, a definition, the letters of the card or Enter,
 // typing on the keyboard and on the large keys, accents, Backspace and the arrows, the other word of a cell,
 // a word found and its letters that stay, a word full but not right, « Vérifier », the hint, a reload, the
 // win and its count, broken saves, a save of the old page, and the layout at every window of docs/design.md.
@@ -114,9 +114,12 @@ ok(await g(i => document.querySelector(`#grid [data-i="${i}"]`).classList.contai
 await click(cross);
 s = await state();
 ok(s.word !== first && ws[s.word].cells.includes(cross), 'a second click on the same cell takes the other word');
-ok(await page.locator('#other').isVisible() && await g(f => +document.getElementById('other').dataset.w === f, first), 'the card offers the other word of the cell');
-await page.click('#other'); await page.mouse.move(5, 5); await wait(300);
-ok((await state()).word === first, 'a click on the other word takes it');
+await page.keyboard.press('Space'); await wait(300);
+ok((await state()).word === first && (await state()).at === cross, 'the space bar takes the other word of the cell too');
+// The card holds the definition, its letters and the keys, and no button between them.
+ok(await g(() => !document.getElementById('other') && !document.getElementById('nextBtn') && !document.getElementById('acts')
+  && [...document.getElementById('side').children].map(e => e.id).join(' ') === 'sideTop def strip keys' && !/Mot suivant|autre mot/i.test(document.getElementById('side').textContent)),
+  'the card is the count, the definition, its letter boxes and the keyboard: no « Mot suivant », no « L’autre mot »');
 
 // 4. Typing: a letter goes in the yellow cell and the yellow moves on. Accents are dropped. A large key writes
 // too. Backspace erases.
@@ -171,20 +174,19 @@ ok((await state()).at === ws[across].cells[2], 'the right arrow moves the yellow
   // The letters of a word found stay: a key and « Effacer » leave them, and say why.
   await click(cells[1]);
   if ((await state()).word !== k) await click(cells[1]);
-  ok((await state()).word === k && /Le mot RAPE est trouvé\. Cliquez sur « Mot suivant »/.test(await msg()), 'a click on a word found says it is found, and what to click');
-  ok(await g(() => 'nudge' in document.getElementById('nextBtn').dataset), 'on a word found, « Mot suivant » is the next thing to press');
+  ok((await state()).word === k && (await msg()) === 'Le mot RAPE est trouvé. Cliquez sur une autre définition dans la grille.', 'a click on a word found says it is found, and what to click: ' + await msg());
   await page.keyboard.press(grid[cells[1]] === 'X' ? 'Y' : 'X');
   ok(await g(c => c.map(i => G.typed[i]).join(''), cells) === 'RAPE' && /déjà trouvé : ses lettres restent/.test(await msg()), 'a key on a word found changes nothing, and says its letters stay');
   await page.keyboard.press('Backspace');
   ok(await g(c => c.map(i => G.typed[i]).join(''), cells) === 'RAPE' && /elle reste/.test(await msg()), 'Backspace on a letter of a word found leaves it');
-  // « Mot suivant » and Enter go to the next word to find, never to a word found.
-  await page.click('#nextBtn'); await page.mouse.move(5, 5); await wait(600);
-  const n1 = (await state()).word;
-  ok(n1 !== k && await g(w => M.wordsOf(G)[w].cells.some(i => G.typed[i] !== G.grid[i]), n1) && (await msg()).includes(await g(() => G.defs[word])), '« Mot suivant » takes the next word to find and says its definition');
+  // Enter goes to the next word to find, never to a word found.
   await g(() => document.activeElement.blur());
   await page.keyboard.press('Enter'); await wait(600);
+  const n1 = (await state()).word;
+  ok(n1 !== k && await g(w => M.wordsOf(G)[w].cells.some(i => G.typed[i] !== G.grid[i]), n1) && (await msg()).includes(await g(() => G.defs[word])), 'Enter takes the next word to find and says its definition');
+  await page.keyboard.press('Enter'); await wait(600);
   const n2 = (await state()).word;
-  ok(n2 !== n1 && n2 !== k && await g(w => M.wordsOf(G)[w].cells.some(i => G.typed[i] !== G.grid[i]), n2), 'Enter takes the next word to find too');
+  ok(n2 !== n1 && n2 !== k && await g(w => M.wordsOf(G)[w].cells.some(i => G.typed[i] !== G.grid[i]), n2), 'Enter again takes the word after it');
   // A click on a letter of the card moves the yellow cell there.
   const far = await g(() => { const c = M.wordsOf(G)[word].cells; return c[c.length - 1]; });
   await page.locator('#strip button').last().click(); await page.mouse.move(5, 5); await wait(200);
@@ -200,7 +202,7 @@ ok((await state()).at === ws[across].cells[2], 'the right arrow moves the yellow
   await wait(1300);
   s = await state();
   ok(s.word === k && /^(Bravo, .* ! )?Presque : une lettre de ce mot ne va pas\. Cliquez sur « Vérifier » pour la voir\.$/.test(await msg()), 'a word full but not right keeps the game on it and says so: ' + await msg());
-  ok(await g(() => 'nudge' in document.getElementById('checkBtn').dataset && !('nudge' in document.getElementById('nextBtn').dataset)), 'then « Vérifier » is the next thing to press');
+  ok(await g(() => 'nudge' in document.getElementById('checkBtn').dataset), 'then « Vérifier » is the next thing to press');
   ok(await g(c => !c.some(i => document.querySelector(`#grid [data-i="${i}"]`).classList.contains('found') && !M.wordsOf(G).some(w => w.cells.includes(i) && w.cells.every(j => G.typed[j] === G.grid[j]))), cells), 'its letters do not turn green');
   // On a letter of the game, a key cannot change this full word: he must click the letter to change.
   await click(cells[0]);
@@ -341,8 +343,8 @@ await page.screenshot({ path: `${OUT}/mots-fleches-won.png` });
 await page.keyboard.press('Escape');
 await page.keyboard.press('A');
 ok(/Cette grille est finie/.test(await msg()), 'a key after the win says to start a new grid');
-ok(await g(() => document.getElementById('hintBtn').disabled && document.getElementById('nextBtn').disabled && 'nudge' in document.getElementById('newBtn').dataset && !('nudge' in document.getElementById('nextBtn').dataset)),
-  'the hint and « Mot suivant » rest, and « Nouvelle partie » is the next thing to press');
+ok(await g(() => document.getElementById('hintBtn').disabled && document.getElementById('checkBtn').disabled && 'nudge' in document.getElementById('newBtn').dataset && !('nudge' in document.getElementById('checkBtn').dataset)),
+  'the hint and « Vérifier » rest, and « Nouvelle partie » is the next thing to press');
 ok(await g(() => document.getElementById('count').textContent === 'Grille finie' && [...document.querySelectorAll('#grid .part')].every(p => p.classList.contains('done')) && getComputedStyle(document.getElementById('run')).display === 'none'),
   'the finished grid is all green, with no word chosen');
 await page.reload(); await wait(400);
@@ -412,9 +414,7 @@ for (const [w, h, z] of WINDOWS) {
     if (await p.evaluate(() => !Kit.isOpen())) await p.click('#newBtn');
     await p.locator('#overBtns button', { hasText: label }).first().click();
     await p.waitForTimeout(200);
-    // A word with two definitions in its cell and a crossing word, so the other word shows too.
-    // The longest word of the grid, at a cell where a word with the longest definition crosses it, so the card
-    // is at its fullest: the most letters, and the other word on the most lines.
+    // The longest word of the grid with the longest definition, so the card is at its fullest.
     await p.evaluate(LONG => { stats.won = 14; const ws = M.wordsOf(G);
       const crossing = (k, i) => ws.findIndex((v, j) => j !== k && v.cells.includes(i));
       let best = null;
@@ -423,14 +423,14 @@ for (const [w, h, z] of WINDOWS) {
     const r = await p.evaluate(phone => {
       const inside = (e, box) => { const a = e.getBoundingClientRect(), b = box.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; };
       const table = document.getElementById('table');
-      const wide = document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth + 1 && [...document.querySelectorAll('#bar, #say, #table, #rail, #sheet, #side, #keys button, #acts button, #strip button, .zoom button')].filter(e => e.getClientRects().length).every(e => e.getBoundingClientRect().right <= innerWidth + 1);
+      const wide = document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth + 1 && [...document.querySelectorAll('#bar, #say, #table, #rail, #sheet, #side, #keys button, #strip button, .zoom button')].filter(e => e.getClientRects().length).every(e => e.getBoundingClientRect().right <= innerWidth + 1);
       // On a phone the card is under the grid and the table scrolls to it; elsewhere both fit in the table.
       const fits = phone ? true : inside(document.getElementById('sheet'), table) && inside(document.getElementById('side'), table);
       // The two sheets line up: the card is as tall as the grid, a few pixels more at most, and nothing of it
       // sticks out of its paper.
       const sh = document.getElementById('sheet').getBoundingClientRect(), sd = document.getElementById('side').getBoundingClientRect();
       const level = phone || (Math.abs(sh.top - sd.top) <= 1 && sd.height >= sh.height - 1 && sd.height <= sh.height + 12 * (window.Zoom ? Zoom.z() : 1));
-      const held = [...document.querySelectorAll('#side > *, #keys button, #strip button, #acts button')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').every(e => inside(e, document.getElementById('side')));
+      const held = [...document.querySelectorAll('#side > *, #keys button, #strip button')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').every(e => inside(e, document.getElementById('side')));
       // The keys: wide enough for his hand.
       const keyW = Math.min(...[...document.querySelectorAll('#keys button[data-k]')].map(e => e.getBoundingClientRect().width)) / (window.Zoom ? Zoom.z() : 1);
       const small = [];
@@ -440,8 +440,8 @@ for (const [w, h, z] of WINDOWS) {
         const f = parseFloat(getComputedStyle(e).fontSize);
         if (f < (phone ? 13 : 20)) small.push(e.tagName + '.' + e.className + ' ' + f);
       }
-      const cut = [...document.querySelectorAll('#defText, #defMeta, #other .t, #nextBtn, #count, #kicker, #keys button, #strip button, #bar button, #wins, #title .name *')].filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
-      const buttons = [...document.querySelectorAll('#bar button, #bar #home, #rail button, #keys button, #strip button, #nextBtn, #other:not(.off)')].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect());
+      const cut = [...document.querySelectorAll('#defText, #defMeta, #count, #kicker, #keys button, #strip button, #bar button, #wins, #title .name *')].filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+      const buttons = [...document.querySelectorAll('#bar button, #bar #home, #rail button, #keys button, #strip button')].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect());
       const zz = window.Zoom ? Zoom.z() : 1;
       const lowButton = buttons.filter(b => b.height < 44 * zz - 1).length;
       let overlap = 0;
@@ -450,7 +450,7 @@ for (const [w, h, z] of WINDOWS) {
         if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlap++;
       }
       const m = document.getElementById('msg');
-      return { wide, fits, level, held, keyW, small, cut, lowButton, overlap, msg: m.scrollHeight <= m.clientHeight + 1 || phone, other: !document.getElementById('other').classList.contains('off'),
+      return { wide, fits, level, held, keyW, small, cut, lowButton, overlap, msg: m.scrollHeight <= m.clientHeight + 1 || phone,
         f: parseFloat(getComputedStyle(document.querySelector('.cell')).fontSize) * zz, c: document.querySelector('.cell').getBoundingClientRect().width };
     }, phone);
     // The new grid and the definition have settled before the picture.
@@ -459,7 +459,7 @@ for (const [w, h, z] of WINDOWS) {
     const pr = await p.evaluate(printedSrc => (0, eval)(printedSrc)(), '(' + printed.toString().replace(/^\(\) => g\(/, '').replace(/\)$/, '') + ')');
     const least = w === 1366 && z === 1 ? { Facile: 11, Moyen: 9.5, Difficile: 7 }[label] : 3;
     ok(!pr.bad.length && pr.min >= least, `${tag} ${label}: every definition is printed whole in its cell, the smallest in ${pr.min} px`, pr.bad.slice(0, 6).join(', '));
-    const good = r.wide && r.fits && r.level && r.held && r.other && r.keyW >= 28 && !r.small.length && !r.cut.length && !r.lowButton && !r.overlap && r.msg && r.f >= (phone ? 13 : 20);
+    const good = r.wide && r.fits && r.level && r.held && r.keyW >= 28 && !r.small.length && !r.cut.length && !r.lowButton && !r.overlap && r.msg && r.f >= (phone ? 13 : 20);
     ok(good, `${tag} ${label}: fits, cells of ${Math.round(r.c)} px, letters of ${Math.round(r.f)} px, keys ${Math.round(r.keyW)} px wide` + (good ? '' : ' ' + JSON.stringify(r)));
     await p.screenshot({ path: `${OUT}/mots-fleches-${w}x${h}-${z}-${label.toLowerCase()}.png` });
   }

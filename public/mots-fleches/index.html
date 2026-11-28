@@ -102,7 +102,7 @@
   #sheet.wave #stamp { display: block; }
 
   /* The card, from top to bottom: the words found, the definition of the word he is on in large type, that
-     word letter by letter, the other word of the cell and « Mot suivant », then the keyboard. Every size comes
+     word letter by letter, then the keyboard. Every size comes
      from layout(), so the card is as tall as the grid and leaves no hole. */
   #side { flex: none; width: var(--side); display: flex; flex-direction: column; justify-content: space-between; gap: var(--sg, 8px); padding: var(--py, 12px) 16px; }
   #sideTop { display: flex; flex-direction: column; gap: 6px; }
@@ -135,20 +135,6 @@
   #strip button.wrong { background: #FBE3E1; color: #8E1F1A; border-color: #D9A29D; }
   #strip button.cur { background: var(--cur); border: 3px solid #5A4300; }
   #strip button.cur.blank::before { content: ""; position: absolute; left: 24%; right: 24%; bottom: 15%; height: 4px; border-radius: 2px; background: #5A4300; }
-  /* The other word of the cell, across or down, and the next word to find: one click each. */
-  #acts { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
-  #acts button { min-height: var(--ah, 48px); border-radius: 12px; border-color: #A9B4C2; box-shadow: 0 3px 0 #A9B4C2; color: var(--ink); font: 600 var(--t, 20px)/1.12 var(--ui); }
-  #acts button:hover { background: #EEF3F9; }
-  #acts button:active { box-shadow: none; }
-  #other { flex: 1 1 250px; min-width: 0; padding: 3px 12px 3px 6px; justify-content: flex-start; text-align: left; white-space: normal; }
-  #other .badge { --bw: calc(var(--ah, 48px) - 14px); border-radius: 7px; }
-  #other .t { min-width: 0; }
-  #other .lab { font-weight: 500; color: #3F4A5C; }
-  #other.off { visibility: hidden; }
-  #nextBtn { flex: none; margin-left: auto; padding: 3px 10px 3px 18px; gap: 4px; white-space: nowrap; }
-  #nextBtn svg { stroke-width: 2.6; }
-  #acts button:disabled, #acts button:disabled:hover { background: transparent; color: #6E7887; border: 2px dashed #B6BFCC; box-shadow: none; }
-
   /* The keyboard: large keys of the newspaper paper in the order of the alphabet, as in the pendu. The
      keys of the PC work too, so the screen keys are for the hand that hunts each letter with the mouse. */
   #keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: var(--kg, 6px); }
@@ -221,7 +207,6 @@
     #hintBtn, #checkBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
     #desk { padding: 10px; }
     #side { padding-inline: 12px; }
-    #other { flex-basis: 100%; }
     .guide-pic { padding: 12px 8px; gap: 12px; }
     .gg { --gc: 50px; } .gg > i { font-size: 28px; } .gg .gp { font-size: 15px; } .gg .q.two .gp { font-size: 13px; }
     .gcard b { font-size: 22px; }
@@ -284,10 +269,6 @@
       </div>
       <div id="def" class="def" aria-live="polite"><span class="badge" id="defBadge"></span><div><p id="defText"></p><p id="defMeta"></p></div></div>
       <div id="strip" role="group" aria-label="Les lettres du mot"></div>
-      <div id="acts">
-        <button id="other" class="off" title="Prendre l’autre mot de cette case"><span class="badge"></span><span class="t"><span class="lab">L’autre mot :</span> <span class="d"></span></span></button>
-        <button id="nextBtn" title="Passe à un autre mot à trouver">Mot suivant<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-      </div>
       <div id="keys" role="group" aria-label="Clavier"></div>
     </aside>
   </div>
@@ -321,12 +302,13 @@
   </section>
   <section class="page">
     <h3>Trouver un mot</h3>
-    <div class="guide-pic to-grid" aria-hidden="true">
+    <div class="guide-pic to-grid down" aria-hidden="true">
       <div class="gpaper"><div class="gg" data-g="#Il chante à l’aube>+|C|O|Q" data-cols="2.6 1 1 1" data-f="1 2 3"></div></div>
-      <span class="guide-btn here" data-next="1">Mot suivant</span>
+      <svg class="garrow" viewBox="0 0 54 40"><path d="M4 20h44M36 8l12 12-12 12"/></svg>
+      <div class="gpaper"><div class="gg" data-g="#Note de musique>*|.|." data-cols="2.6 1 1" data-w="1 2" data-k="1"></div></div>
     </div>
     <p class="guide-lead">Un mot juste devient vert : ses lettres ne bougent plus.</p>
-    <p class="guide-more">« Mot suivant » passe à une autre définition.</p>
+    <p class="guide-more">Le jeu passe au mot suivant, ou cliquez sur une autre définition.</p>
   </section>
   <section class="page">
     <h3>Demander de l’aide</h3>
@@ -458,7 +440,7 @@ function almost(w) {
 }
 function askLine() {
   if (G.result) return DONE;
-  if (isFound(word)) return `Le mot ${name(word)} est trouvé. Cliquez sur « Mot suivant », ou sur une autre case.`;
+  if (isFound(word)) return `Le mot ${name(word)} est trouvé. Cliquez sur une autre définition dans la grille.`;
   if (firstEmpty(word) === undefined) return almost(word);
   return `${quote(word)}, en ${lettersOf(word)} : tapez les lettres au clavier, ou cliquez-les ${keysPlace()}.`;
 }
@@ -507,7 +489,7 @@ function type(letter) {
     if (i < 0) {
       window.Sound?.play('bad');
       return Kit.say(free.length ? `Le mot ${quote(word)} est rempli. Pour changer une lettre, cliquez d’abord sur elle.`
-        : `Le mot ${name(word)} est déjà trouvé : ses lettres restent. Cliquez sur « Mot suivant ».`);
+        : `Le mot ${name(word)} est déjà trouvé : ses lettres restent. Cliquez sur une autre définition dans la grille.`);
     }
   }
   const before = G;
@@ -596,7 +578,7 @@ function move(dr, dc) {
 }
 
 /* ---------- The buttons ---------- */
-// « Mot suivant »: the next word still to find, in reading order. A double-click is one click.
+// Enter: the next word still to find, in reading order.
 let lastNext = -Infinity;
 function nextWord() {
   if (!G || Kit.isOpen()) return;
@@ -651,8 +633,6 @@ function coach() {
   if (!Kit.coaching() || !G || G.result || Kit.isOpen()) return;
   const i = firstEmpty(word);
   if (i !== undefined) Kit.point(keyEls[G.grid[i]]);
-  // On a word found, « Mot suivant », unless the game is about to move there by itself.
-  else if (isFound(word) && !advance) Kit.point($('nextBtn'));
 }
 
 // A grid of the level he has not opened yet, drawn at random. Once all are opened, they all come back.
@@ -847,9 +827,9 @@ function build() {
 // two rows of keys. base: the height of the card at s = 1, with a little room.
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const SIZES = {
-  tall: { base: 446, py: 12, df: 28, bw: 54, sh: 46, ah: 56, kh: 46, kg: 6, sg: 8 },
-  rows2: { base: 312, py: 7, df: 24, bw: 44, sh: 44, ah: 54, kh: 44, kg: 4, sg: 6 },
-  phone: { base: 0, py: 12, df: 24, bw: 46, sh: 44, ah: 56, kh: 46, kg: 5, sg: 10 },
+  tall: { base: 382, py: 12, df: 28, bw: 54, sh: 46, kh: 46, kg: 6, sg: 8 },
+  rows2: { base: 252, py: 7, df: 24, bw: 44, sh: 44, kh: 44, kg: 4, sg: 6 },
+  phone: { base: 0, py: 12, df: 24, bw: 46, sh: 44, kh: 46, kg: 5, sg: 10 },
 };
 function layout() {
   const W = table.clientWidth, H = table.clientHeight, phone = innerWidth < 700;
@@ -861,8 +841,8 @@ function layout() {
     cw = cell = Math.max(24, Math.floor(Math.min((W - 2 * pad - frame) / G.cols, 64)));
     sideW = W - 2 * pad;
   } else {
-    // A low window keeps 540 px for the card, so its two rows of keys are wide enough.
-    const low = H - 2 * pad < 440, least = low ? 540 : 400;
+    // A low window keeps 570 px for the card, so its two rows of keys are wide enough.
+    const low = H - 2 * pad < 380, least = low ? 570 : 400;
     const wide = (W - 2 * pad - gap - least - frame - 2) / G.cols;
     cell = Math.max(24, Math.floor(Math.min((H - 2 * pad - frame) / G.rows, wide, 104)));
     cw = Math.max(cell, Math.floor(Math.min(cell * 1.3, wide)));
@@ -879,13 +859,13 @@ function layout() {
   set('--pad', pad); set('--gap', gap); set('--c', cell); set('--cw', cw); set('--side', sideW);
   // Letters large in their cells: 60 % of the cell, never under 20 px (15 on a phone).
   set('--f', Math.max(phone ? 15 : 20, cell * .6));
-  set('--py', T.py * s); set('--sg', T.sg * s); set('--kg', T.kg * Math.min(s, 1.4));
+  const kg = rows2 ? T.kg : T.kg * Math.min(s, 1.4);
+  set('--py', T.py * s); set('--sg', T.sg * s); set('--kg', kg);
   set('--df', Math.min(40, T.df * s)); set('--bw', Math.min(76, T.bw * s)); set('--t', Math.min(24, 20 * s));
   const sh = Math.min(72, T.sh * s), kh = Math.min(72, T.kh * s);
   set('--sh', sh); set('--sf', clamp(sh * .56, 22, 40));
-  set('--ah', Math.min(64, T.ah * s));
   // The letter of a key: half its height, but never wider than the key.
-  const kg = T.kg * Math.min(s, 1.4), keyW = rows2 ? (sideW - 28 - 13 * kg) / 16 : (sideW - (phone ? 24 : 32) - 9 * kg) / 10;
+  const keyW = rows2 ? (sideW - 28 - 13 * kg) / 16 : (sideW - (phone ? 24 : 32) - 9 * kg) / 10;
   set('--kh', kh); set('--kf', clamp(Math.min(kh * .5, keyW * .7), 20, 34));
   // The card stands as tall as the grid, so the two sheets line up.
   side.style.minHeight = phone ? '' : sheetH + 'px';
@@ -976,7 +956,7 @@ function render(opts = {}) {
   runEl.style.width = (cur.dir === 'h' ? n : 1) * cw + 3 + 'px'; runEl.style.height = (cur.dir === 'v' ? n : 1) * cell + 3 + 'px';
   void runEl.offsetWidth;
   runEl.classList.add('glide');
-  // The card: the definition he is on, its word letter by letter, then the other word of the cell.
+  // The card: the definition he is on, then its word letter by letter.
   const d = $('def');
   d.classList.toggle('found', done.has(word));
   $('defBadge').innerHTML = glyph(done.has(word) ? 'check' : cur.arrow);
@@ -992,25 +972,9 @@ function render(opts = {}) {
     b.setAttribute('aria-label', `Lettre ${k + 1} du mot : ${ch || 'vide'}`);
   });
   justCell = -1; aidCell = -1; popWords = [];
-  const other = wordsAt(at).find(k => k !== word);
-  const o = $('other');
-  o.classList.toggle('off', other === undefined || over);
-  if (other !== undefined) {
-    o.dataset.w = other;
-    o.querySelector('.badge').innerHTML = glyph(ws[other].arrow);
-    o.querySelector('.d').textContent = G.defs[other];
-    o.setAttribute('aria-label', `L’autre mot de cette case : ${G.defs[other]}`);
-    // Two lines at most: a long definition in a narrow card drops the words « L’autre mot : ».
-    const lab = o.querySelector('.lab'), t = o.querySelector('.t');
-    lab.hidden = false;
-    if (t.offsetHeight > parseFloat(getComputedStyle(t).lineHeight) * 2.5) lab.hidden = true;
-  }
-  for (const id of ['hintBtn', 'checkBtn', 'nextBtn']) { $(id).disabled = over; $(id).dataset.why = 'Cette grille est finie : cliquez sur « Nouvelle partie ».'; }
-  // The next button to press when he waits (lib/kit.js): « Mot suivant » on a word found, « Vérifier » on a
-  // word full but not right, else the hint.
-  const mark = (id, on) => { if (on) $(id).dataset.nudge = ''; else delete $(id).dataset.nudge; };
-  mark('nextBtn', !over && done.has(word));
-  mark('checkBtn', !over && !done.has(word) && firstEmpty(word) === undefined);
+  for (const id of ['hintBtn', 'checkBtn']) { $(id).disabled = over; $(id).dataset.why = 'Cette grille est finie : cliquez sur « Nouvelle partie ».'; }
+  // The next button to press when he waits (lib/kit.js): « Vérifier » on a word full but not right, else the hint.
+  if (!over && !done.has(word) && firstEmpty(word) === undefined) $('checkBtn').dataset.nudge = ''; else delete $('checkBtn').dataset.nudge;
   coach();
 }
 const LEVEL_GIVEN = () => M.LEVELS[G.level].given;
@@ -1029,8 +993,6 @@ stripEl.addEventListener('click', e => {
   choose(word, +b.dataset.i);
   if (e.detail) b.blur();
 });
-$('other').onclick = e => { stay(); const w = +$('other').dataset.w; if (!Number.isNaN(w)) choose(w, at); unfocus(e); };
-$('nextBtn').onclick = e => { nextWord(); unfocus(e); };
 $('hintBtn').onclick = showHint;
 $('checkBtn').onclick = check;
 $('helpBtn').onclick = () => { if (!pendingWin) stopAll(); Kit.openHelp(); };
@@ -1094,7 +1056,6 @@ for (const b of document.querySelectorAll('#help .gg')) {
 }
 document.querySelectorAll('#help .gkeys .here').forEach(k => k.insertAdjacentHTML('beforeend', Kit.icon('hand')));
 document.querySelectorAll('#help [data-check]').forEach(b => b.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>'));
-document.querySelectorAll('#help [data-next]').forEach(b => b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'));
 
 // The first visit starts a game at Facile at once, with the coach (lib/kit.js).
 if (load()) {
