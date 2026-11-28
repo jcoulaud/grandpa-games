@@ -245,10 +245,10 @@ try {
     await p.setViewportSize({ width: 1366, height: 680 });
     await p.screenshot({ path: join(OUT, 'library-new-games.png') });
 
-    // A game he opened is no longer new.
+    // A game he opened stays in the band and keeps its tag: only the 3 days or « Masquer » put it away.
     await p.evaluate(id => GG.save(id, { n: 1 }, { summary: 'Partie en cours' }).then(GG.flush), id0);
     await p.reload();
-    check('new games: a game he started drops out of the band and loses its tag', !(await band()).includes(id0) && !(await tags()).includes(id0) && (await band()).length === expected.length - 1);
+    check('new games: a game he started stays in the band and keeps its tag', same(await band(), expected) && same(await tags(), expected));
 
     // Two days after the band first showed them, they are still new; three days after, they are gone.
     const seen = await p.evaluate(() => GG.get('news-seen'));
@@ -259,7 +259,7 @@ try {
       GG.set('news-seen', s);
     }, [days, DAY]);
     await age(2.9); await p.reload();
-    check('new games: still shown 2.9 days after they were first shown', (await band()).length === expected.length - 1);
+    check('new games: still shown 2.9 days after they were first shown', same(await band(), expected));
     await age(3); await p.reload();
     check('new games: gone 3 days after they were first shown', (await band()).length === 0 && (await tags()).length === 0 && await p.locator('#news').isHidden());
     // Without the band, the heading is followed by its line again.

@@ -995,8 +995,8 @@ const art = (g, isNew) => `<div class="art" style="background: radial-gradient(9
 // The line a game saved for the library, such as "Trou 3 sur 9 en cours · 2 parcours finis".
 const partsOf = meta => typeof meta?.summary === 'string' && meta.summary ? meta.summary.split(' · ') : [];
 const inProgress = parts => parts.some(p => /en cours/i.test(p));
-// New games. A game with `added` is new for him when it was added in the last 60 days, he has not opened it
-// yet (the first visit saves a game, so GG.meta finds it), and the library first showed it to him less than
+// New games. A game with `added` is new for him when it was added in the last 60 days and the library first
+// showed it to him less than
 // 3 days ago. gg:news-seen keeps when each game was first shown, gg:news-hidden the games put away with
 // « Masquer ». Without storage, the page still works: the shelf shows until « Masquer » in this window.
 const DAY = 864e5;
@@ -1010,7 +1010,8 @@ function newGames() {
   const stored = GG.get('news-hidden');
   if (Array.isArray(stored)) newsHidden = [...new Set([...newsHidden, ...stored])];
   const fresh = GAMES.filter(g => {
-    if (!g.added || GG.meta(g.id)) return false;
+    // Opening a game keeps it in the band: it goes 3 days after the band first showed it, or with « Masquer ».
+    if (!g.added) return false;
     // A game already shown keeps its 3 days, even past the 60 days: the 60 days only decide the first showing.
     const seen = newsSeen[g.id];
     if (typeof seen === 'number') return now - seen < 3 * DAY;
