@@ -506,6 +506,9 @@ test('Marius lets go of the boule on the first frame of the physics, keeps his f
       const cast = M.castOf(res.sim, ids, k, style, plan, res.mene);
       throws++;
       styles.add(style);
+      // Every moment the scene may ask for, from before he walks in to after he leaves, gives a pose: a
+      // walk asked about before it starts once froze the game at Marius's throw.
+      for (let tt = -1; tt <= cast.release + 12; tt += 0.05) assert.doesNotThrow(() => cast.at(tt), 'pose at ' + tt);
       // The scene runs the camera's plan offset seconds behind the clock: the physics starts at release.
       assert.ok(Math.abs(cast.offset + plan.lead - cast.release) < F, 'the release is the start of the physics');
       assert.ok(cast.at(cast.release - F).held && !cast.at(cast.release).held, 'the boule leaves the hand on that frame');

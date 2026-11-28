@@ -185,7 +185,8 @@ function walk({ t0, t1, from, to, n }) {
   return (t) => {
     const p = clamp((t - t0) / (t1 - t0), 0, 1);
     const s = p - Math.sin(2 * Math.PI * p) / (2 * Math.PI);
-    const i = Math.min(n - 1, Math.floor((t - t0) / d));
+    // Before the walk starts the step count would go negative: hold the first step.
+    const i = Math.max(0, Math.min(n - 1, Math.floor((t - t0) / d)));
     const u = clamp((t - t0 - i * d) / d, 0, 1);
     const feet = {};
     for (const side of ['l', 'r']) {
