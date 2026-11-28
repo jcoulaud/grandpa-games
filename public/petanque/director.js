@@ -60,13 +60,14 @@ const pitchFor = (D) => (Math.PI / 180) * Math.min(52, Math.max(17, 52 - (D - 2.
 // The throw is seen low, from behind the circle, as a player watches it: the boule flies away from him.
 // Never lower than 1.3 m, the height of the eyes of a man who bends to watch.
 // The aim looks down on the terrain at 38°: steep enough to click a place within a few centimetres.
-// The aim is his own point of view: the eye of a standing player just behind the circle, 1.65 m high, on
-// the axis of the terrain, looking straight down it, so both boards run symmetric to the far end. The lens
-// narrows (12° to 34°) so the frame runs from where a demi-portée lands to the far board, and a boule by the
-// cochonnet at 6 to 10 m is about 15 px wide on his laptop. The site owner found a close view from above too
-// zoomed to see his throw, then a far view from the side too small and tilted.
-export const EYE = [0, 1.65, -0.6];
-export const AIM_FOV = { min: 12, max: 34 };
+// The aim is the view of a player standing just behind the circle, on the axis of the terrain, looking
+// straight down it with a natural lens, so both boards run symmetric to the far board and the village shows
+// beyond. The lens never changes: the site owner found a narrow lens on the jeu too zoomed, a close view from
+// above too zoomed, and a far view from the side too small and tilted. The frame runs from 1 m in front of
+// the circle to just above the far board.
+export const EYE = [0, 2.0, -1.5];
+export const AIM_FOV = 38;
+const AIM_NEAR = 1.0;
 // How high the preview draws an arc that flies h metres high: true for a low throw, squeezed above, so every
 // style stays in his view and the three still differ: a roulette 46 cm, a demi-portée 75 cm, a plombée 85 cm.
 export const ARC_TOP = 0.9;
@@ -142,27 +143,11 @@ const around = (c, r) => [ball(c.x - r, 0, c.z), ball(c.x + r, 0, c.z), ball(c.x
 // The aim: the jeu, the boules near it, and the extra points the page asks for (the gravel where a throw
 // lands), held still for his whole turn. The village shows during the throw, which is seen low. m: the mène; extra: points of the preview, [{ x, z }].
 export function aimShot(m, aspect) {
-  const c = m.cochonnet && !m.cochonnet.dead ? m.cochonnet : null;
   const eye = EYE;
-  // What the frame holds: from where a demi-portée lands to the far board, and across, the jeu and the
-  // boules round it, or the whole zone of the cochonnet when it is still to throw.
-  const to = c ?? { x: 0, z: 8 };
-  const near = 0.3 + 0.55 * (to.z - 0.3) - (c ? 0.2 : 2.6),
-    far = END + 0.4;
-  const pts = c ? [[c.x - 0.6, c.z], [c.x + 0.6, c.z], [c.x, c.z + 0.7]] : [[-1.6, 6], [1.6, 6], [-1.6, 10], [1.6, 10]];
-  if (c) for (const b of m.boules) if (!b.dead && Math.hypot(b.x - c.x, b.z - c.z) < 1.5) pts.push([b.x, b.z]);
-  const down = (z, y = 0) => Math.atan2(eye[1] - y, z - eye[2]);
-  const bottom = down(near),
-    top = down(far);
-  const pitch = (bottom + top) / 2;
-  let half = ((bottom - top) / 2) * 1.08;
-  // Wide enough across for the jeu, in the shape of the window.
-  for (const [x, z] of pts) {
-    const depth = (z - eye[2]) * Math.cos(pitch) + eye[1] * Math.sin(pitch);
-    half = Math.max(half, Math.atan((Math.abs(x) + 0.12) / (depth * aspect)));
-  }
-  const fov = Math.min(AIM_FOV.max, Math.max(AIM_FOV.min, (2 * half * 180) / Math.PI));
-  return { eye: [...eye], look: [0, eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov };
+  // The foot of the frame on the gravel 1 m in front of the circle; the rest follows from the fixed lens.
+  const bottom = Math.atan2(eye[1], AIM_NEAR - eye[2]);
+  const pitch = bottom - (AIM_FOV * Math.PI) / 360;
+  return { eye: [...eye], look: [0, eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov: AIM_FOV };
 }
 // The jeu from above: the cochonnet and the boules within 1.5 m of it.
 export function jeuShot(m, aspect) {

@@ -259,7 +259,7 @@ test('the camera keeps the thrown boule in view through its flight and roll, and
 test('the aim view is his own point of view: straight down the terrain, the jeu large, each style its own path', () => {
   const sizes = {};
   // The stage of his laptop (1366x680), the monitor, the laptop at 125 % and a phone: aspect and height.
-  for (const [aspect, H, least] of [[1.6, 458, 14], [1.65, 728, 22], [1.6, 340, 10], [1.9, 200, 6]]) {
+  for (const [aspect, H, least] of [[1.6, 458, 4], [1.65, 728, 6], [1.6, 340, 3], [1.9, 200, 1.6]]) {
     for (const c of [{ x: 0, z: 6 }, { x: 0.3, z: 8 }, { x: -1.2, z: 10 }, { x: 1.2, z: 6.5 }]) {
       const m = { cochonnet: c, boules: [{ id: 1, owner: 'cpu', x: c.x + 0.5, z: c.z - 0.4 }, { id: 2, owner: 'you', x: c.x - 0.6, z: c.z + 0.5 }] };
       const shot = D.aimShot(m, aspect);
@@ -268,7 +268,10 @@ test('the aim view is his own point of view: straight down the terrain, the jeu 
       // On the axis of the terrain, looking straight down it: the two boards run symmetric in the frame.
       assert.equal(shot.eye[0], 0);
       assert.equal(shot.look[0], 0);
-      assert.ok(shot.eye[1] >= 1.5 && shot.eye[1] <= 1.7 && shot.eye[2] < 0 && shot.eye[2] > -1, 'a player behind the circle');
+      assert.ok(shot.eye[1] >= 1.6 && shot.eye[1] <= 2.2 && shot.eye[2] < 0 && shot.eye[2] > -2, 'a player behind the circle');
+      assert.equal(shot.fov, D.AIM_FOV, 'a fixed natural lens');
+      // The whole width of the terrain shows from the middle of it to the far board.
+      for (const z of [8, 15]) assert.ok(Math.abs(at([2, 0, z]).x) < 1, 'the boards in the frame at ' + z);
       for (const z of [10, 13, 15]) {
         const l = at([-2, 0, z]),
           r = at([2, 0, z]);
@@ -310,7 +313,7 @@ test('the aim view is his own point of view: straight down the terrain, the jeu 
       // A roulette lands early and runs along the gravel, a demi-portée lands about halfway, a plombée near
       // the cochonnet with a tall arc in view.
       assert.ok(r.land < 0.35 && d.land > 0.4 && d.land < 0.7 && p.land > 0.8, JSON.stringify(shapes));
-      assert.ok(r.lift < 0.08 && p.lift > d.lift + 0.1 && p.lift > 0.3, JSON.stringify([aspect, c, shapes]));
+      assert.ok(r.lift < d.lift && p.lift > d.lift && p.lift > 0.12, JSON.stringify([aspect, c, shapes]));
     }
   }
   console.log('the smallest boule by the cochonnet in the aim view, px:', JSON.stringify(sizes));
