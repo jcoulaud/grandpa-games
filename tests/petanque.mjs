@@ -218,11 +218,16 @@ try {
   await page.click('#hintBtn');
   assert.match(await msg(), /\. Cliquez sur « Lancer la boule »\.$/);
   assert.equal(await page.getAttribute('#hintBtn', 'data-auto'), null);
-  // Moyen offers the tir: a click on one of Marius's boules aims at it; longer and shorter say why they are grey.
+  // The tir: it starts on Marius's nearest boule, and every key moves where it strikes, freely.
   await page.click('#mode [data-mode="tirer"]');
   assert.match(await msg(), /^Tirer : la boule vise la boule de Marius la plus proche\./);
   assert.equal(await page.locator('#styles').isVisible(), false);
-  assert.match(await page.getAttribute('#longer', 'data-why'), /Au tir sur une boule/);
+  for (const id of ['left', 'right', 'longer', 'shorter']) assert.equal(await page.locator('#' + id).isEnabled(), true, id);
+  await still();
+  for (let i = 0; i < 6; i++) await page.click('#left');
+  assert.match(await msg(), /^Vous tirez .*gauche/);
+  await page.click('#longer');
+  assert.match(await msg(), /^Vous tirez /);
   const cpuBoule = await page.evaluate(async () => {
     const E = await import('/petanque/engine.js');
     const m = E.situation(GG.load('petanque')).mene;

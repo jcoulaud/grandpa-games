@@ -13,8 +13,8 @@ const THROW = 'cliquez sur « Lancer la boule ».',
   WAIT = NAME + ' joue. Attendez la fin de son lancer.';
 // Marius takes his time, so each throw can be followed and read. He thinks as he walks into the circle.
 const PACE = { think: 300, read: 2200, mine: 1600 };
-// The corrections: 10 cm longer or shorter, 5 cm to a side, 2 cm for a tir.
-const STEP = { len: 0.1, side: 0.05, tir: 0.02 };
+// The corrections: 10 cm longer or shorter, 5 cm to a side, for pointing and for a tir.
+const STEP = { len: 0.1, side: 0.05 };
 let game,
   view,
   busy = false,
@@ -111,7 +111,10 @@ function choice() {
         return { style: 'tir', aim: { x: b.x + p.x * shot.dx, z: b.z + p.z * shot.dx }, target: b.id };
       }
     }
-    return { style: 'tir', aim: aimOf() };
+    // A place within 15 cm of one of his boules still counts as a tir on that boule, for the words after.
+    const a = aimOf(),
+      near = targets().find((b) => Math.hypot(b.x - a.x, b.z - a.z) < 0.15);
+    return { style: 'tir', aim: a, ...(near && { target: near.id }) };
   }
   return { style: shot.style, aim: aimOf() };
 }
@@ -237,9 +240,6 @@ function panel() {
       el.disabled = true;
       el.dataset.why = text;
     };
-    if (shot.style === 'tir' && shot.target != null) {
-      for (const id of ['longer', 'shorter']) no(id, 'Au tir sur une boule, la boule vole droit dessus : choisissez seulement sa droite ou sa gauche, ou cliquez sur le terrain pour viser ailleurs.');
-    }
   }
   const any = game.actions.some((a) => a.who === 'you');
   $('undoBtn').disabled = busy || !any || !!s.over;
@@ -647,15 +647,11 @@ function step(key, by) {
     if (to === length) return refuse(by > 0 ? 'Le cochonnet se lance à 10 m au plus.' : 'Le cochonnet se lance à 6 m au moins.', COCHONNET);
     return cochonnetTo(to);
   }
+  // At the tir, the keys move the place the boule strikes as freely as a pointing aim: a boule he picked
+  // becomes a place on the gravel, which the keys then move.
   if (shot.style === 'tir' && shot.target != null) {
-    if (key === 'side') {
-      const to = E.clamp(shot.dx + by * STEP.tir, -0.1, 0.1);
-      if (Math.abs(to - shot.dx) < 1e-9) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
-      shot.dx = to;
-      const cm = Math.round(Math.abs(shot.dx) * 100);
-      return aimed((cm ? 'Vous visez ' + cm + ' cm à ' + (shot.dx < 0 ? 'gauche' : 'droite') + ' de la boule' : 'Vous visez le milieu de la boule') + ', puis ' + THROW);
-    }
-    return;
+    const ch = choice();
+    shot = { ...shot, target: null, dx: 0, aim: { x: ch.aim.x, z: ch.aim.z } };
   }
   const c = mene().cochonnet,
     a = aimOf();
@@ -665,7 +661,7 @@ function step(key, by) {
   const to = inside({ x: a.x + dir.x * d, z: a.z + dir.z * d });
   if (Math.hypot(to.x - a.x, to.z - a.z) < 0.01 || Math.hypot(to.x - c.x, to.z - c.z) > 3) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
   shot.aim = to;
-  aimed('Votre boule ira ' + aimWords() + ', puis ' + THROW);
+  aimed((shot.style === 'tir' ? 'Vous tirez ' : 'Votre boule ira ') + aimWords() + ', puis ' + THROW);
 }
 const STYLE_SAID = {
   roulette: 'Roulette : la boule roule presque tout le chemin',
