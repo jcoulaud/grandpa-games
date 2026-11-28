@@ -996,8 +996,7 @@ const art = (g, isNew) => `<div class="art" style="background: radial-gradient(9
 const partsOf = meta => typeof meta?.summary === 'string' && meta.summary ? meta.summary.split(' · ') : [];
 const inProgress = parts => parts.some(p => /en cours/i.test(p));
 // New games. A game with `added` is new for him when it was added in the last 60 days and the library first
-// showed it to him less than
-// 3 days ago. gg:news-seen keeps when each game was first shown, gg:news-hidden the games put away with
+// showed it to him less than 3 days ago, even once he opened it. gg:news-seen keeps when each game was first shown, gg:news-hidden the games put away with
 // « Masquer ». Without storage, the page still works: the shelf shows until « Masquer » in this window.
 const DAY = 864e5;
 const asObject = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
