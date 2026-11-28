@@ -102,12 +102,16 @@ function choice() {
   const t = turn();
   if (t.kind === 'cochonnet') return { aim: { x: side, z: length } };
   if (shot.style === 'tir') {
-    const b = tirTarget();
-    if (b) {
-      const { p } = lineTo(b);
-      return { style: 'tir', aim: { x: b.x + p.x * shot.dx, z: b.z + p.z * shot.dx }, target: b.id };
+    // A tir aims at a boule of Marius he picked, or at any place on the gravel he clicked (the cochonnet
+    // when he has picked nothing and Marius has no boule out).
+    if (shot.target != null) {
+      const b = tirTarget();
+      if (b) {
+        const { p } = lineTo(b);
+        return { style: 'tir', aim: { x: b.x + p.x * shot.dx, z: b.z + p.z * shot.dx }, target: b.id };
+      }
     }
-    shot.style = 'demi';
+    return { style: 'tir', aim: aimOf() };
   }
   return { style: shot.style, aim: aimOf() };
 }
@@ -214,7 +218,7 @@ function panel() {
   const coch = kind === 'cochonnet',
     tir = shot.style === 'tir';
   $('panelTitle').textContent = coch ? 'Le cochonnet' : 'Votre lancer';
-  $('howTo').textContent = coch ? 'Cliquez sur le terrain là où il doit s’arrêter, de 6 à 10 m.' : tir ? 'Cliquez sur la boule de ' + NAME + ' à chasser.' : 'Cliquez sur le terrain là où la boule doit s’arrêter.';
+  $('howTo').textContent = coch ? 'Cliquez sur le terrain là où il doit s’arrêter, de 6 à 10 m.' : tir ? 'Cliquez sur une boule de ' + NAME + ' ou sur le terrain, là où la boule doit frapper.' : 'Cliquez sur le terrain là où la boule doit s’arrêter.';
   $('mode').hidden = coch;
   $('styles').hidden = coch || tir;
   for (const b of $('mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.mode === 'tirer') === tir));
@@ -233,9 +237,8 @@ function panel() {
       el.disabled = true;
       el.dataset.why = text;
     };
-    if (!targets().length) no(null, 'Il n’y a pas de boule de ' + NAME + ' à tirer pour le moment.', $('mode').querySelector('[data-mode="tirer"]'));
-    if (shot.style === 'tir') {
-      for (const id of ['longer', 'shorter']) no(id, 'Au tir, la boule vole droit sur la boule visée : choisissez seulement sa droite ou sa gauche.');
+    if (shot.style === 'tir' && shot.target != null) {
+      for (const id of ['longer', 'shorter']) no(id, 'Au tir sur une boule, la boule vole droit dessus : choisissez seulement sa droite ou sa gauche, ou cliquez sur le terrain pour viser ailleurs.');
     }
   }
   const any = game.actions.some((a) => a.who === 'you');
@@ -328,7 +331,7 @@ function describe(res) {
   if (b.dead) line = name + ' a touché la planche : elle est morte.';
   else if (c.dead) line = name + ' a poussé le cochonnet hors du terrain.';
   else line = name + ' s’arrête à ' + far(E.gap(b, c)) + ' du cochonnet.';
-  if (res.action.style === 'tir') {
+  if (res.action.style === 'tir' && res.action.target != null) {
     const before = res.before.mene.boules.find((x) => x.id === res.action.target),
       after = m.boules.find((x) => x.id === res.action.target);
     if (before && (after.dead || Math.hypot(after.x - before.x, after.z - before.z) > 0.3))
@@ -644,7 +647,7 @@ function step(key, by) {
     if (to === length) return refuse(by > 0 ? 'Le cochonnet se lance à 10 m au plus.' : 'Le cochonnet se lance à 6 m au moins.', COCHONNET);
     return cochonnetTo(to);
   }
-  if (shot.style === 'tir') {
+  if (shot.style === 'tir' && shot.target != null) {
     if (key === 'side') {
       const to = E.clamp(shot.dx + by * STEP.tir, -0.1, 0.1);
       if (Math.abs(to - shot.dx) < 1e-9) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
@@ -679,11 +682,12 @@ function setStyle(style) {
 function setMode(mode) {
   if (blocked()) return;
   if (mode === 'tirer') {
-    if (!targets().length) return refuse('Il n’y a pas de boule de ' + NAME + ' à tirer.', THROW);
-    shot = { ...shot, style: 'tir', dx: 0, target: shot.target ?? targets()[0].id };
-    return aimed('Tirer : cliquez sur la boule de ' + NAME + ' à chasser, puis ' + THROW);
+    const first = targets()[0];
+    shot = { ...shot, style: 'tir', dx: 0, aim: null, target: first ? (shot.target ?? first.id) : null };
+    return aimed(first ? 'Tirer : la boule vise la boule de ' + NAME + ' la plus proche. Cliquez sur une autre boule ou sur le terrain pour viser ailleurs, puis ' + THROW : 'Tirer : la boule vole droit là où vous visez. Cliquez sur le terrain pour choisir l’endroit, puis ' + THROW);
   }
-  shot = { ...shot, style: shot.point ?? 'demi', dx: 0 };
+  // Each way of throwing starts on the cochonnet: a place picked for a tir is not an aim for pointing.
+  shot = { ...shot, style: shot.point ?? 'demi', dx: 0, aim: null, target: null };
   aimed('Pointer : la boule va là où vous visez, puis ' + THROW);
 }
 // A click on the terrain: the length of the cochonnet, where the boule should stop, or the boule to shoot.
@@ -707,7 +711,13 @@ function click(e) {
         d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
       if (d < 40 * (window.Zoom ? Zoom.z() : 1) && (!best || d < best.d)) best = { b, d };
     }
-    if (!best) return refuse('Cliquez sur une boule de ' + NAME + ' pour la viser.', THROW);
+    if (!best) {
+      if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', THROW);
+      shot.target = null;
+      shot.dx = 0;
+      shot.aim = inside(at);
+      return aimed('Vous tirez ' + aimWords() + ', puis ' + THROW);
+    }
     shot.target = best.b.id;
     shot.dx = 0;
     return aimed('Vous visez la boule de ' + NAME + ' à ' + far(E.gap(best.b, mene().cochonnet)) + ' du cochonnet, puis ' + THROW);

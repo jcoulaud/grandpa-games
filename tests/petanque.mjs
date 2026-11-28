@@ -120,9 +120,23 @@ try {
   await ready();
   assert.match(await msg(), /^Votre cochonnet est à [0-9,]+ m\. Cliquez sur le terrain là où la boule doit s’arrêter, puis cliquez sur « Lancer la boule »\.$/);
   assert.equal((await saved()).actions.length, 1);
-  // Every level may shoot; with no boule of Marius yet, « Tirer » says why it is grey.
-  assert.equal(await page.locator('#mode [data-mode="tirer"]').isVisible(), true);
-  assert.match(await page.getAttribute('#mode [data-mode="tirer"]', 'data-why'), /pas de boule de Marius à tirer/);
+  // Every level may shoot, anywhere: with no boule of Marius yet, « Tirer » aims at the cochonnet, and a
+  // click on the gravel moves where the tir strikes. Then back to pointing.
+  assert.equal(await page.locator('#mode [data-mode="tirer"]').isEnabled(), true);
+  await still();
+  await page.click('#mode [data-mode="tirer"]');
+  assert.match(await msg(), /^Tirer : la boule vole droit là où vous visez\./);
+  assert.equal(await page.locator('#longer').isEnabled(), true);
+  {
+    const c0 = await page.evaluate(async () => {
+      const E = await import('/petanque/engine.js');
+      return E.situation(GG.load('petanque')).mene.cochonnet;
+    });
+    const q = await page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z - 1), [c0.x, c0.z]);
+    await page.mouse.click(q.x, q.y);
+    assert.match(await msg(), /^Vous tirez [0-9,]+ c?m avant le cochonnet, puis cliquez sur « Lancer la boule »\.$/);
+  }
+  await page.click('#mode [data-mode="pointer"]');
   // While he aims, the camera holds still: a style, a key or a click on the terrain never moves it.
   await still();
   const view0 = await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot()));
@@ -206,9 +220,9 @@ try {
   assert.equal(await page.getAttribute('#hintBtn', 'data-auto'), null);
   // Moyen offers the tir: a click on one of Marius's boules aims at it; longer and shorter say why they are grey.
   await page.click('#mode [data-mode="tirer"]');
-  assert.match(await msg(), /^Tirer : cliquez sur la boule de Marius à chasser, puis cliquez sur « Lancer la boule »\.$/);
+  assert.match(await msg(), /^Tirer : la boule vise la boule de Marius la plus proche\./);
   assert.equal(await page.locator('#styles').isVisible(), false);
-  assert.match(await page.getAttribute('#longer', 'data-why'), /Au tir/);
+  assert.match(await page.getAttribute('#longer', 'data-why'), /Au tir sur une boule/);
   const cpuBoule = await page.evaluate(async () => {
     const E = await import('/petanque/engine.js');
     const m = E.situation(GG.load('petanque')).mene;
