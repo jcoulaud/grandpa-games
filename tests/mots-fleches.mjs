@@ -284,7 +284,7 @@ ok([two, top].includes((await state()).word), 'a click on the rule between two d
     'Space after a mouse click on a key does not write the letter again');
   // The hint clicked with the mouse: Space does not give a second letter.
   await pick();
-  await page.click('#hintBtn'); await wait(200);
+  await page.click('#hintBtn'); await wait(700);
   const aided = await g(() => [...G.given].filter(x => x === '1').length);
   await page.keyboard.press('Space'); await wait(600);
   ok(await g(() => [...G.given].filter(x => x === '1').length) === aided, 'Space after a mouse click on the hint does not give a second letter');

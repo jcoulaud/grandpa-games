@@ -522,6 +522,13 @@ function settle(was, lead = '', tail) {
   }
   const cells = WS()[word].cells;
   if (firstEmpty(word) === undefined) {
+    // A full word he corrects letter by letter: the yellow goes on to the next cell he can write, so a
+    // second letter typed goes after the first (KXXLA, the first X, then « OA », gives KOALA).
+    {
+      const { locked } = marks(), k0 = cells.indexOf(at);
+      const next = cells.find((c, k) => k > k0 && !locked.has(c));
+      if (next !== undefined) at = next;
+    }
     // Every cell of the grid is written, but some letters do not go: they are struck in red.
     if (!M.empty(G)) {
       G = M.mark(G);
@@ -993,7 +1000,7 @@ stripEl.addEventListener('click', e => {
   choose(word, +b.dataset.i);
   if (e.detail) b.blur();
 });
-$('hintBtn').onclick = showHint;
+$('hintBtn').onclick = e => { showHint(); unfocus(e); };
 $('checkBtn').onclick = check;
 $('helpBtn').onclick = () => { if (!pendingWin) stopAll(); Kit.openHelp(); };
 $('newBtn').onclick = askNewGame;

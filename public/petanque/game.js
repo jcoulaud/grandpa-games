@@ -238,12 +238,6 @@ function panel() {
     if (free) delete b.dataset.why;
     else b.dataset.why = why || WAIT;
   }
-  if (mine && !busy && kind === 'boule') {
-    const no = (id, text, el = $(id)) => {
-      el.disabled = true;
-      el.dataset.why = text;
-    };
-  }
   const any = game.actions.some((a) => a.who === 'you');
   $('undoBtn').disabled = busy || !any || !!s.over;
   $('undoBtn').dataset.why = !any ? 'Il n’y a pas encore de coup à annuler.' : busy ? WAIT : OVER;
@@ -662,7 +656,8 @@ function step(key, by) {
   const d = key === 'len' ? STEP.len * by : STEP.side * by;
   const dir = key === 'len' ? u : p;
   const to = inside({ x: a.x + dir.x * d, z: a.z + dir.z * d });
-  if (Math.hypot(to.x - a.x, to.z - a.z) < 0.01 || Math.hypot(to.x - c.x, to.z - c.z) > 3) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
+  // The same bounds as a click: anywhere on the gravel, between the boards.
+  if (Math.hypot(to.x - a.x, to.z - a.z) < 0.01) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
   shot.aim = to;
   aimed((shot.style === 'tir' ? 'Vous tirez ' : 'Votre boule ira ') + aimWords() + ', puis ' + THROW);
 }
@@ -703,12 +698,14 @@ function click(e) {
     return cochonnetTo(at.z, at.x);
   }
   if (shot.style === 'tir') {
-    // The nearest of Marius's boules to the click, within 40 px on the screen.
+    // One of Marius's boules is picked only when the click is on it: within 10 cm of it on the gravel, or
+    // 14 px of it on the screen for a boule far away. A click on the gravel beside it aims at the gravel.
     let best = null;
     for (const b of targets()) {
       const p = view.client(b.x, b.z, E.R),
-        d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
-      if (d < 40 * (window.Zoom ? Zoom.z() : 1) && (!best || d < best.d)) best = { b, d };
+        d = Math.hypot(p.x - e.clientX, p.y - e.clientY),
+        near = at && Math.hypot(at.x - b.x, at.z - b.z) < 0.1;
+      if ((near || d < 14 * (window.Zoom ? Zoom.z() : 1)) && (!best || d < best.d)) best = { b, d };
     }
     if (!best) {
       if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', THROW);

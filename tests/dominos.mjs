@@ -289,6 +289,13 @@ for (const [w, h, z] of sizes) {
   const sheet = await p.evaluate(() => { const r = document.getElementById('sheet').getBoundingClientRect(), b = document.getElementById('nextBtn').getBoundingClientRect();
     return !document.getElementById('sheet').hidden && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth && b.bottom <= r.bottom + 1; });
   ok(sheet || phone, `${label}: the sheet of the manche fits with its button`);
+  // A blocked manche can leave a player with ten dominoes: their row never runs under the race bar.
+  await p.evaluate(() => { G = view = { ...G, hands: [G.hands[0], [], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]], end: { winner: 1, blocked: true, pips: [12, 0, 51], points: 63 }, scores: [12, 63, 0] }; render(); });
+  const clear = await p.evaluate(() => [...document.querySelectorAll('#sheet li')].every(li => {
+    const held = li.querySelector('.held')?.getBoundingClientRect(), bar = li.querySelector('.track')?.getBoundingClientRect();
+    return !held || !bar || bar.width === 0 || held.right <= bar.left + 1 || held.bottom <= bar.top + 1 || held.top >= bar.bottom - 1;
+  }));
+  ok(clear || phone, `${label}: a hand of ten dominoes stays clear of the race bar`);
   await p.close();
 }
 

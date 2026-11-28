@@ -145,8 +145,9 @@
   #sheet li > img { width: 48px; height: 48px; border-radius: 50%; }
   #sheet .who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   #sheet .who b { font: 700 22px/1.15 var(--ui); }
-  #sheet .held { display: flex; align-items: center; gap: 4px; font: 600 20px/1.2 var(--ui); color: #5A6461; white-space: nowrap; }
-  #sheet .held .mini { display: inline-flex; gap: 3px; margin-right: 4px; }
+  /* A big hand wraps: its dominoes take their own line under the name, and the count stays whole. */
+  #sheet .held { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font: 600 20px/1.2 var(--ui); color: #5A6461; white-space: nowrap; min-width: 0; }
+  #sheet .held .mini { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-right: 4px; max-width: 100%; }
   #sheet .held .mini span { display: block; width: 16px; height: 32px; }
   #sheet .track { position: relative; height: 18px; border-radius: 9px; background: #E5D9BE; box-shadow: inset 0 1px 2px rgba(0,0,0,.15); }
   #sheet .track i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 9px; background: linear-gradient(#3E8E6E, #24644C); }
