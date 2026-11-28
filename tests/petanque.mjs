@@ -288,11 +288,11 @@ try {
   await setSize(1366, 680, 1);
 
   // The preview shows less at each level: the whole path and its stop at Facile, the flight and half the
-  // roll at Moyen, only the zone where it lands at Difficile. His target always shows.
+  // roll at Moyen, and at Difficile only the first half of the way as a fading line, with no target.
   for (const [level, want] of [
-    ['facile', { path: true, arc: true, roll: 1, stop: true, area: false, target: true, tir: false }],
-    ['moyen', { path: true, arc: true, roll: 0.5, stop: false, area: false, target: true, tir: false }],
-    ['fort', { path: true, arc: false, roll: 0, stop: false, area: true, target: false, tir: false }]
+    ['facile', { path: true, arc: true, roll: 1, stop: true, area: false, target: true, tir: false, start: 0 }],
+    ['moyen', { path: true, arc: true, roll: 0.5, stop: false, area: false, target: true, tir: false, start: 0 }],
+    ['fort', { path: true, arc: false, roll: 0, stop: false, area: false, target: false, tir: false, start: 0.5 }]
   ]) {
     await page.evaluate(async (level) => {
       const E = await import('/petanque/engine.js');

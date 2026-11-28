@@ -132,14 +132,16 @@ function previewPath() {
     land = sim.events.find((e) => e.type === 'land' && e.id === action.id);
   const level = game.level;
   if (t.kind === 'cochonnet') return view.showPreview(path, { land, cut: 1, stop: true, aim: c.aim, cochonnet: true });
-  // The tir's ring is where it aims: on the boule, or the 2 cm to a side he chose.
-  if (c.style === 'tir') return view.showPreview(level === 'fort' ? null : path, { land, cut: 0, stop: false, tir: c.aim });
+  // Difficile, pointing or shooting, shows only the first half of the way as a fading line on the gravel:
+  // a hint of the direction, no target and no ring.
+  if (level === 'fort') return view.showPreview(path, { start: 0.5 });
+  // The tir's ring is where it strikes.
+  if (c.style === 'tir') return view.showPreview(path, { land, cut: 0, stop: false, tir: c.aim });
   // The soft zone round his target: where his hand may send the boule, one and a half sigma.
   const spread = { ...E.spread(game, c), yaw: Math.atan2(c.aim.x, c.aim.z - HAND) };
   if (level === 'facile') view.showPreview(path, { land, cut: 1, stop: true, aim: c.aim, spread });
-  else if (level === 'moyen') view.showPreview(path, { land, cut: 0.5, stop: false, aim: c.aim, spread });
-  // Difficile shows only the zone where the boule lands: no gold target and no zone of his hand.
-  else view.showPreview(path, { land, cut: 0, stop: false, area: true });
+  else view.showPreview(path, { land, cut: 0.5, stop: false, aim: c.aim, spread });
+
 }
 // He set his throw himself, or took the hint's: « Lancer la boule » is the next thing to press. His own
 // setting also stops the automatic hint of Facile, so it never replaces his throw.

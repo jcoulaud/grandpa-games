@@ -868,37 +868,10 @@ void main() {
     }
   }
 
-  // The ring that follows the moving boule, so his eye never loses it: white with a soft dark edge, 24 px.
-  const halo = new T.Sprite(
-    new T.SpriteMaterial({
-      map: texture(128, 128, (c, w, h) => {
-        c.lineWidth = 12;
-        c.strokeStyle = 'rgba(20,24,28,.45)';
-        c.beginPath();
-        c.arc(w / 2, h / 2, w / 2 - 10, 0, Math.PI * 2);
-        c.stroke();
-        c.lineWidth = 5;
-        c.strokeStyle = 'rgba(255,255,255,.95)';
-        c.stroke();
-      }),
-      depthTest: false,
-      transparent: true,
-      toneMapped: false
-    })
-  );
-  halo.renderOrder = 9;
-  halo.visible = false;
-  scene.add(halo);
   const tmp = new T.Vector3();
   function pixels(p) {
     const d = tmp.copy(p).sub(camera.position).length();
     return (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, canvas.clientHeight);
-  }
-  function showHalo(b, on) {
-    halo.visible = on && !!b;
-    if (!halo.visible) return;
-    halo.position.copy(b.m.position);
-    halo.scale.setScalar(Math.max(b.r * 3.4, 24 * pixels(b.m.position)));
   }
 
   // ---------- Dust, grains and the marks of the landings ----------
@@ -1156,9 +1129,34 @@ void main() {
   // (1, 0.5 or 0); stop: the ring where it stops; area: only the zone where it lands; aim: his target,
   // { x, z }; tir: where the tir aims, { x, z }.
   let shown = null;
-  function showPreview(path, { land = null, cut = 1, stop = true, area = false, aim = null, tir = null, cochonnet = false, spread = null } = {}) {
+  // start: Difficile's only hint, the share of the way he sees as a line on the gravel from the circle,
+  // fading out, with no arc and no ring.
+  function showPreview(path, { land = null, cut = 1, stop = true, area = false, aim = null, tir = null, cochonnet = false, spread = null, start = 0 } = {}) {
     clearPreview();
-    shown = { path: !!path, arc: !!path && !area, roll: path ? cut : 0, stop: !!path && stop && cut >= 1 && !tir, area, target: !!aim && !tir, tir: !!tir };
+    if (start > 0 && path) {
+      shown = { path: true, arc: false, roll: 0, stop: false, area: false, target: false, tir: false, start };
+      const ground = path.map((p) => ({ x: p.x, z: p.z }));
+      let total = 0;
+      for (let i = 1; i < ground.length; i++) total += Math.hypot(ground[i].x - ground[i - 1].x, ground[i].z - ground[i - 1].z);
+      const pts = [],
+        alphas = [];
+      let along = 0;
+      for (let i = 0; i < ground.length; i++) {
+        if (i) along += Math.hypot(ground[i].x - ground[i - 1].x, ground[i].z - ground[i - 1].z);
+        if (along > total * start) break;
+        pts.push(ground[i]);
+        alphas.push(Math.min(1, (total * start - along) / 1.2));
+      }
+      if (pts.length > 1) {
+        const edge = new T.Mesh(ribbon(pts, 0.085, alphas.map((a) => a * 0.4), 0.0035, '#2a2118'), lineEdgeMat);
+        edge.renderOrder = 4;
+        const line = new T.Mesh(ribbon(pts, 0.045, alphas, 0.0045, '#fff7e6'), lineMat);
+        line.renderOrder = 5;
+        preview.add(edge, line);
+      }
+      return invalidate();
+    }
+    shown = { path: !!path, arc: !!path && !area, roll: path ? cut : 0, stop: !!path && stop && cut >= 1 && !tir, area, target: !!aim && !tir, tir: !!tir, start: 0 };
     zone.visible = cochonnet;
     if (aim) {
       target.position.copy(v(aim.x, 0, aim.z));
@@ -1676,7 +1674,6 @@ void main() {
         const tb = items[k].m.position;
         aimSun(tb.x, -tb.z);
         const dusty = stepDust(dt);
-        showHalo(items[k], shown && t < plan.lead + sim.time + 0.2 && !pose?.held);
         shot = plan.at(t);
         applyShot(shot);
         showMarius(pose);
@@ -1690,7 +1687,6 @@ void main() {
         if (t < plan.total || dusty) requestAnimationFrame(tick);
         else {
           moving = false;
-          halo.visible = false;
           showMarius(null);
           canvas.dataset.phase = 'still';
           if (!rested) rest();
