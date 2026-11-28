@@ -272,7 +272,12 @@ test('the aim view is his own point of view: straight down the terrain, the jeu 
       assert.equal(shot.eye[0], 0);
       assert.equal(shot.look[0], 0);
       assert.ok(shot.eye[1] >= 1.6 && shot.eye[1] <= 2.2 && shot.eye[2] < 0 && shot.eye[2] > -2, 'a player behind the circle');
-      assert.equal(shot.fov, D.AIM_FOV, 'a fixed natural lens');
+      assert.ok(shot.fov >= D.AIM_FOV, 'never narrower than the natural lens');
+      // The zone of the cochonnet is across the frame, in a narrow window too.
+      for (const asp of [aspect, 0.75, 0.5]) {
+        const sh = D.aimShot(m, asp);
+        for (const [x, z] of [[-1.2, 6], [1.2, 6], [-1.2, 10], [1.2, 10]]) assert.ok(Math.abs(D.project(sh, asp, [x, 0, z]).x) < 0.95, 'the cochonnet zone in the frame at ' + asp);
+      }
       // The whole width of the terrain shows from the middle of it to the far board.
       for (const z of [8, 15]) assert.ok(Math.abs(at([2, 0, z]).x) < 1, 'the boards in the frame at ' + z);
       for (const z of [10, 13, 15]) {
@@ -469,7 +474,8 @@ test('no leaf, trunk or bench ever comes between the camera and the jeu, nor nea
         const res = E.play(g, t.who === 'cpu' ? E.cpuChoice(g) : t.kind === 'cochonnet' ? { aim: { x: 0.6, z: 9 } } : E.choiceFor(g, 'you', 'moyen'), true);
         g.ack = E.situation(g).menes.length;
         const ids = t.kind === 'cochonnet' ? [0] : [...E.onTerrain(before).map((b) => b.id), before.boules.length + 1];
-        const plan = D.throwPlan(res.sim, ids.length - 1, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, t.who);
+        const M = await import('../public/petanque/marius.js');
+        const plan = D.throwPlan(res.sim, ids.length - 1, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, t.who, t.who === 'cpu' ? M.INTRO + M.CUE : 0);
         for (let i = 0; i < plan.track.length; i += 6) {
           const f = res.sim.frames[Math.max(0, Math.min(res.sim.frames.length - 1, Math.round((i * D.STEP - plan.lead) * 60)))];
           const p = f.b[ids.length - 1];
@@ -483,7 +489,7 @@ test('no leaf, trunk or bench ever comes between the camera and the jeu, nor nea
   assert.ok(worstLeaf >= G.FADE.near);
 });
 
-test('Marius lets go of the boule on the first frame of the physics, keeps his feet in the circle, and is off the line before the camera walks up', async () => {
+test('Marius lets go of the boule on the first frame of the physics, keeps his feet in the circle, and is off the line when his throw ends', async () => {
   const M = await import('../public/petanque/marius.js');
   const F = 1 / 60;
   let throws = 0;
@@ -501,7 +507,7 @@ test('Marius lets go of the boule on the first frame of the physics, keeps his f
       const ids = t.kind === 'cochonnet' ? [0] : [...E.onTerrain(before).map((b) => b.id), before.boules.length + 1];
       const k = ids.length - 1,
         aspect = 1366 / 512;
-      const plan = D.throwPlan(res.sim, k, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, 'cpu');
+      const plan = D.throwPlan(res.sim, k, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, 'cpu', M.INTRO + M.CUE);
       const style = t.kind === 'cochonnet' ? 'cochonnet' : choice.style;
       const cast = M.castOf(res.sim, ids, k, style, plan, res.mene);
       throws++;
@@ -533,12 +539,13 @@ test('Marius lets go of the boule on the first frame of the physics, keeps his f
           eye = plan.at(c - cast.offset).eye;
         assert.ok(Math.hypot(h[0] - eye[0], h[1] - eye[1], h[2] - eye[2]) > 0.6, 'his head by the lens at ' + c.toFixed(2));
       }
-      // Off the throwing line 0.6 s into the camera's walk up to the jeu, gone once his turn ends, so he is
-      // never in the view when the player aims.
-      const walk = cast.offset + plan.end + D.HOLD + 0.6;
-      const q = cast.at(walk);
-      assert.ok(Math.abs(q.x) > 0.6 && Math.abs(M.headOf(q)[0]) > 0.6, 'still on the line when the camera walks: ' + q.x.toFixed(2));
-      assert.equal(cast.at(total).shown, false);
+      // He starts walking only once the camera has nearly stepped back, and starts at the side of the terrain.
+      assert.ok(Math.abs(cast.offset) < 1e-6, 'the camera waits for his swing');
+      assert.ok(Math.abs(cast.at(0).x - M.WINGS.x) < 1e-9, 'he waits at the side');
+      // Off the throwing line when the throw ends, when the scene hides him, so he is never in the view when
+      // the player aims; back at the side once his walk out is done.
+      assert.ok(Math.abs(cast.at(total).x) > 0.6, 'still on the line at the end: ' + cast.at(total).x.toFixed(2));
+      assert.ok(Math.hypot(cast.at(cast.leave).x - M.EXIT.x, cast.at(cast.leave).z - M.EXIT.z) < 0.05, 'back at the side');
       outcomes.add(cast.at(cast.react + 0.6).ra > 2 ? 'good' : 'other');
     }
   }

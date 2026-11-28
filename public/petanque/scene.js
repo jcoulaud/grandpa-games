@@ -736,79 +736,122 @@ void main() {
   }
 
   // ---------- Marius in the circle ----------
-  // A small figure in 3D, posed by marius.js at his own throws: about thirty small meshes in the colours of
-  // the paintings (black beret, white hair and moustache, cream shirt with rolled sleeves, brown waistcoat
-  // and trousers), lit by the same sun and the same shade of the trees. His shadow is the same meshes
+  // A figure in 3D, posed by marius.js at his own throws, in the colours of the paintings: black beret,
+  // white hair, moustache and brows, cream shirt with its sleeves rolled to the elbow, brown wool waistcoat
+  // with its strap and buckle, darker brown trousers, leather shoes. About sixty small meshes, smooth
+  // enough at the size he shows, lit by the same sun and shade of the trees. His shadow is the same meshes
   // flattened onto the gravel along the sun, drawn once per pixel through the stencil, so it follows every
-  // pose. He never casts into the shadow map, which follows the boule.
+  // pose; soft dark spots under his shoes and his body set him on the gravel. He never casts into the
+  // shadow map, which follows the boule.
   const marius = new T.Group();
   marius.visible = false;
   scene.add(marius);
   const cloth = (color, extra) => mat(color, { roughness: 0.95, ...extra });
-  // The back of the waistcoat: warm brown wool, a centre seam and the strap with its buckle.
-  const waistcoat = texture(256, 128, (c, w, h) => {
-    const g = c.createLinearGradient(0, h, 0, 0);
-    g.addColorStop(0, '#7e4a22');
-    g.addColorStop(0.6, '#8d552a');
-    g.addColorStop(1, '#774420');
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h);
-    const rnd = random(11);
-    for (let i = 0; i < 900; i++) {
-      c.fillStyle = `rgba(${rnd() < 0.5 ? '60,30,10' : '200,140,80'},${0.05 + rnd() * 0.06})`;
-      c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 6, 1);
-    }
-    // The strap, across the back at the waist (u 0 is the middle of his back).
-    for (const x0 of [-36, w - 36]) {
-      c.fillStyle = '#5e3416';
-      c.fillRect(x0, h * 0.68, 72, 6);
-      c.fillStyle = 'rgba(255,220,170,.25)';
-      c.fillRect(x0, h * 0.68, 72, 1);
-    }
-    for (const x0 of [-9, w - 9]) {
+  // Painted cloth: soft folds running along a limb (u goes round it, v along it), creases where it bends,
+  // and a fine grain. seams: the u of darker seams; hem: a darker band at the bottom.
+  function clothMap(base, { folds = 5, depth = 0.22, creases = [], seams = [], hem = 0, paint = null } = {}) {
+    return texture(256, 256, (c, w, h) => {
+      c.fillStyle = base;
+      c.fillRect(0, 0, w, h);
+      const rnd = random(base.length * 7 + folds);
+      // Folds: soft dark and light streaks round the limb.
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        let k = 0;
+        for (let i = 1; i <= 3; i++) k += Math.sin(u * Math.PI * 2 * folds * i * 0.7 + i * 1.7) / i;
+        c.fillStyle = k > 0 ? `rgba(255,236,200,${(k * depth * 0.35).toFixed(3)})` : `rgba(30,15,5,${(-k * depth * 0.5).toFixed(3)})`;
+        c.fillRect(x, 0, 1, h);
+      }
+      // Creases: soft bands across, a little wavy.
+      for (const v of creases)
+        for (let i = 0; i < 3; i++) {
+          const y = (1 - v) * h + (i - 1) * 7;
+          const g = c.createLinearGradient(0, y - 6, 0, y + 6);
+          g.addColorStop(0, 'rgba(30,15,5,0)');
+          g.addColorStop(0.5, 'rgba(30,15,5,0.22)');
+          g.addColorStop(1, 'rgba(30,15,5,0)');
+          c.fillStyle = g;
+          c.beginPath();
+          c.moveTo(0, y - 6);
+          for (let x = 0; x <= w; x += 16) c.lineTo(x, y - 6 + Math.sin(x * 0.05 + i) * 3);
+          c.lineTo(w, y + 6);
+          c.lineTo(0, y + 6);
+          c.fill();
+        }
+      for (const u of seams) {
+        c.fillStyle = 'rgba(25,12,4,.35)';
+        c.fillRect(u * w - 1, 0, 2, h);
+      }
+      if (hem) {
+        const g = c.createLinearGradient(0, h * (1 - hem), 0, h);
+        g.addColorStop(0, 'rgba(25,12,4,0)');
+        g.addColorStop(1, 'rgba(25,12,4,.35)');
+        c.fillStyle = g;
+        c.fillRect(0, h * (1 - hem), w, h * hem);
+      }
+      for (let i = 0; i < 1400; i++) {
+        c.fillStyle = `rgba(${rnd() < 0.5 ? '40,20,8' : '255,230,190'},${0.04 + rnd() * 0.05})`;
+        c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1);
+      }
+      paint?.(c, w, h);
+    });
+  }
+  // The waistcoat round the torso: u 0 is the middle of his back. Side seams, a back strap with its buckle
+  // at the waist, a darker hem.
+  const waistcoatMap = clothMap('#7c4a24', {
+    folds: 3,
+    depth: 0.25,
+    seams: [0.27, 0.73],
+    hem: 0.08,
+    paint: (c, w, h) => {
+      for (const x0 of [-30, w - 30]) {
+        c.fillStyle = '#56301a';
+        c.fillRect(x0, h * 0.74, 60, 9);
+        c.fillStyle = 'rgba(255,220,170,.2)';
+        c.fillRect(x0, h * 0.74, 60, 2);
+      }
       c.strokeStyle = '#c9a25a';
-      c.lineWidth = 1.5;
-      c.strokeRect(x0 + 3, h * 0.68 - 1, 12, 8);
+      c.lineWidth = 2.5;
+      for (const x0 of [-9, w - 9]) c.strokeRect(x0, h * 0.74 - 2, 18, 13);
     }
   });
   const MAT = {
-    trousers: cloth('#6b4529'),
-    waistcoat: cloth('#ffffff', { map: waistcoat }),
-    shirt: cloth('#e2d2b0'),
-    skin: cloth('#d89a74', { roughness: 0.7 }),
-    hair: cloth('#d6d0c4'),
-    beret: cloth('#2b2623'),
-    shoe: cloth('#6a3c1c', { roughness: 0.55 })
+    trousers: cloth('#ffffff', { map: clothMap('#5c3d28', { folds: 4, depth: 0.3, creases: [0.08, 0.9], hem: 0.06 }) }),
+    waistcoat: cloth('#ffffff', { map: waistcoatMap }),
+    shirt: cloth('#ffffff', { map: clothMap('#e4d6b6', { folds: 4, depth: 0.35, creases: [0.15, 0.85] }) }),
+    collar: cloth('#e8dcc0'),
+    skin: cloth('#d29673', { roughness: 0.72 }),
+    hair: cloth('#e2ddd2'),
+    beret: cloth('#272320', { roughness: 0.98 }),
+    shoe: cloth('#4e2d17', { roughness: 0.5 }),
+    sole: cloth('#2a1a10'),
+    eye: cloth('#2a201a', { roughness: 0.4 })
   };
-  // A limb: a tapered capsule hanging from its joint, r0 at the joint, r1 at len below it.
-  function limb(r0, r1, len) {
+  // A limb: a smooth tapered capsule hanging from its joint, r0 at the joint, r1 at len below it, with a
+  // slight swell (bulge) at mid-length, as a sleeve or a calf.
+  function limb(r0, r1, len, bulge = 0) {
     const pts = [];
-    for (let i = 0; i <= 5; i++) {
-      const a = ((i / 5) * Math.PI) / 2;
+    for (let i = 0; i <= 7; i++) {
+      const a = ((i / 7) * Math.PI) / 2;
       pts.push(new T.Vector2(r1 * Math.sin(a), -len - r1 * Math.cos(a)));
     }
-    for (let i = 5; i >= 0; i--) {
-      const a = ((i / 5) * Math.PI) / 2;
+    for (let i = 1; i < 6; i++) {
+      const k = i / 6;
+      pts.push(new T.Vector2(r1 + (r0 - r1) * k + bulge * Math.sin(Math.PI * k), -len * (1 - k)));
+    }
+    for (let i = 7; i >= 0; i--) {
+      const a = ((i / 7) * Math.PI) / 2;
       pts.push(new T.Vector2(r0 * Math.sin(a), r0 * Math.cos(a)));
     }
-    return new T.LatheGeometry(pts, 14);
+    return new T.LatheGeometry(pts, 18);
   }
-  const ball = new T.SphereGeometry(1, 18, 14);
+  const ball = new T.SphereGeometry(1, 24, 16);
+  const small = new T.SphereGeometry(1, 10, 8);
   const torso = new T.LatheGeometry(
-    [[0, -0.03], [0.14, -0.02], [0.158, 0.06], [0.168, 0.18], [0.174, 0.3], [0.176, 0.36], [0.168, 0.405], [0.14, 0.44], [0.095, 0.468], [0.06, 0.484], [0, 0.49]].map(([r, y]) => new T.Vector2(r, y)),
-    20
+    [[0, -0.085], [0.122, -0.08], [0.132, -0.02], [0.134, 0.08], [0.146, 0.2], [0.162, 0.3], [0.17, 0.37], [0.168, 0.415], [0.15, 0.455], [0.112, 0.484], [0.06, 0.502], [0, 0.508]].map(([r, y]) => new T.Vector2(r, y)),
+    28
   );
-    const parts = [];
-  // part(joint, geometry, material, position, scale, rotation): one mesh on a joint of marius.js.
-  function part(joint, geo, m, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [ax, ay, az] = [0, 0, 0]) {
-    const o = mesh(geo, m, marius);
-    o.matrixAutoUpdate = false;
-    const local = new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(ax, ay, az)), new T.Vector3(sx, sy, sz));
-    const shadow = mesh(geo, mariusShadow, marius);
-    shadow.matrixAutoUpdate = false;
-    shadow.frustumCulled = false;
-    parts.push({ joint, o, local, shadow });
-  }
+  const parts = [];
   const mariusShadow = new T.MeshBasicMaterial({
     color: '#3a2412',
     transparent: true,
@@ -822,34 +865,68 @@ void main() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
   });
-  part('pelvis', ball, MAT.trousers, [0, 0, 0.015], [0.165, 0.12, 0.13]);
-  part('spine', torso, MAT.waistcoat, [0, 0, 0], [1, 1, 0.7]);
-  part('spine', new T.TorusGeometry(0.052, 0.012, 8, 20), MAT.shirt, [0, 0.476, 0.006], [1, 1, 1], [Math.PI / 2, 0, 0]);
-  part('neck', limb(0.047, 0.05, 0.13), MAT.skin, [0, 0.1, 0]);
-  part('neck', ball, MAT.skin, [0, 0.14, -0.01], [0.092, 0.105, 0.1]);
-  // White hair at the back of the head under the beret, and a tuft over each ear.
-  part('neck', new T.SphereGeometry(1, 20, 10, -0.6, Math.PI + 1.2, 0.85, 1.12), MAT.hair, [0, 0.14, -0.006], [0.099, 0.11, 0.106]);
+  // part(joint, geometry, material, position, scale, rotation, shadow): one mesh on a joint of marius.js.
+  function part(joint, geo, m, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [ax, ay, az] = [0, 0, 0], cast = true) {
+    const o = mesh(geo, m, marius);
+    o.matrixAutoUpdate = false;
+    const local = new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(ax, ay, az)), new T.Vector3(sx, sy, sz));
+    let shadow = null;
+    if (cast) {
+      shadow = mesh(geo, mariusShadow, marius);
+      shadow.matrixAutoUpdate = false;
+      shadow.frustumCulled = false;
+    }
+    parts.push({ joint, o, local, shadow });
+  }
+  // The body.
+  part('pelvis', ball, MAT.trousers, [0, -0.005, 0.0], [0.142, 0.108, 0.1]);
+  part('spine', torso, MAT.waistcoat, [0, 0, 0], [1, 1, 0.68]);
+  part('spine', ball, MAT.waistcoat, [0, 0.1, -0.045], [0.118, 0.125, 0.09], [0, 0, 0], false);
+  part('spine', new T.TorusGeometry(0.05, 0.013, 10, 28), MAT.collar, [0, 0.492, 0.004], [1, 1, 0.9], [Math.PI / 2 - 0.15, 0, 0]);
+  // The head: a skull a little longer than wide, the jaw, a big nose, the moustache and brows, the ears,
+  // white hair under the beret.
+  const H = Mar.HEAD;
+  part('neck', limb(0.044, 0.047, 0.1), MAT.skin, [0, 0.07, -0.006]);
+  part('neck', ball, MAT.skin, H, [0.082, 0.1, 0.092]);
+  part('neck', ball, MAT.skin, [0, H[1] - 0.05, H[2] - 0.025], [0.068, 0.055, 0.07]);
+  part('neck', small, MAT.skin, [0, H[1] - 0.012, H[2] - 0.092], [0.015, 0.026, 0.02], [0.3, 0, 0], false);
   for (const x of [-1, 1]) {
-    part('neck', ball, MAT.hair, [x * 0.088, 0.168, 0.012], [0.022, 0.03, 0.04], [0.3, 0, x * 0.4]);
-    part('neck', ball, MAT.hair, [x * 0.082, 0.112, 0.03], [0.02, 0.026, 0.032], [-0.2, 0, x * 0.2]);
+    part('neck', small, MAT.hair, [x * 0.021, H[1] - 0.037, H[2] - 0.083], [0.03, 0.012, 0.018], [0, x * 0.25, x * 0.4], false);
+    part('neck', small, MAT.hair, [x * 0.03, H[1] + 0.024, H[2] - 0.079], [0.022, 0.008, 0.01], [0, 0, x * 0.15], false);
+    part('neck', small, MAT.eye, [x * 0.029, H[1] + 0.008, H[2] - 0.083], [0.008, 0.008, 0.005], [0, 0, 0], false);
+    part('neck', small, MAT.skin, [x * 0.082, H[1] - 0.003, H[2] + 0.01], [0.013, 0.028, 0.02], [0, x * 0.35, 0], false);
+    part('neck', small, MAT.hair, [x * 0.078, H[1] + 0.035, H[2] + 0.025], [0.02, 0.026, 0.036], [0.3, 0, x * 0.35]);
   }
-  part('neck', ball, MAT.skin, [0.094, 0.132, 0.004], [0.02, 0.034, 0.024], [0, 0.35, 0]);
-  part('neck', ball, MAT.skin, [-0.094, 0.132, 0.004], [0.02, 0.034, 0.024], [0, -0.35, 0]);
-  part('neck', ball, MAT.skin, [0, 0.125, -0.112], [0.02, 0.026, 0.024]);
-  part('neck', ball, MAT.hair, [0.024, 0.093, -0.1], [0.032, 0.014, 0.02], [0, 0, -0.35]);
-  part('neck', ball, MAT.hair, [-0.024, 0.093, -0.1], [0.032, 0.014, 0.02], [0, 0, 0.35]);
-  part('neck', ball, MAT.beret, [0.01, 0.222, 0.004], [0.122, 0.044, 0.122], [0.1, 0, -0.12]);
-  part('neck', new T.CylinderGeometry(0.005, 0.007, 0.024, 6), MAT.beret, [0.016, 0.272, 0.01], [1, 1, 1], [0.1, 0, -0.12]);
+  part('neck', new T.SphereGeometry(1, 24, 12, -0.2, Math.PI + 0.4, 1.05, 0.9), MAT.hair, H, [0.086, 0.103, 0.097]);
+  part('neck', ball, MAT.beret, [0.008, H[1] + 0.08, H[2] - 0.004], [0.108, 0.034, 0.112], [0.12, 0, -0.15]);
+  part('neck', new T.CylinderGeometry(0.004, 0.006, 0.022, 6), MAT.beret, [0.016, H[1] + 0.118, H[2]], [1, 1, 1], [0.12, 0, -0.15], false);
   for (const side of ['R', 'L']) {
-    part('sh' + side, ball, MAT.shirt, [0, -0.02, 0], [0.056, 0.064, 0.052]);
-    part('sh' + side, limb(0.052, 0.045, 0.25), MAT.shirt);
-    part('el' + side, new T.CylinderGeometry(0.048, 0.045, 0.06, 14), MAT.shirt, [0, -0.012, 0]);
-    part('el' + side, limb(0.041, 0.031, 0.23), MAT.skin, [0, -0.02, 0]);
-    part('ha' + side, ball, MAT.skin, [0, -0.045, 0.012], [0.038, 0.056, 0.03]);
-    part('hip' + side, limb(0.082, 0.068, 0.41), MAT.trousers);
-    part('kn' + side, limb(0.068, 0.06, 0.4), MAT.trousers);
-    part('an' + side, ball, MAT.shoe, [0, -0.035, -0.05], [0.05, 0.04, 0.125]);
+    // Shirt sleeves rolled to the elbow, the forearms bare.
+    part('sh' + side, ball, MAT.shirt, [0, -0.018, 0], [0.056, 0.064, 0.056]);
+    part('sh' + side, limb(0.052, 0.043, 0.25, 0.01), MAT.shirt);
+    part('el' + side, new T.TorusGeometry(0.039, 0.016, 10, 22), MAT.shirt, [0, -0.022, 0], [1, 1, 1], [Math.PI / 2, 0, 0]);
+    part('el' + side, new T.CylinderGeometry(0.044, 0.043, 0.04, 18), MAT.shirt, [0, -0.008, 0]);
+    part('el' + side, limb(0.034, 0.027, 0.215, 0.004), MAT.skin, [0, -0.03, 0]);
+    // The hand: a palm, four fingers and a thumb, each on its own joint.
+    part('ha' + side, ball, MAT.skin, [0, -0.047, 0.003], [0.035, 0.046, 0.016]);
+    Mar.FINGERS.forEach((f, i) => part('f' + side + i, limb(0.0085, 0.0074, f.len - 0.017), MAT.skin, [0, 0, 0], [1, 1, 1], [0, 0, 0], false));
+    part('t' + side, limb(0.0105, 0.009, 0.03), MAT.skin, [0, 0, 0], [1, 1, 1], [0, 0, 0], false);
+    // Trousers, falling a little wide over the shoes.
+    part('hip' + side, limb(0.074, 0.058, 0.43, 0.004), MAT.trousers);
+    part('kn' + side, limb(0.059, 0.054, 0.39, 0.004), MAT.trousers);
+    part('kn' + side, new T.CylinderGeometry(0.055, 0.062, 0.05, 18), MAT.trousers, [0, -0.395, 0.004]);
+    // Leather shoes with a darker sole.
+    part('an' + side, ball, MAT.shoe, [0, -0.03, -0.045], [0.044, 0.04, 0.115]);
+    part('an' + side, ball, MAT.sole, [0, -0.066, -0.045], [0.047, 0.012, 0.122]);
   }
+  // Soft dark spots on the gravel under each shoe and under his body.
+  const spot = soft(30, 20, 10, 0.75, 0.6);
+  const spots = [0, 1, 2].map((i) => {
+    const o = mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: spot, transparent: true, depthWrite: false, opacity: i === 2 ? 0.35 : 0.6 }), marius);
+    o.rotation.x = -Math.PI / 2;
+    o.renderOrder = 1;
+    return o;
+  });
   // The gravel under the low sun: every point drops along the sun's rays onto the ground.
   const flat = (() => {
     const L = new T.Vector3(SUN.x, SUN.y, -SUN.z),
@@ -863,9 +940,22 @@ void main() {
     const J = Mar.skeleton(pose);
     for (const p of parts) {
       p.o.matrix.fromArray(J[p.joint]).multiply(p.local);
-      p.shadow.matrix.multiplyMatrices(flat, p.o.matrix);
-      p.o.matrixWorldNeedsUpdate = p.shadow.matrixWorldNeedsUpdate = true;
+      p.o.matrixWorldNeedsUpdate = true;
+      if (p.shadow) {
+        p.shadow.matrix.multiplyMatrices(flat, p.o.matrix);
+        p.shadow.matrixWorldNeedsUpdate = true;
+      }
     }
+    [pose.feet.l, pose.feet.r].forEach((f, i) => {
+      const o = spots[i];
+      o.position.copy(v(f.x - Math.sin(f.h) * 0.02, 0.004, f.z - Math.cos(f.h) * 0.02));
+      o.rotation.z = -f.h;
+      o.scale.set(0.15, 0.3, 1);
+      o.material.opacity = 0.6 * Math.max(0, 1 - f.lift * 14) * (f.pitch < -0.2 ? 0.75 : 1);
+    });
+    const c = new T.Vector3().setFromMatrixPosition(new T.Matrix4().fromArray(J.pelvis));
+    spots[2].position.set(c.x, 0.0035, c.z);
+    spots[2].scale.set(0.55, 0.45, 1);
   }
 
   const tmp = new T.Vector3();
@@ -1568,7 +1658,7 @@ void main() {
       invalidate();
       return Promise.resolve();
     }
-    const plan = D.throwPlan(sim, k, ids.map(D.radiusOf), shot, final, aspect(), who);
+    const plan = D.throwPlan(sim, k, ids.map(D.radiusOf), shot, final, aspect(), who, who === 'cpu' ? Mar.INTRO + Mar.CUE : 0);
     // Marius's own throw: he walks in and throws, and the camera's plan waits for his swing, so the boule
     // leaves his hand on the first frame of the physics.
     const cast = who === 'cpu' ? Mar.castOf(sim, ids, k, thrownStyle, plan, after) : null;

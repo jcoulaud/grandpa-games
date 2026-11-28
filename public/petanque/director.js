@@ -144,10 +144,14 @@ const around = (c, r) => [ball(c.x - r, 0, c.z), ball(c.x + r, 0, c.z), ball(c.x
 // lands), held still for his whole turn. The village shows during the throw, which is seen low. m: the mène; extra: points of the preview, [{ x, z }].
 export function aimShot(m, aspect) {
   const eye = EYE;
-  // The foot of the frame on the gravel 1 m in front of the circle; the rest follows from the fixed lens.
+  // The foot of the frame on the gravel 2.5 m in front of the circle; the rest follows from the lens. In a
+  // narrow window the lens widens just enough that the zone where the cochonnet may lie (1.2 m to a side,
+  // 6 to 10 m out, and the board beyond) stays across the frame, with a margin.
+  const across = Math.atan(1.6 / (6 - eye[2]));
+  const fov = Math.max(AIM_FOV, (2 * Math.atan(Math.tan(across) / Math.max(0.3, aspect)) * 180) / Math.PI);
   const bottom = Math.atan2(eye[1], AIM_NEAR - eye[2]);
-  const pitch = bottom - (AIM_FOV * Math.PI) / 360;
-  return { eye: [...eye], look: [0, eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov: AIM_FOV };
+  const pitch = bottom - (fov * Math.PI) / 360;
+  return { eye: [...eye], look: [0, eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov };
 }
 // The jeu, close, from the same straight angle as the aim: a player who walked up to look. The eye stands
 // 2.6 m short of the cochonnet, 1.6 m high, and looks at it with the same lens, so the boules round it are
@@ -187,7 +191,9 @@ const TILT = (24 * Math.PI) / 180;
 // he would stand right in front of the lens.
 export const WATCH = { eye: [1.3, 2.3, -4.6], look: [-0.1, 0.35, 4.5], fov: 36 };
 const STEP_BACK = 1.4;
-export function throwPlan(sim, thrown, radii, from0, after, aspect, who = null) {
+// intro: for Marius, how long he needs from his first step to the release; the camera holds still behind
+// him that long after it has stepped back, so the physics starts as the boule leaves his hand.
+export function throwPlan(sim, thrown, radii, from0, after, aspect, who = null, intro = 0) {
   const frames = sim.frames;
   const n = frames.length;
   const from = who === 'cpu' ? WATCH : from0;
@@ -215,12 +221,13 @@ export function throwPlan(sim, thrown, radii, from0, after, aspect, who = null) 
   const ahead = need.slice();
   for (let i = n - 2; i >= 0; i--) ahead[i] = Math.min(ahead[i], ahead[i + 1] + most);
   const pre = Math.min(Math.round(2.0 / STEP), Math.ceil(Math.max(0, base - ahead[0]) / most));
-  const lead = (who === 'cpu' ? Math.ceil(STEP_BACK / STEP) * STEP : 0) + LEAD + pre * STEP;
+  const backN = who === 'cpu' ? Math.ceil(STEP_BACK / STEP) : 0;
+  const holdN = Math.max(Math.ceil(LEAD / STEP - 1e-9), Math.ceil(intro / STEP - 1e-9) - backN - pre);
+  const lead = (backN + holdN + pre) * STEP;
   const track = [];
-  const back = who === 'cpu' ? STEP_BACK : 0;
   const start = shotAt(base);
-  for (let t = 0; t < back; t += STEP) track.push(blend(from0, start, ease(t / back)));
-  for (let t = 0; t < LEAD; t += STEP) track.push(start);
+  for (let j = 0; j < backN; j++) track.push(blend(from0, start, ease(j / backN)));
+  for (let j = 0; j < holdN; j++) track.push(start);
   for (let j = 1; j <= pre; j++) track.push(shotAt(base + (ahead[0] - base) * ease(j / pre)));
   let pitch = pre ? ahead[0] : base;
   for (let i = 0; i < n; i++) {
