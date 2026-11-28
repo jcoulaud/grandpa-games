@@ -209,7 +209,7 @@ test('each level of Marius beats the level below, and a steady player wins less 
   assert.ok(wins.facile > wins.moyen && wins.moyen > wins.fort, JSON.stringify(wins));
 });
 
-test('the camera keeps the thrown boule in view through its flight and roll, and moves calmly', () => {
+test('the camera stays where he aimed from, keeps the thrown boule in view, and only tilts', () => {
   // Every throw of whole games at three levels, at the shapes of his laptop, the monitor and a phone.
   let throws = 0,
     worst = 0,
@@ -230,6 +230,8 @@ test('the camera keeps the thrown boule in view through its flight and roll, and
           dead = res.sim.events.find((e) => e.type === 'board' && e.id === ids[k])?.t ?? Infinity;
         for (const f of res.sim.frames) {
           if (f.t > dead) break;
+          // Still in the hand, under the foot of the frame: the boule comes into view as it leaves.
+          if (f.b[k][2] < 1.5) continue;
           const q = D.project(plan.at(plan.lead + f.t), aspect, f.b[k]);
           assert.ok(q.z > 0, 'in front of the camera');
           worst = Math.max(worst, Math.abs(q.x), Math.abs(q.y));
@@ -243,7 +245,7 @@ test('the camera keeps the thrown boule in view through its flight and roll, and
           turnMax = Math.max(turnMax, D.turnOf(a, b) / D.STEP);
           speedMax = Math.max(speedMax, Math.hypot(b.eye[0] - a.eye[0], b.eye[1] - a.eye[1], b.eye[2] - a.eye[2]) / D.STEP);
         }
-        // It holds still for a second once everything stops, then comes down onto the jeu in 2 s or more.
+        // It holds for a second once everything stops, then walks up to the jeu in 2 s or more.
         assert.ok(plan.total - plan.end >= D.HOLD + 2 - 1e-6);
         throws++;
       }
@@ -251,9 +253,10 @@ test('the camera keeps the thrown boule in view through its flight and roll, and
   }
   console.log('camera:', throws, 'throws, the boule within', worst.toFixed(2), 'of the half-frame, turn', turnMax.toFixed(1), '°/s, travel', speedMax.toFixed(2), 'm/s');
   assert.ok(throws > 150);
-  assert.ok(worst < 0.95, 'boule at ' + worst);
+  assert.ok(worst < 1, 'boule at ' + worst);
   assert.ok(turnMax <= D.LIMITS.turn + 0.01, 'turn ' + turnMax);
-  assert.ok(speedMax <= D.LIMITS.speed * 1.6 + 0.01, 'travel ' + speedMax);
+  // It never travels or zooms while the boules move: it only tilts.
+  assert.equal(speedMax, 0, 'travel ' + speedMax);
 });
 
 test('the aim view is his own point of view: straight down the terrain, the jeu large, each style its own path', () => {

@@ -149,13 +149,15 @@ export function aimShot(m, aspect) {
   const pitch = bottom - (AIM_FOV * Math.PI) / 360;
   return { eye: [...eye], look: [0, eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov: AIM_FOV };
 }
-// The jeu from above: the cochonnet and the boules within 1.5 m of it.
+// The jeu, close, from the same straight angle as the aim: a player who walked up to look. The eye stands
+// 2.6 m short of the cochonnet, 1.6 m high, and looks at it with the same lens, so the boules round it are
+// large and nothing turns or flips on the way in.
+export const JEU = { back: 2.6, up: 1.6 };
 export function jeuShot(m, aspect) {
   const c = m.cochonnet;
   if (!c || c.dead) return aimShot({ ...m, cochonnet: null }, aspect);
-  const pts = [...around(c, 0.6)];
-  for (const b of m.boules) if (!b.dead && Math.hypot(b.x - c.x, b.z - c.z) < 1.5) pts.push(ball(b.x, R, b.z));
-  return fit(pts, aspect, dirTo(c), 0.78);
+  const eye = [c.x * 0.6, JEU.up, Math.max(0.5, c.z - JEU.back)];
+  return { eye, look: [c.x, 0, c.z + 0.25], fov: AIM_FOV };
 }
 
 // A move from one shot to another, as slow as its length asks: at least min seconds, within the limits.
@@ -170,117 +172,60 @@ export function blend(a, b, k) {
 
 // The camera of one throw. sim: the recorded simulation (frames of every body at 60 Hz); thrown: the
 // index of the thrown body in the frames; radii: the radius of each body; from: the shot before the
-// throw; after: the mène as it lies after the throw; who: 'cpu' when Marius throws, so his figure in the
-// circle is in the first shot. Returns { lead, end, total, at(t), track } where t runs from the start of
-// the move, and the physics starts at t = lead.
+// throw (the aim); after: the mène as it lies after the throw. Returns { lead, end, total, at(t), track }
+// where t runs from the start of the move, and the physics starts at t = lead.
 //
-// The camera travels with the boule, a few metres behind it and low, as a player walks after his throw:
-// at each moment it frames what the moving bodies will do in the next second (WINDOW), so the boule stays
-// large on the screen, about three times larger than a frame of the whole path. The far end of the
-// terrain and the village stay in the top of the frame, because the view is low.
-export const WINDOW = 0.6;
-const THROW_LEAST = 2.0;
-export function throwPlan(sim, thrown, radii, from, after, aspect, who = null) {
+// The site owner found a camera that travelled with the boule horrible to watch. So the camera stays where
+// he aimed from, with the whole terrain in view, and does not move or zoom while the boules fly and roll.
+// It only tilts up, gently, to keep a high boule in the frame, as a head follows the boule, and back down.
+// Once everything stops it holds still (HOLD), then walks slowly straight up to the jeu (jeuShot).
+export const LEAD = 0.35;
+export const WALK = 2.6;
+const TILT = (24 * Math.PI) / 180;
+export function throwPlan(sim, thrown, radii, from, after, aspect) {
   const frames = sim.frames;
   const n = frames.length;
-  // The bodies that move, and the last frame each one moves in.
-  const moving = radii.map((_, k) => {
-    let last = -1;
-    for (let i = 1; i < n; i++) {
-      const a = frames[i - 1].b[k],
-        b = frames[i].b[k];
-      if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > 1e-5) last = i;
-    }
-    return last;
-  });
-  const c = after.cochonnet && !after.cochonnet.dead ? after.cochonnet : sim.bodies.find((b) => b.id === 0) ?? { x: 0, z: 8 };
-  const dir = dirTo(c);
-  const span = Math.round(WINDOW / STEP);
-  const every = 3;
-  // At each frame, what the moving bodies will do in the next second, and where the thrown one stops
-  // once that is near. Marius stands in the circle while he throws, so the first shots hold him too.
-  const want = [];
-  for (let i = 0; i < n; i += every) {
-    const pts = [];
-    const still = moving.some((m) => m >= i);
-    for (let k = 0; k < radii.length; k++) {
-      if (moving[k] < i) {
-        // The thrown boule stays in the frame where it stopped while what it hit still rolls (GPT-6.2 Sol).
-        if (k === thrown && still && moving[k] >= 0) {
-          const p = frames[moving[k]].b[k];
-          pts.push([p[0], p[1], p[2], radii[k]]);
-        }
-        continue;
-      }
-      const last = Math.min(moving[k], i + span);
-      for (let j = i; j <= last; j += 3) {
-        const p = frames[j].b[k];
-        pts.push([p[0], p[1], p[2], radii[k]]);
-      }
-      if (moving[k] - i < span * 1.6) {
-        const p = frames[moving[k]].b[k];
-        pts.push([p[0], p[1], p[2], radii[k]]);
-      }
-    }
-    if (who === 'cpu' && i * STEP < 0.4) pts.push([-0.3, 1.75, 0, 0.2], [-0.3, 0, 0, 0.2]);
-    if (!pts.length) pts.push(...around(c, 0.5));
-    want.push(fit(pts, aspect, dir, 0.62, 1, THROW_PITCH, THROW_LEAST));
-  }
-  const wanted = (i) => {
-    const f = i / every,
-      j = Math.min(want.length - 1, Math.floor(f)),
-      k = Math.min(want.length - 1, j + 1);
-    return blend(want[j], want[k], f - j);
-  };
-  // Before the boule leaves the hand, the camera eases down behind the circle.
-  const first = want[0];
-  const lead = moveTime(from, first, 1.2, 7, 40);
-  const track = [];
-  for (let t = 0; t < lead; t += STEP) track.push(blend(from, first, ease(t / lead)));
-  // Then it follows, with a lag and within the limits. A spring with no overshoot: it starts and stops
-  // gently, so the background never jerks.
-  let cam = { ...first, eye: [...first.eye], look: [...first.look] };
-  let vel = [0, 0, 0],
-    velL = [0, 0, 0];
-  const omega = 2 / LIMITS.lag;
+  const eye = from.eye,
+    half = (from.fov * Math.PI) / 360;
+  const down = (p) => Math.atan2(eye[1] - p[1], p[2] - eye[2]);
+  const base = down(from.look);
+  const shotAt = (pitch) => ({ eye: [...eye], look: [from.look[0], eye[1] - 10 * Math.sin(pitch), eye[2] + 10 * Math.cos(pitch)], fov: from.fov });
+  // The highest point of every moving body in the next half second, as an angle the frame must hold with
+  // a quarter of the frame to spare above it.
+  const need = new Array(n);
   for (let i = 0; i < n; i++) {
-    const goal = wanted(Math.min(n - 1, i + 6));
-    const spring = (p, v, g) => {
-      const a = add(sub(g, p), v, -2 / omega).map((x) => x * omega * omega);
-      const nv = add(v, a, STEP);
-      return { v: nv, p: add(p, nv, STEP) };
-    };
-    const se = spring(cam.eye, vel, goal.eye),
-      sl = spring(cam.look, velL, goal.look);
-    let eye = se.p,
-      look = sl.p;
-    vel = se.v;
-    velL = sl.v;
-    // Never faster than the limits.
-    const stepE = sub(eye, cam.eye),
-      stepL = sub(look, cam.look),
-      most = LIMITS.speed * STEP;
-    if (len(stepE) > most) {
-      eye = add(cam.eye, stepE, most / len(stepE));
-      vel = sub(eye, cam.eye).map((x) => x / STEP);
-    }
-    if (len(stepL) > most * 1.6) {
-      look = add(cam.look, stepL, (most * 1.6) / len(stepL));
-      velL = sub(look, cam.look).map((x) => x / STEP);
-    }
-    let next = { eye, look, fov: FOV };
-    const turn = turnOf(cam, next);
-    // A blend of eye and look turns a little more than its share: aim 3 % under the limit.
-    if (turn > LIMITS.turn * 0.97 * STEP) next = blend(cam, next, (LIMITS.turn * 0.97 * STEP) / turn);
-    cam = next;
-    track.push(cam);
+    let most = base;
+    for (let j = i; j < Math.min(n, i + 30); j++)
+      for (let k = 0; k < radii.length; k++) {
+        const p = frames[j].b[k];
+        if (p[2] > eye[2] + 0.5) most = Math.min(most, down([p[0], p[1] + radii[k], p[2]]) + 0.5 * half);
+      }
+    need[i] = most;
+  }
+  // The tilt looks ahead: going back from the end, each frame is set early enough that the head never
+  // turns faster than TILT, so a plombée is already being followed as it leaves the hand. A high throw
+  // waits a little in the hand while the eyes go up.
+  const most = TILT * STEP;
+  const ahead = need.slice();
+  for (let i = n - 2; i >= 0; i--) ahead[i] = Math.min(ahead[i], ahead[i + 1] + most);
+  const pre = Math.min(Math.round(1.2 / STEP), Math.ceil(Math.max(0, base - ahead[0]) / most));
+  const lead = LEAD + pre * STEP;
+  const track = [];
+  for (let t = 0; t < LEAD; t += STEP) track.push(from);
+  for (let j = 1; j <= pre; j++) track.push(shotAt(base + (ahead[0] - base) * ease(j / pre)));
+  let pitch = pre ? ahead[0] : base;
+  for (let i = 0; i < n; i++) {
+    const d = ahead[i] - pitch;
+    pitch += Math.max(-most, Math.min(most, d));
+    track.push(shotAt(pitch));
   }
   const end = track.length * STEP;
-  // Hold still, then come down onto the jeu.
-  for (let t = 0; t < HOLD; t += STEP) track.push(cam);
+  // Back to the aim's angle while it holds still, then slowly up to the jeu.
+  const tilted = pitch;
+  for (let t = 0; t < HOLD; t += STEP) track.push(shotAt(tilted + (base - tilted) * ease(Math.min(1, t / (HOLD * 0.8)))));
+  const still = track.at(-1);
   const close = jeuShot(after, aspect);
-  const down = moveTime(cam, close, 2, LIMITS.freeSpeed, LIMITS.freeTurn);
-  for (let t = STEP; t <= down + 1e-9; t += STEP) track.push(blend(cam, close, ease(t / down)));
+  for (let t = STEP; t <= WALK + 1e-9; t += STEP) track.push(blend(still, close, ease(t / WALK)));
   track.push(close);
   const total = (track.length - 1) * STEP;
   return {
