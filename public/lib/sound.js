@@ -3,6 +3,9 @@
 // in every <div class="zoom">, and the choice is kept on the PC and shared by every window.
 //
 //   Sound.play(name)   one short sound; names below in SOUNDS. An unknown name or a muted page plays nothing.
+//   Sound.audio()      for a game that makes sounds of its own (the pétanque): { ctx, out }, the audio context
+//                      and the output to connect to, or null while the sound is off or before his first click.
+//   Sound.on()         whether the sound is on. The window gets a "gg-sound" event when it changes.
 //
 // The sounds are soft and short, in the middle of the range, where an older ear hears best: no high whistle,
 // no loud bang. A page plays nothing until his first click, as the browser asks.
@@ -97,6 +100,12 @@
     pins: () => { for (let i = 0; i < 9; i++) wood(i * 0.04 + Math.random() * 0.05, 1.6 + Math.random() * 0.6, 0.3); },
   };
 
+  function out() {
+    if (!on || !audio() || ctx.state !== 'running') return null;
+    return { ctx, out: master };
+  }
+  const changed = () => dispatchEvent(new CustomEvent('gg-sound', { detail: { on } }));
+
   function play(name) {
     if (!on || !SOUNDS[name] || !audio()) return;
     if (ctx.state === 'suspended') return;
@@ -112,7 +121,7 @@
       key = document.createElement('button');
       key.type = 'button';
       key.className = 'sound';
-      key.addEventListener('click', () => { on = !on; write(on); drawAll(); if (on) { unlock(); setTimeout(() => play('tap'), 30); } });
+      key.addEventListener('click', () => { on = !on; write(on); drawAll(); changed(); if (on) { unlock(); setTimeout(() => play('tap'), 30); } });
       box.prepend(key);
     }
     key.innerHTML = speaker(on) + (on ? 'Couper le son' : 'Remettre le son');
@@ -122,7 +131,7 @@
   const drawAll = () => document.querySelectorAll('.zoom').forEach(draw);
   // lib/zoom.js draws its keys on DOMContentLoaded too, and it loads first, so the sound key goes before them.
   addEventListener('DOMContentLoaded', drawAll);
-  addEventListener('storage', e => { if (e.key === KEY) { on = read(); drawAll(); } });
+  addEventListener('storage', e => { if (e.key === KEY) { on = read(); drawAll(); changed(); } });
 
-  window.Sound = { play };
+  window.Sound = { play, audio: out, on: () => on };
 })();

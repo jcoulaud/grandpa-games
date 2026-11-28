@@ -87,6 +87,31 @@ export const GRAVEL = {
   landKeep: 0.015,
   board: 0.1 // the height of the boards
 };
+// The physics of a new game (p: 2), from a second round with GPT-6.2 Astra on 2026-11-28. A save without
+// p replays with the numbers above, so its throws land where they landed.
+// - The landing: a demi-portée hops about 1 cm and skids 20 cm before it rolls, a plombée beds in and
+//   settles 20 to 60 cm past its first contact. spin is the turn of the boule in flight, in turns a
+//   second, forward when positive: the backspin of a plombée eats into its roll.
+// - The roll: 0.9 m/s² while it runs, 1.2 m/s² once it is slower than 0.55 m/s, so it stops firmly
+//   instead of creeping (steel only; the cochonnet keeps 1.3).
+// - The pebbles: smaller turns, and a rarer stone that turns it 3 to 5 degrees.
+export const LANDING2 = {
+  roulette: { F: 0.98, eG: 0.06, eta: 0.9, spin: 0.5 },
+  demi: { F: 0.76, eG: 0.078, eta: 0.68, spin: -1.5 },
+  plombee: { F: 0.32, eG: 0.025, eta: 0.24, spin: -3 },
+  tir: { F: 0.75, eG: 0.12, eta: 0.6, spin: -1 },
+  cochonnet: { F: 0.73, eG: 0.075, eta: 0.85, spin: 0 }
+};
+export const GRAVEL2 = {
+  ...GRAVEL,
+  slow: 0.55, // below this speed (m/s) a steel boule brakes harder
+  rollSlow: 1.2,
+  steer: 0.01 * Math.sqrt(0.1),
+  stone: 1 - Math.exp(-0.008 * 0.1),
+  stoneTurn: [3, 2] // degrees: 3 plus up to 2
+};
+// The physics of a game: 2 for a game started since 2026-11-28, 1 before.
+export const physicsOf = (g) => (g?.p === 2 ? 2 : 1);
 // Steel on steel, and steel on wood.
 export const BOUNCE = { boule: 0.7, cochonnet: 0.55 };
 // The hand: one sigma of heading (degrees) and of speed (share), for pointing and for a tir, as a base
@@ -94,9 +119,14 @@ export const BOUNCE = { boule: 0.7, cochonnet: 0.55 };
 // is 2.6 times the base at Facile, 1.4 at Moyen and 1.2 at Difficile.
 export const HAND = { angle: 1.4, speed: 0.022, tirAngle: 0.3, tirSpeed: 0.0065 };
 export const LEVEL_HAND = { facile: 2.6, moyen: 1.4, fort: 1.2 };
-// His own hand sits between Moyen's and Difficile's: he sets his throw with care, but the gravel and the
-// arm are never perfect.
+// His own hand. A save from before 2026-11-28 (no h: 2) keeps 1.3 at every level, so it replays the same.
+// Since then his hand is steadier at the easier levels: at Facile a demi-portée at 8 m lands within about
+// 6 cm across and 12 cm along of his target (one sigma), at Difficile within 25 and 45 cm. The page draws
+// this spread as a soft zone round his target.
 export const HIS_HAND = 1.3;
+export const YOUR_HAND = { facile: 0.35, moyen: 0.8, fort: 1.3 };
+// The cochonnet goes straight or up to 1.2 m to a side.
+export const COCHONNET_SIDE = 1.2;
 
 const radius = (b) => (b.id === 0 ? RC : R);
 const mass = (b) => (b.id === 0 ? MASS_C : MASS);
@@ -110,13 +140,24 @@ function arc(style, d, r) {
 }
 // How far a pointing throw goes on an empty terrain, for a speed u along the ground: the flight, the hop,
 // the skid and the roll. The same numbers as the simulation, without the pebbles.
-function reach(style, u, d) {
+function reach(style, u, d, p = 2) {
   const cochonnet = style === 'cochonnet';
   const r = cochonnet ? RC : R,
     k = cochonnet ? GRAVEL.kC : GRAVEL.k,
     a = cochonnet ? GRAVEL.rollC : GRAVEL.roll,
     b = GRAVEL.skid;
   const { down, T } = arc(style, d, r);
+  if (p === 2) {
+    const L = LANDING2[style];
+    const s = u * L.F * (1 - (0.16 * down * down) / (u * u + down * down));
+    const q = L.eta * s + (1 - L.eta) * 2 * Math.PI * r * L.spin;
+    const w = (s + k * q) / (1 + k);
+    const hop = L.eG * down >= GRAVEL.hop ? (2 * L.eG * down * s) / G : 0;
+    const skid = ((s + w) * Math.abs(s - w)) / (2 * b);
+    const h = cochonnet ? 0 : Math.min(Math.abs(w), GRAVEL2.slow);
+    const roll = cochonnet ? (w * w) / (2 * a) : (w * w - h * h) / (2 * a) + (h * h) / (2 * GRAVEL2.rollSlow);
+    return u * T + hop + skid + Math.sign(w) * roll;
+  }
   const L = LANDING[style];
   const f = L.F * (1 - (0.16 * down * down) / (u * u + down * down));
   const s = u * f,
@@ -125,20 +166,21 @@ function reach(style, u, d) {
   return u * T + hop + (s * s - roll * roll) / (2 * b) + (roll * roll) / (2 * a);
 }
 // The speed along the ground that sends a pointing throw of this style to stop d metres from the hand.
-export function speedFor(style, d) {
+export function speedFor(style, d, p = 2) {
   const { T } = arc(style, d, style === 'cochonnet' ? RC : R);
   let lo = 0,
     hi = d / T;
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2;
-    if (reach(style, mid, d) < d) lo = mid;
+    if (reach(style, mid, d, p) < d) lo = mid;
     else hi = mid;
   }
   return (lo + hi) / 2;
 }
 const HAND_Z = 0.3; // the hand is above the front of the circle
-// The launch of an action, with the hand's error when rnd is given: { id, owner, style, u, up, yaw, release }.
-export function launchOf(action, rnd = null, scale = 1) {
+// The launch of an action, with the hand's error when rnd is given: { id, owner, style, u, up, yaw, release, p }.
+// p: the physics of the game, 2 unless an old save says 1.
+export function launchOf(action, rnd = null, scale = 1, p = 2) {
   const style = action.kind === 'cochonnet' ? 'cochonnet' : action.style;
   const dx = action.aim.x,
     dz = action.aim.z - HAND_Z;
@@ -146,7 +188,7 @@ export function launchOf(action, rnd = null, scale = 1) {
   const r = style === 'cochonnet' ? RC : R;
   const { up, T } = arc(style, d, style === 'tir' ? R : r);
   // A tir flies straight through the centre of its target; a pointing throw stops on its aim.
-  let u = style === 'tir' ? d / T : speedFor(style, d),
+  let u = style === 'tir' ? d / T : speedFor(style, d, p),
     vy = up,
     yaw = Math.atan2(dx, dz);
   if (rnd) {
@@ -156,12 +198,14 @@ export function launchOf(action, rnd = null, scale = 1) {
     u *= k;
     vy *= k;
   }
-  return { id: action.kind === 'cochonnet' ? 0 : action.id, owner: action.who ?? null, style, u, up: vy, yaw, release: LAUNCH[style].release };
+  return { id: action.kind === 'cochonnet' ? 0 : action.id, owner: action.who ?? null, style, u, up: vy, yaw, release: LAUNCH[style].release, p };
 }
 // One throw. bodies: what lies on the terrain, [{ id, owner, x, z }] with the cochonnet id 0. rnd: the
 // gravel, or null for the intended path. Returns the bodies at rest, the events, the path of the thrown
 // body and, with record, the place of every body each 1/60 s.
 export function simulate(bodies, launch, rnd = null, record = false) {
+  const p2 = launch.p !== 1;
+  const Gr = p2 ? GRAVEL2 : GRAVEL;
   const body = (b, extra) => ({ id: b.id, owner: b.owner ?? null, x: b.x, z: b.z, y: radius(b), vx: 0, vy: 0, vz: 0, qx: 0, qz: 0, air: false, landed: true, dead: false, moved: 0, next: GRAVEL.every, ...extra });
   const list = bodies.map((b) => body(b));
   const ball = body(
@@ -176,7 +220,10 @@ export function simulate(bodies, launch, rnd = null, record = false) {
   let t = 0,
     nextFrame = FRAME,
     nextPath = 1 / 30;
-  if (record) frames.push({ t, b: list.map((b) => [b.x, b.y, b.z]) });
+  // Each frame holds, for every body, its place and its roll [x, y, z, qx, qz]: the page turns the
+  // grooves by the roll, so a skid shows as a boule that slides more than it turns.
+  const snap = () => list.map((b) => [b.x, b.y, b.z, b.qx, b.qz]);
+  if (record) frames.push({ t, b: snap() });
   const turn = (b, a) => {
     const c = Math.cos(a),
       s = Math.sin(a);
@@ -201,14 +248,17 @@ export function simulate(bodies, launch, rnd = null, record = false) {
           if (!b.landed) {
             // The first landing: the gravel keeps part of the speed along the ground, more for a low throw.
             b.landed = true;
-            const L = LANDING[b.style] ?? LANDING.demi,
+            const L = (p2 ? LANDING2[b.style] : LANDING[b.style]) ?? LANDING.demi,
               u2 = b.vx * b.vx + b.vz * b.vz;
             const f = clamp(L.F * (1 - (0.16 * down * down) / (u2 + down * down || 1)) * (1 + GRAVEL.landKeep * n()), 0, 1);
             b.vx *= f;
             b.vz *= f;
             turn(b, GRAVEL.landYaw * n());
-            b.qx = L.eta * b.vx;
-            b.qz = L.eta * b.vz;
+            // The roll it lands with: part of its speed, and the spin of its flight (backspin brakes it).
+            const v = Math.hypot(b.vx, b.vz) || 1,
+              air = p2 ? (1 - L.eta) * 2 * Math.PI * radius(b) * (L.spin ?? 0) : 0;
+            b.qx = L.eta * b.vx + (air * b.vx) / v;
+            b.qz = L.eta * b.vz + (air * b.vz) / v;
             const hop = L.eG * down;
             if (hop >= GRAVEL.hop) b.vy = hop;
             else {
@@ -242,7 +292,7 @@ export function simulate(bodies, launch, rnd = null, record = false) {
           }
         } else {
           const v = Math.hypot(b.vx, b.vz);
-          const loss = (b.id === 0 ? GRAVEL.rollC : GRAVEL.roll) * DT;
+          const loss = (b.id === 0 ? GRAVEL.rollC : p2 && v <= GRAVEL2.slow ? GRAVEL2.rollSlow : GRAVEL.roll) * DT;
           if (v <= loss) {
             b.vx = b.vz = b.qx = b.qz = 0;
           } else {
@@ -263,9 +313,9 @@ export function simulate(bodies, launch, rnd = null, record = false) {
             b.moved += v * DT;
             while (b.moved >= b.next) {
               b.next += GRAVEL.every;
-              turn(b, GRAVEL.steer * n());
-              if (rnd() < GRAVEL.stone) {
-                turn(b, ((rnd() < 0.5 ? -1 : 1) * (4 + 4 * rnd()) * Math.PI) / 180);
+              turn(b, Gr.steer * n());
+              if (rnd() < Gr.stone) {
+                turn(b, ((rnd() < 0.5 ? -1 : 1) * (p2 ? 3 + 2 * rnd() : 4 + 4 * rnd()) * Math.PI) / 180);
                 for (const key of ['vx', 'vz', 'qx', 'qz']) b[key] *= 0.96;
               }
             }
@@ -290,7 +340,7 @@ export function simulate(bodies, launch, rnd = null, record = false) {
     t += DT;
     if (record && t >= nextFrame - 1e-9) {
       nextFrame += FRAME;
-      frames.push({ t, b: list.map((b) => [b.x, b.y, b.z]) });
+      frames.push({ t, b: snap() });
     }
     if (t >= nextPath && !ball.dead) {
       nextPath += 1 / 30;
@@ -299,7 +349,7 @@ export function simulate(bodies, launch, rnd = null, record = false) {
     if (!moving) break;
   }
   path.push({ x: ball.x, y: ball.y, z: ball.z, t, air: false });
-  if (record) frames.push({ t, b: list.map((b) => [b.x, b.y, b.z]) });
+  if (record) frames.push({ t, b: snap() });
   return {
     bodies: list.map(({ id, owner, x, z, dead }) => ({ id, owner, x, z, ...(dead && { dead: true }) })),
     events,
@@ -379,7 +429,7 @@ export { gauss };
 // ---------- The rules ----------
 // A new game. He throws the cochonnet of the first mène.
 export function fresh(level = 'facile', wins = 0, seed = 1) {
-  return { v: 1, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
+  return { v: 1, h: 2, p: 2, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
 }
 const levelOf = (g) => (GOAL[g.level] ? g.level : 'facile');
 // Distance from a boule to the cochonnet: from edge to edge, as a tape measures it.
@@ -462,7 +512,24 @@ export function onTerrain(m) {
 }
 // The error of a hand: his, or Marius's at the level of the game.
 // The tests can give his side the hand of a level, to pit two levels of Marius against each other.
-const handOf = (g, who) => (who === 'you' ? (g.you ? LEVEL_HAND[g.you] : HIS_HAND) : LEVEL_HAND[levelOf(g)]);
+// With the physics of p: 2 his hand at Moyen is 0.95 (GPT-6.2 Astra), so the levels keep their order.
+export const YOUR_HAND2 = { ...YOUR_HAND, moyen: 0.95 };
+export const handOf = (g, who) =>
+  who === 'you' ? (g.you ? LEVEL_HAND[g.you] : g.h === 2 ? (g.p === 2 ? YOUR_HAND2 : YOUR_HAND)[levelOf(g)] : HIS_HAND) : LEVEL_HAND[levelOf(g)];
+// How far his throw may stray from its target with his hand, one sigma, in metres: across the line of the
+// throw and along it, on empty gravel.
+export function spread(g, choice) {
+  const k = handOf(g, 'you');
+  const tir = choice.style === 'tir';
+  const base = launchOf({ ...choice, kind: 'boule', id: 1, who: 'you' }, null, 1, physicsOf(g));
+  const d = Math.hypot(choice.aim.x, choice.aim.z - HAND_Z);
+  const across = d * Math.tan(((tir ? HAND.tirAngle : HAND.angle) * k * Math.PI) / 180);
+  const far = (f) => simulate([], { ...base, u: base.u * f, up: base.up * f }).bodies[0];
+  const dv = (tir ? HAND.tirSpeed : HAND.speed) * k;
+  const a = far(1 - dv),
+    b = far(1 + dv);
+  return { across, along: tir ? across : Math.abs(Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z)) / 2 };
+}
 // Plays one action on a state and returns the new state with the simulation.
 function apply(g, s, action, record = false) {
   const m = copyMene(s.mene);
@@ -470,15 +537,15 @@ function apply(g, s, action, record = false) {
   const rnd = random(action.seed);
   let sim;
   if (action.kind === 'cochonnet') {
-    const aim = { x: 0, z: clamp(action.aim.z, COCHONNET.min + 0.3, COCHONNET.max - 0.3) };
-    sim = simulate([], launchOf({ ...action, aim }, rnd, Math.min(handOf(g, action.who), 1.6)), rnd, record);
+    const aim = { x: clamp(action.aim.x ?? 0, -COCHONNET_SIDE, COCHONNET_SIDE), z: clamp(action.aim.z, COCHONNET.min + 0.3, COCHONNET.max - 0.3) };
+    sim = simulate([], launchOf({ ...action, aim }, rnd, Math.min(handOf(g, action.who), 1.6), physicsOf(g)), rnd, record);
     const c = sim.bodies[0];
     // A cochonnet thrown out of the 6 to 10 m, or less than 50 cm from a board, is put back at the
     // nearest place that counts, as the umpire would place it.
     m.cochonnet = { x: clamp(c.x, -HALF + 0.5, HALF - 0.5), z: clamp(c.z, COCHONNET.min, COCHONNET.max) };
   } else {
     const id = m.boules.length + 1;
-    sim = simulate(onTerrain(m), launchOf({ ...action, id }, rnd, handOf(g, action.who)), rnd, record);
+    sim = simulate(onTerrain(m), launchOf({ ...action, id }, rnd, handOf(g, action.who), physicsOf(g)), rnd, record);
     m.left[action.who]--;
     m.last = action.who;
     const at = new Map(sim.bodies.map((b) => [b.id, b]));
@@ -552,6 +619,10 @@ export function restore(raw, seed) {
   try {
     if (raw?.v !== 1 || !Array.isArray(raw.actions) || !Number.isInteger(raw.seed)) throw 0;
     const g = { ...fresh(level, wins, raw.seed), ack: Number.isInteger(raw.ack) ? raw.ack : 0, ...(raw.reported && { reported: true }) };
+    // A save from before his hand followed the level replays with the old hand.
+    if (raw.h !== 2) delete g.h;
+    // A save from before the physics of 2026-11-28 replays with the old physics.
+    if (raw.p !== 2) delete g.p;
     for (const a of raw.actions) {
       const t = turn(g);
       if (!t || a?.who !== t.who || a.kind !== t.kind || !a.aim || !Number.isFinite(a.aim.z) || !Number.isFinite(a.aim.x ?? 0)) throw 0;
@@ -615,7 +686,7 @@ function judge(g, m, who, choice, samples, salt) {
   let total = 0;
   for (let k = 0; k < samples; k++) {
     const rnd = samples > 1 ? random(mix(salt, k)) : null;
-    const sim = simulate(onTerrain(m), launchOf({ ...choice, who, kind: 'boule', id }, rnd, handOf(g, who)), rnd);
+    const sim = simulate(onTerrain(m), launchOf({ ...choice, who, kind: 'boule', id }, rnd, handOf(g, who), physicsOf(g)), rnd);
     const next = copyMene(m);
     next.left[who]--;
     next.last = who;

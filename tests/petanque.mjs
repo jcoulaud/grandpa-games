@@ -15,7 +15,7 @@ try {
     errors.push(err.message);
   });
   // Serve ES modules with their MIME types at a local origin, without an external service.
-  await page.route('http://localhost/**', async (route) => {
+  const serve = async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.startsWith('/api/')) {
       if (path === '/api/stats') stats.push(route.request().postDataJSON().kind);
@@ -28,7 +28,8 @@ try {
     } catch {
       await route.fulfill({ status: 404, body: '' });
     }
-  });
+  };
+  await page.route('http://localhost/**', serve);
   const sizes = [
     [1366, 680, 1],
     [1093, 530, 1],
@@ -70,10 +71,23 @@ try {
   assert.equal(await page.getAttribute('#hintBtn', 'data-auto'), 'no');
   for (let i = 0; i < 5; i++) await page.click('#longer');
   assert.match(await msg(), /^Le cochonnet se lance à 10 m au plus\./);
-  assert.equal(await page.textContent('#lenLabel'), '10 m');
-  // A click on the terrain says where the throw is set.
-  await page.click('#stage canvas');
-  assert.match(await msg(), /^Réglez votre lancer avec les boutons à droite, puis cliquez sur « Lancer le cochonnet »\.$/);
+  // A click on the gravel sets its length, to the half metre; a click off the terrain says where to click.
+  const at = (x, z) => page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z), [x, z]);
+  let p = await at(0.02, 7.1);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await msg(), 'Le cochonnet ira à 7 m, puis cliquez sur « Lancer le cochonnet ».');
+  // To a side too, with the keys or a click.
+  await page.click('#left');
+  assert.equal(await msg(), 'Le cochonnet ira à 7 m, 10 cm à gauche, puis cliquez sur « Lancer le cochonnet ».');
+  await page.click('#right');
+  p = await at(0.52, 7.4);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await msg(), 'Le cochonnet ira à 7,5 m, 50 cm à droite, puis cliquez sur « Lancer le cochonnet ».');
+  p = await at(0.02, 7.1);
+  await page.mouse.click(p.x, p.y);
+  p = await at(2.3, 7);
+  await page.mouse.click(p.x, p.y);
+  assert.match(await msg(), /^Cliquez sur le gravier, entre les planches\. Cliquez sur « Lancer le cochonnet »\.$/);
   // The rules guide fits at every size, page after page.
   for (const [width, height, zoom] of sizes) {
     await setSize(width, height, zoom);
@@ -95,30 +109,51 @@ try {
   // He throws the cochonnet, then his first boule.
   await page.click('#shoot');
   await ready();
-  assert.match(await msg(), /^Votre cochonnet est à [0-9,]+ m\. Choisissez votre lancer, puis cliquez sur « Lancer la boule »\.$/);
+  assert.match(await msg(), /^Votre cochonnet est à [0-9,]+ m\. Cliquez sur le terrain là où la boule doit s’arrêter, puis cliquez sur « Lancer la boule »\.$/);
   assert.equal((await saved()).actions.length, 1);
-  // Facile has no tir.
-  assert.equal(await page.locator('#styles [data-style="tir"]').isVisible(), false);
+  // Every level may shoot; with no boule of Marius yet, « Tirer » says why it is grey.
+  assert.equal(await page.locator('#mode [data-mode="tirer"]').isVisible(), true);
+  assert.match(await page.getAttribute('#mode [data-mode="tirer"]', 'data-why'), /pas de boule de Marius à tirer/);
+  // While he aims, the camera holds still: a style, a key or a click on the terrain never moves it.
+  const still = await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot()));
   await page.click('#styles [data-style="plombee"]');
-  assert.match(await msg(), /^Plombée : la boule monte haut et tombe près du cochonnet, puis cliquez sur « Lancer la boule »\.$/);
+  assert.match(await msg(), /^Plombée : la boule monte haut et tombe près de sa cible, puis cliquez sur « Lancer la boule »\.$/);
   assert.equal(await page.getAttribute('#styles [data-style="plombee"]', 'aria-pressed'), 'true');
   await page.click('#shorter');
-  assert.equal(await page.textContent('#lenLabel'), '10 cm plus court');
+  assert.equal(await msg(), 'Votre boule ira 10 cm avant le cochonnet, puis cliquez sur « Lancer la boule ».');
   await page.click('#right');
-  assert.equal(await page.textContent('#dirLabel'), '5 cm à droite');
-  assert.match(await msg(), /^Vous visez 5 cm à droite, puis cliquez sur « Lancer la boule »\.$/);
+  assert.equal(await msg(), 'Votre boule ira 10 cm avant le cochonnet, 5 cm à droite, puis cliquez sur « Lancer la boule ».');
+  // A click on the gravel aims there; a click right by the cochonnet aims at it.
+  const coch = await page.evaluate(async () => {
+    const E = await import('/petanque/engine.js');
+    return E.situation(GG.load('petanque')).mene.cochonnet;
+  });
+  p = await at(coch.x - 0.3, coch.z + 0.4);
+  await page.mouse.click(p.x, p.y);
+  assert.match(await msg(), /^Votre boule ira (3\d|4\d) cm après le cochonnet, (2\d|3\d) cm à gauche, puis cliquez sur « Lancer la boule »\.$/);
+  p = await at(coch.x + 0.02, coch.z);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await msg(), 'Votre boule ira au cochonnet, puis cliquez sur « Lancer la boule ».');
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => JSON.stringify(document.querySelector('canvas').view.shot())), still);
+  await page.click('#shorter');
+  await page.click('#right');
   await page.click('#shoot');
   await ready();
   const one = await saved();
   assert.ok(one.actions.length >= 2);
   assert.equal(one.actions[1].style, 'plombee');
   assert.equal(one.actions[1].who, 'you');
-  // Every throw starts again from a demi-portée straight at the cochonnet.
+  // Every throw starts again from a demi-portée aimed at the cochonnet.
   if (await page.evaluate(() => document.querySelector('#shoot').textContent === 'Lancer la boule')) {
     assert.equal(await page.getAttribute('#styles [data-style="demi"]', 'aria-pressed'), 'true');
-    assert.equal(await page.textContent('#lenLabel'), 'Au cochonnet');
-    assert.equal(await page.textContent('#dirLabel'), 'Droit');
   }
+  // The card says who has the point, and the nearest boules in order, none overlapping.
+  assert.match(await page.textContent('#pointText'), /^(Vous avez le point|Marius a le point|Même distance : personne n’a le point)$/);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#ranking li')].filter((li) => li.offsetParent).map((li) => { const r = li.getBoundingClientRect(); return [r.top, r.bottom, li.textContent]; }));
+  assert.ok(rows.length >= 1);
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i][0] >= rows[i - 1][1] - 0.5, 'rows overlap ' + JSON.stringify(rows));
+  for (const r of rows) assert.match(r[2], /^\d(Vous|Marius)(\d+(,\d)? cm|\d+,\d m)$/);
   // Undo takes back his boule and Marius's answers; the same throw lands in the same place.
   const where = async () => (await page.evaluate(async () => {
     const E = await import('/petanque/engine.js');
@@ -158,17 +193,25 @@ try {
   await page.click('#hintBtn');
   assert.match(await msg(), /\. Cliquez sur « Lancer la boule »\.$/);
   assert.equal(await page.getAttribute('#hintBtn', 'data-auto'), null);
-  // Moyen offers the tir, aimed at one of Marius's boules.
-  await page.click('#styles [data-style="tir"]');
-  assert.equal(await page.locator('#targetRow').isVisible(), true);
-  assert.equal(await page.locator('#lenRow').isVisible(), false);
-  assert.match(await page.textContent('#targetLabel'), /^À [0-9,]+ c?m$/);
+  // Moyen offers the tir: a click on one of Marius's boules aims at it; longer and shorter say why they are grey.
+  await page.click('#mode [data-mode="tirer"]');
+  assert.match(await msg(), /^Tirer : cliquez sur la boule de Marius à chasser, puis cliquez sur « Lancer la boule »\.$/);
+  assert.equal(await page.locator('#styles').isVisible(), false);
+  assert.match(await page.getAttribute('#longer', 'data-why'), /Au tir/);
+  const cpuBoule = await page.evaluate(async () => {
+    const E = await import('/petanque/engine.js');
+    const m = E.situation(GG.load('petanque')).mene;
+    return m.boules.filter((b) => b.owner === 'cpu' && !b.dead).sort((a, b) => E.gap(b, m.cochonnet) - E.gap(a, m.cochonnet))[0];
+  });
+  p = await page.evaluate(([x, z]) => document.querySelector('canvas').view.client(x, z, 0.0375), [cpuBoule.x, cpuBoule.z]);
+  await page.mouse.click(p.x, p.y);
+  assert.match(await msg(), /^Vous visez la boule de Marius à [0-9,]+ c?m du cochonnet, puis cliquez sur « Lancer la boule »\.$/);
   // Every screen fits: the longest message, the buttons, the panel.
   for (const [width, height, zoom] of sizes) {
     await setSize(width, height, zoom);
     await ready();
     for (const style of ['demi', 'tir']) {
-      await page.click(`#styles [data-style="${style}"]`);
+      await page.click(style === 'tir' ? '#mode [data-mode="tirer"]' : '#mode [data-mode="pointer"]');
       await page.evaluate(() =>
         Kit.say('On mesure : votre boule est à 12 cm, celle de Marius à 15 cm. Marius a le point. Encore 2 boules : cliquez sur « Lancer la boule ».')
       );
@@ -179,7 +222,7 @@ try {
         if (msg.scrollHeight > msg.clientHeight + 1 || msg.scrollWidth > msg.clientWidth + 1) issue.push(['#msg', 'cut']);
         const table = r(document.getElementById('table')),
           panel = r(document.getElementById('console'));
-        for (const e of document.querySelectorAll('#bar button,#card,.player,#stage,#console,#console button')) {
+        for (const e of document.querySelectorAll('#bar button,#card,.player,#pointBox,#stage,#console,#console button')) {
           const b = r(e);
           if (!b.width) continue;
           if (b.x < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1) issue.push([e.id || e.textContent.trim(), 'bounds']);
@@ -188,7 +231,10 @@ try {
           if (e.tagName === 'BUTTON' && e.scrollWidth > e.clientWidth + 1) issue.push([e.id || e.textContent.trim(), 'text cut']);
         }
         if (panel.bottom > table.bottom + 1) issue.push(['console', 'below the table']);
-        for (const e of document.querySelectorAll('.meter span')) if (e.offsetParent && e.scrollWidth > e.clientWidth + 1) issue.push([e.textContent, 'meter cut']);
+        for (const e of document.querySelectorAll('#card *, #console *'))
+          if (!e.childElementCount && e.textContent.trim() && r(e).width && (e.scrollWidth > e.clientWidth + 1 || r(e).right > r(e.closest('#card,#console')).right + 1)) issue.push([e.textContent.trim(), 'cut']);
+        const card = r(document.getElementById('card'));
+        if (card.bottom > table.bottom + 1) issue.push(['card', 'below the table']);
         // Text is 20 px or more, 13 px or more on a phone.
         for (const e of document.querySelectorAll('#console *, #card *, #sheet *'))
           if (!e.childElementCount && e.textContent.trim() && r(e).width && parseFloat(getComputedStyle(e).fontSize) * Zoom.z() < (innerWidth < 700 ? 13 : 20) - 0.5)
@@ -210,6 +256,75 @@ try {
   }
   await setSize(1366, 680, 1);
 
+  // The preview shows less at each level: the whole path and its stop at Facile, the flight and half the
+  // roll at Moyen, only the zone where it lands at Difficile. His target always shows.
+  for (const [level, want] of [
+    ['facile', { path: true, arc: true, roll: 1, stop: true, area: false, target: true, tir: false }],
+    ['moyen', { path: true, arc: true, roll: 0.5, stop: false, area: false, target: true, tir: false }],
+    ['fort', { path: true, arc: false, roll: 0, stop: false, area: true, target: true, tir: false }]
+  ]) {
+    await page.evaluate(async (level) => {
+      const E = await import('/petanque/engine.js');
+      const g = E.fresh(level, 0, 77);
+      E.play(g, { aim: { x: 0, z: 8 } });
+      await GG.save('petanque', g, { summary: '' });
+    }, level);
+    await page.reload();
+    await ready();
+    assert.deepEqual(await page.evaluate(() => document.querySelector('canvas').view.previewShown()), want, level);
+  }
+
+  // A throw seen with motion: the camera keeps the boule on the screen through its flight and roll,
+  // then comes down onto the jeu.
+  {
+    const live = await browser.newPage({ viewport: { width: 1366, height: 680 } });
+    live.on('pageerror', (err) => errors.push(err.message));
+    await live.route('http://localhost/**', serve);
+    await live.goto('http://localhost/petanque/');
+    await live.waitForFunction(() => document.querySelector('canvas').view);
+    await live.evaluate(async () => {
+      const E = await import('/petanque/engine.js');
+      const g = E.fresh('facile', 0, 77);
+      E.play(g, { aim: { x: 0, z: 8 } });
+      await GG.save('petanque', g, { summary: '' });
+      await GG.flush();
+    });
+    await live.reload();
+    await live.waitForFunction(() => !document.querySelector('#shoot').disabled, null, { timeout: 60000 });
+    // The sounds of the throw: record what the scene asks for.
+    await live.evaluate(() => {
+      const s = document.querySelector('canvas').sounds,
+        play = s.play;
+      window.heard = [];
+      s.play = (name, info = {}) => {
+        window.heard.push([name, info.speed ?? 0]);
+        play(name, info);
+      };
+    });
+    await live.click('#shoot');
+    const seen = [];
+    for (let guard = 0; guard < 400; guard++) {
+      const s = await live.evaluate(() => {
+        const c = document.querySelector('canvas');
+        return { phase: c.dataset.phase, at: c.view.bodyAt(1), w: c.clientWidth, h: c.clientHeight };
+      });
+      if (s.phase === 'fly') seen.push(s);
+      if (s.phase === 'still' && seen.length) break;
+      await live.waitForTimeout(60);
+    }
+    assert.ok(seen.length >= 3, 'samples of the flight and roll: ' + seen.length);
+    for (const s of seen) assert.ok(s.at.x > 0 && s.at.x < s.w && s.at.y > 0 && s.at.y < s.h, 'boule off the screen ' + JSON.stringify(s));
+    // A landing, then a roll whose speed rises from the landing and comes back to silence at the stop.
+    const heard = await live.evaluate(() => window.heard);
+    const land = heard.findIndex(([n]) => n === 'land');
+    const rolls = heard.filter(([n]) => n === 'roll').map(([, v]) => v);
+    assert.ok(land >= 0, 'a landing sound');
+    assert.ok(Math.max(...rolls) > 0.5, 'the roll is heard');
+    assert.equal(rolls.at(-1), 0, 'the roll falls silent');
+    const moving = rolls.filter((v) => v > 0);
+    assert.ok(moving.at(-1) < Math.max(...moving) / 2, 'the roll slows down before it stops');
+    await live.close();
+  }
   // The end of a mène: the sheet on the terrain and « Mène suivante », also after a reload.
   await page.evaluate(async () => {
     const E = await import('/petanque/engine.js');
@@ -226,6 +341,17 @@ try {
   assert.match(await msg(), /^Fin de la mène : .*\. Cliquez sur « Mène suivante »\.$/);
   assert.equal(await page.getAttribute('#shoot', 'data-nudge'), '');
   assert.match(await page.textContent('#sheetText'), /^Vous \d+ · Marius \d+$/);
+  // Only « Mène suivante » can be pressed: every key above it is grey, dashed, and says why.
+  const keys = await page.evaluate(() =>
+    [...document.querySelectorAll('#console button')].filter((b) => b.offsetParent).map((b) => [b.id || b.textContent.trim(), b.disabled, getComputedStyle(b).borderTopStyle, b.dataset.why ?? ''])
+  );
+  for (const [name, off, border, why] of keys) {
+    if (name === 'shoot') assert.equal(off, false);
+    else {
+      assert.ok(off && border === 'dashed', 'grey ' + name);
+      assert.equal(why, 'La mène est finie : cliquez sur « Mène suivante ».');
+    }
+  }
   for (const [width, height, zoom] of sizes) {
     await setSize(width, height, zoom);
     const fits = await page.evaluate(() => {
@@ -300,6 +426,7 @@ try {
   await page.evaluate(async () => {
     const E = await import('/petanque/engine.js');
     const g = E.fresh('facile', 0, 20);
+    delete g.h;
     const play = () => {
       const t = E.turn(g);
       E.play(g, t.who === 'cpu' ? E.cpuChoice(g) : t.kind === 'cochonnet' ? { aim: { x: 0, z: 7.5 } } : { style: 'demi', aim: E.situation(g).mene.cochonnet });
@@ -308,6 +435,7 @@ try {
     while (E.turn(g)) play();
     const all = g.actions.length;
     const h = E.fresh('facile', 0, 20);
+    delete h.h;
     h.actions = g.actions.slice(0, all - 1);
     h.ack = E.situation(h).menes.length;
     await GG.save('petanque', h, { summary: '' });

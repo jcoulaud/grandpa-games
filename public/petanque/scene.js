@@ -1,373 +1,689 @@
-// The 3D view of the boulodrome: a gravel terrain between wooden boards, on a village square in Provence,
-// under plane trees. Three.js 0.160.1, kept in lib/three/. The engine measures z away from the circle;
-// Three.js sees the terrain along negative Z. The scene draws a frame only while something moves.
+// The 3D view of the boulodrome: a gravel terrain between oak boards on a village square in Provence, under
+// plane trees, at the golden hour of a summer evening. Three.js 0.160.1, kept in lib/three/. The engine
+// measures z away from the circle; Three.js sees the terrain along negative Z.
+//
+// The look: an illustrated, painted Provence, like the three paintings of the village around the square.
+// The gravel, the bark, the oak and the leaves are painted textures (GPT Image); the boules are real
+// polished steel and bronze, the cochonnet varnished red wood, so they stand out from the painted world.
+//
+// Light enough for a laptop: one sun with a small shadow map that covers only the boules near the jeu,
+// the shade of the trees as one texture over the ground, the leaves as camera-facing clumps in one draw,
+// and a frame drawn only while something moves (plus a breeze at 12 frames a second for a minute after
+// each action). When frames come too slowly, the breeze stops, then the shadow map, then the pixel ratio.
 import * as T from '../lib/three/three.module.min.js';
-import { R, RC, HALF, END, BACK, random, gap } from './engine.js';
+import { R, RC, HALF, END, BACK, random } from './engine.js';
+import * as D from './director.js';
+import { grove, FADE } from './grove.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const v = (x, y, z) => new T.Vector3(x, y, -z);
-// His colour and Marius's, as on the cards beside the terrain.
+const vA = (p) => new T.Vector3(p[0], p[1], -p[2]);
+// His colour and Marius's, as on the card beside the terrain.
 export const COLOURS = { you: '#2f6fd6', cpu: '#c4502e' };
+// Where the sun stands, seen from the jeu: low in the west, behind him on the left, as in the paintings.
+// Its shadows fall to the right and away from him, and it lights the side of each boule he sees.
+const SUN = new T.Vector3(-0.62, 0.42, -0.66).normalize();
+const SHADOW = { x: -SUN.x / Math.hypot(SUN.x, SUN.z), z: -SUN.z / Math.hypot(SUN.x, SUN.z), k: Math.hypot(SUN.x, SUN.z) / SUN.y };
+// The paint of the evening: warm sunlight, a blue sky light, and the haze of the far square.
+const PALETTE = { sun: '#ffd29a', sky: '#bcd2ec', ground: '#c09466', fog: '#f0d6b0' };
+// What a breeze looks like: how far the leaves and their shade drift, in metres.
+const BREEZE = { fps: 12, leaves: 0.05, shade: 0.06, minutes: 1 };
 
-function texture(w, h, paint, repeat = false) {
+function canvas2d(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
+  return c;
+}
+function texture(w, h, paint, { repeat = false, color = true } = {}) {
+  const c = canvas2d(w, h);
   paint(c.getContext('2d'), w, h);
   const t = new T.CanvasTexture(c);
-  t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 8;
+  if (color) t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = T.RepeatWrapping;
   return t;
 }
-// Fine pale gravel, with small grey and ochre stones and their shadows.
-function gravel(base, seed, count) {
-  return texture(
-    512,
-    512,
-    (c, w, h) => {
-      c.fillStyle = base;
-      c.fillRect(0, 0, w, h);
-      const rnd = random(seed);
-      for (let i = 0; i < count; i++) {
-        const x = rnd() * w,
-          y = rnd() * h,
-          r = 0.6 + rnd() * rnd() * 3.2;
-        const tone = rnd();
-        c.fillStyle = 'rgba(70,50,30,.22)';
-        c.beginPath();
-        c.ellipse(x + 0.8, y + 0.9, r, r * 0.8, 0, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = tone < 0.4 ? '#efe4cc' : tone < 0.7 ? '#c9b48f' : tone < 0.9 ? '#a99a86' : '#d79f6a';
-        c.beginPath();
-        c.ellipse(x, y, r, r * 0.8, rnd() * 3, 0, Math.PI * 2);
-        c.fill();
-      }
-    },
-    true
-  );
+// Smooth noise, seeded, that repeats every n cells, so a texture made of it tiles.
+function noise2(seed, n = 0) {
+  const h = (i, j) => {
+    if (n) {
+      i = ((i % n) + n) % n;
+      j = ((j % n) + n) % n;
+    }
+    let k = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(seed, 1442695041);
+    k = Math.imul(k ^ (k >>> 13), 1274126177);
+    return ((k ^ (k >>> 16)) >>> 0) / 4294967296;
+  };
+  const s = (t) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    const i = Math.floor(x),
+      j = Math.floor(y),
+      fx = s(x - i),
+      fy = s(y - j);
+    const a = h(i, j),
+      b = h(i + 1, j),
+      c = h(i, j + 1),
+      d = h(i + 1, j + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
 }
-// The bark of a plane tree: cream, olive and grey patches.
-function bark() {
-  return texture(
-    256,
-    256,
-    (c, w, h) => {
-      c.fillStyle = '#cfc6a6';
-      c.fillRect(0, 0, w, h);
-      const rnd = random(7);
-      for (let i = 0; i < 90; i++) {
-        c.fillStyle = ['#8f8a64', '#b7ae86', '#e6dfc6', '#7d7c63', '#a49c7a'][i % 5];
-        c.beginPath();
-        const x = rnd() * w,
-          y = rnd() * h;
-        c.moveTo(x, y);
-        for (let k = 0; k < 7; k++) c.lineTo(x + (rnd() - 0.5) * 50, y + (rnd() - 0.5) * 34);
-        c.fill();
-      }
-    },
-    true
-  );
+// A normal map from the brightness of a painted texture: light grains stand up, dark gaps sink.
+function normalFrom(img, size, strength) {
+  const c = canvas2d(size, size),
+    g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, size, size);
+  const src = g.getImageData(0, 0, size, size).data,
+    out = g.createImageData(size, size);
+  const H = new Float32Array(size * size);
+  for (let i = 0; i < H.length; i++) H[i] = (src[i * 4] * 0.3 + src[i * 4 + 1] * 0.55 + src[i * 4 + 2] * 0.15) / 255;
+  const at = (x, y) => H[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength,
+        dy = (at(x, y + 1) - at(x, y - 1)) * strength,
+        l = Math.hypot(dx, dy, 1),
+        o = (y * size + x) * 4;
+      out.data[o] = (0.5 - dx / l / 2) * 255;
+      out.data[o + 1] = (0.5 + dy / l / 2) * 255;
+      out.data[o + 2] = (0.5 + 0.5 / l) * 255;
+      out.data[o + 3] = 255;
+    }
+  g.putImageData(out, 0, 0);
+  const t = new T.CanvasTexture(c);
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
 }
-// The grooves of a boule: two great circles of three fine lines, which show it roll.
-function grooves(tint) {
-  return texture(512, 256, (c, w, h) => {
-    c.fillStyle = tint;
+// The grooves of a boule, as a normal map: three V-cut lines round its equator and three round a
+// meridian, and a fine brushed grain.
+function grooveNormals() {
+  const w = 1024,
+    h = 512,
+    c = canvas2d(w, h),
+    g = c.getContext('2d');
+  const H = new Float32Array(w * h).fill(1);
+  const rnd = random(5);
+  const cut = (d, width) => Math.max(0, 1 - Math.abs(d) / width);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let k = 0;
+      for (const o of [-11, 0, 11]) k = Math.max(k, cut(y - h / 2 - o, 3.2));
+      // The meridian lines narrow towards the poles of the texture, as they do on the sphere.
+      const lat = Math.sin((Math.PI * y) / h) || 0.01;
+      for (const u of [0.25, 0.75]) for (const o of [-11, 0, 11]) k = Math.max(k, cut((x - u * w) * lat - o, 3.2));
+      H[y * w + x] = 1 - k * 0.9 + (rnd() - 0.5) * 0.03;
+    }
+  const out = g.createImageData(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const at = (i, j) => H[Math.min(h - 1, Math.max(0, j)) * w + ((i + w) % w)];
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.2,
+        dy = (at(x, y + 1) - at(x, y - 1)) * 2.2,
+        l = Math.hypot(dx, dy, 1),
+        o = (y * w + x) * 4;
+      out.data[o] = (0.5 - dx / l / 2) * 255;
+      out.data[o + 1] = (0.5 + dy / l / 2) * 255;
+      out.data[o + 2] = (0.5 + 0.5 / l) * 255;
+      out.data[o + 3] = 255;
+    }
+  g.putImageData(out, 0, 0);
+  const t = new T.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+// A soft round spot: shadows, dust, glows.
+function soft(r, g, b, a = 0.6, mid = 0.45) {
+  return texture(64, 64, (c, w, h) => {
+    const grad = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+    grad.addColorStop(0.5, `rgba(${r},${g},${b},${a * mid})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = grad;
     c.fillRect(0, 0, w, h);
-    const rnd = random(tint.length * 31);
-    for (let i = 0; i < 2600; i++) {
-      c.fillStyle = 'rgba(0,0,0,' + 0.05 * rnd() + ')';
-      c.fillRect(rnd() * w, rnd() * h, 2, 2);
-    }
-    c.strokeStyle = 'rgba(20,16,12,.75)';
-    c.lineWidth = 2;
-    for (const lon of [0, 0.25, 0.5, 0.75])
-      for (const d of [-6, 0, 6]) {
-        c.beginPath();
-        c.moveTo(lon * w + d, 0);
-        c.lineTo(lon * w + d, h);
-        c.stroke();
-      }
   });
-}
-// The facades at the end of the square: ochre plaster, blue shutters, a red awning for the café.
-function facade(colour, shutter, seed, cafe) {
-  return texture(512, 256, (c, w, h) => {
-    c.fillStyle = colour;
-    c.fillRect(0, 0, w, h);
-    const rnd = random(seed);
-    for (let i = 0; i < 400; i++) {
-      c.fillStyle = 'rgba(120,80,40,' + 0.05 * rnd() + ')';
-      c.fillRect(rnd() * w, rnd() * h, 6 + rnd() * 20, 2 + rnd() * 6);
-    }
-    const cols = 4;
-    for (let row = 0; row < 2; row++)
-      for (let i = 0; i < cols; i++) {
-        const x = 40 + i * ((w - 80) / (cols - 1)) - 22,
-          y = 34 + row * 110;
-        if (cafe && row === 1) continue;
-        c.fillStyle = '#3a3028';
-        c.fillRect(x, y, 44, 66);
-        c.fillStyle = shutter;
-        c.fillRect(x - 20, y, 18, 66);
-        c.fillRect(x + 46, y, 18, 66);
-        c.fillStyle = 'rgba(0,0,0,.18)';
-        for (let k = 0; k < 6; k++) {
-          c.fillRect(x - 20, y + 6 + k * 10, 18, 2);
-          c.fillRect(x + 46, y + 6 + k * 10, 18, 2);
-        }
-      }
-    if (cafe) {
-      for (let i = 0; i < 12; i++) {
-        c.fillStyle = i % 2 ? '#f3ecdc' : '#b3362b';
-        c.fillRect(30 + i * 38, 150, 38, 26);
-      }
-      c.fillStyle = '#3a3028';
-      c.fillRect(60, 182, 160, 74);
-      c.fillRect(300, 182, 150, 74);
-      c.fillStyle = '#f3ecdc';
-      c.font = 'bold 30px Georgia';
-      c.textAlign = 'center';
-      c.fillText('CAFÉ DE LA PLACE', w / 2, 140);
-    }
-  });
-}
-// The tape of the measure: white with black centimetre marks.
-function tapeMap() {
-  return texture(
-    512,
-    32,
-    (c, w, h) => {
-      c.fillStyle = '#fbf8ef';
-      c.fillRect(0, 0, w, h);
-      c.fillStyle = '#1d1d1d';
-      for (let i = 0; i < 50; i++) c.fillRect(i * (w / 50), 0, 2, i % 5 ? 9 : 18);
-    },
-    true
-  );
 }
 
-export function createScene(canvas, inset) {
+export function createScene(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+  let ratio = Math.min(devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(ratio);
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
-  renderer.toneMapping = T.NoToneMapping;
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(40, 1, 0.02, 120),
-    headCam = new T.PerspectiveCamera(36, 1, 0.02, 60);
-  scene.background = texture(16, 256, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#7fb3e0');
-    g.addColorStop(0.55, '#cfe3ef');
-    g.addColorStop(1, '#f6e7c8');
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h);
-  });
-  scene.fog = new T.Fog('#dfe6dc', 45, 95);
-  // A soft sky for the steel to mirror.
-  const pmrem = new T.PMREMGenerator(renderer);
-  const sky = new T.Scene();
-  sky.add(
-    new T.Mesh(
-      new T.SphereGeometry(10, 32, 16),
-      new T.MeshBasicMaterial({
-        side: T.BackSide,
-        map: texture(16, 256, (c, w, h) => {
-          const g = c.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, '#9cc6ec');
-          g.addColorStop(0.48, '#f4f1e6');
-          g.addColorStop(0.52, '#b49a72');
-          g.addColorStop(1, '#6f5a3f');
-          c.fillStyle = g;
-          c.fillRect(0, 0, w, h);
-        })
-      })
-    )
-  );
-  const sunSpot = new T.Mesh(new T.SphereGeometry(1.2, 12, 8), new T.MeshBasicMaterial({ color: '#fff8e0' }));
-  sunSpot.position.set(-5, 6, 4);
-  sky.add(sunSpot);
-  scene.environment = pmrem.fromScene(sky, 0.03).texture;
-  scene.add(new T.HemisphereLight('#d6e6f7', '#8f7550', 0.95));
-  // The late sun, from the left and behind him, through the leaves.
-  const sun = new T.DirectionalLight('#ffe9c4', 1.9);
-  sun.position.set(-9, 14, 6);
-  sun.target.position.set(0, 0, -7);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 14, bottom: -14, near: 1, far: 50 });
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.02;
-  scene.add(sun, sun.target);
-  const mesh = (geo, mat, parent = scene) => {
-    const m = new T.Mesh(geo, mat);
-    parent.add(m);
-    return m;
-  };
-  const mat = (color, extra) => new T.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+    camera = new T.PerspectiveCamera(D.FOV, 1, 0.1, 180);
+  scene.background = new T.Color('#e9c9a0');
+  scene.fog = new T.Fog(PALETTE.fog, 24, 80);
+  const loader = new T.TextureLoader();
+  const load = (name, then) =>
+    loader.load(name, (t) => {
+      then(t);
+      invalidate();
+    });
 
-  // ---------- The square ----------
-  const dust = gravel('#bfa47a', 3, 2600);
-  dust.repeat.set(18, 18);
-  const square = mesh(new T.PlaneGeometry(80, 80), mat('#ffffff', { map: dust }));
-  square.rotation.x = -Math.PI / 2;
-  square.position.set(0, -0.004, -12);
-  square.receiveShadow = true;
-  const fine = gravel('#d2b98d', 11, 5200);
-  const length = END - BACK;
-  fine.repeat.set(4 / 1.2, length / 1.2);
-  const terrain = mesh(new T.PlaneGeometry(2 * HALF, length), mat('#ffffff', { map: fine, roughness: 0.95 }));
-  terrain.rotation.x = -Math.PI / 2;
-  terrain.position.copy(v(0, 0, (END + BACK) / 2));
-  terrain.receiveShadow = true;
-  // The boards, with a darker cap.
-  const oak = mat('#9b6b3d', { roughness: 0.7 }),
-    capWood = mat('#6e4625', { roughness: 0.6 });
-  function board(x, z, w, d) {
-    const b = mesh(new T.BoxGeometry(w, 0.1, d), oak);
-    b.position.copy(v(x, 0.05, z));
-    b.castShadow = b.receiveShadow = true;
-    const c = mesh(new T.BoxGeometry(w + 0.004, 0.012, d + 0.004), capWood);
-    c.position.copy(v(x, 0.104, z));
+  // ---------- Light ----------
+  const hemi = new T.HemisphereLight(PALETTE.sky, PALETTE.ground, 1.15);
+  scene.add(hemi);
+  const sun = new T.DirectionalLight(PALETTE.sun, 2.7);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 1, far: 40 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.015;
+  sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
+  // The small shadow map follows the jeu, or the thrown boule while it moves.
+  function aimSun(x, z) {
+    sun.target.position.copy(v(x, 0, z));
+    sun.position.copy(sun.target.position).addScaledVector(new T.Vector3(SUN.x, SUN.y, -SUN.z), 20);
+    sun.shadow.needsUpdate = true;
   }
-  board(-HALF - 0.025, (END + BACK) / 2, 0.05, length + 0.1);
-  board(HALF + 0.025, (END + BACK) / 2, 0.05, length + 0.1);
-  board(0, END + 0.025, 2 * HALF + 0.1, 0.05);
+  aimSun(0, 8);
+
+  // ---------- The shade of the plane trees ----------
+  // One texture over the square: 1 in the sun, down to 0.5 under the leaves, with holes of light. The
+  // middle of the terrain, where the jeu lies, keeps more sun. It drifts a few centimetres in the breeze.
+  const n1 = noise2(3),
+    n2 = noise2(9),
+    n3 = noise2(17);
+  const SHADE = { x0: -12, z0: -8, w: 24, d: 40 };
+  function shadeAt(x, z) {
+    const big = n1(x / 3.2 + 10, z / 3.2) * 0.65 + n2(x / 1.5, z / 1.5 + 5) * 0.35;
+    const edge = Math.min(1, Math.max(0, (Math.abs(x) - 1.2) / 2.2));
+    const cover = Math.min(1, Math.max(0, (big - 0.45) * 2.4 + edge * 0.9 + (Math.abs(x) > 4 ? 0.35 : 0)));
+    const gaps = n3(x * 4.4, z * 4.4) * 0.7 + n2(x * 9, z * 9) * 0.3;
+    const lit = gaps > 0.6 ? 1 : gaps > 0.53 ? (gaps - 0.53) / 0.07 : 0;
+    return 1 - cover * 0.55 * (1 - lit * 0.9);
+  }
+  const shadeMap = texture(
+    256,
+    424,
+    (c, w, h) => {
+      const img = c.createImageData(w, h);
+      for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) {
+          const s = shadeAt(SHADE.x0 + ((i + 0.5) / w) * SHADE.w, SHADE.z0 + ((j + 0.5) / h) * SHADE.d);
+          const o = (j * w + i) * 4;
+          img.data[o] = img.data[o + 1] = img.data[o + 2] = s * 255;
+          img.data[o + 3] = 255;
+        }
+      c.putImageData(img, 0, 0);
+    },
+    { color: false }
+  );
+  shadeMap.wrapS = shadeMap.wrapT = T.ClampToEdgeWrapping;
+  const macro = texture(
+    128,
+    128,
+    (c, w, h) => {
+      const a = noise2(41, 8),
+        b = noise2(57, 16);
+      const img = c.createImageData(w, h);
+      for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) {
+          const o = (j * w + i) * 4;
+          img.data[o] = a((i / w) * 8, (j / h) * 8) * 255;
+          img.data[o + 1] = (a((i / w) * 8 + 3.1, (j / h) * 8) * 0.6 + b((i / w) * 16, (j / h) * 16) * 0.4) * 255;
+          img.data[o + 2] = 128;
+          img.data[o + 3] = 255;
+        }
+      c.putImageData(img, 0, 0);
+    },
+    { repeat: true, color: false }
+  );
+  const shared = { uShade: { value: shadeMap }, uSway: { value: new T.Vector2() }, uMacro: { value: macro }, uTime: { value: 0 } };
+  // Every lit material on the square gets the shade of the trees on its sunlight: the gravel, the boards,
+  // the benches and the boules, so a boule in a patch of shade is in shade too. gravel: the gravel's map is
+  // read twice at two scales and turns, mixed by a slow noise, so its tiles never show.
+  function dapple(material, { gravel = false } = {}) {
+    material.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, shared);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vDap;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvDap = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      let f = sh.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vDap;
+uniform sampler2D uShade;
+uniform sampler2D uMacro;
+uniform vec2 uSway;
+float dappleAt(vec3 p) {
+  vec2 uv = vec2((p.x - (${SHADE.x0.toFixed(1)}) + uSway.x) / ${SHADE.w.toFixed(1)}, (-p.z - (${SHADE.z0.toFixed(1)}) + uSway.y) / ${SHADE.d.toFixed(1)});
+  return texture2D(uShade, uv).r;
+}`
+      );
+      if (gravel)
+        f = f.replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+  vec4 g1 = texture2D(map, vMapUv);
+  vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.71 + vec2(0.31, 0.57);
+  vec4 g2 = texture2D(map, uv2);
+  vec4 mac = texture2D(uMacro, vDap.xz * 0.085);
+  vec4 sampledDiffuseColor = mix(g1, g2, smoothstep(0.3, 0.7, mac.r));
+  sampledDiffuseColor.rgb *= 0.9 + 0.2 * texture2D(uMacro, vDap.xz * 0.023).g;
+  diffuseColor *= sampledDiffuseColor;
+#endif`
+        );
+      f = f.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+  float dap = dappleAt(vDap);
+  reflectedLight.directDiffuse *= dap;
+  reflectedLight.directSpecular *= dap;
+  reflectedLight.indirectDiffuse *= 0.88 + 0.12 * dap;`
+      );
+      sh.fragmentShader = f;
+    };
+    material.customProgramCacheKey = () => (gravel ? 'dap-gravel' : 'dap');
+    return material;
+  }
+  const mat = (color, extra) => dapple(new T.MeshStandardMaterial({ color, roughness: 0.85, ...extra }));
+  const mesh = (geo, m, parent = scene) => {
+    const o = new T.Mesh(geo, m);
+    parent.add(o);
+    return o;
+  };
+
+  // ---------- The sky and the village ----------
+  // A painted evening sky on a far band, and the village on three paintings round the square: the café
+  // terrace at the end, a dry-stone wall on the left, shops on the right. Their painted kerb meets the gravel.
+  const skyMat = new T.MeshBasicMaterial({ color: '#ffffff', side: T.BackSide, fog: false, toneMapped: false });
+  load('sky.webp', (t) => {
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = T.RepeatWrapping;
+    t.repeat.x = -3;
+    skyMat.map = t;
+    skyMat.needsUpdate = true;
+  });
+  const skyBand = mesh(new T.CylinderGeometry(90, 90, 70, 48, 1, true), skyMat);
+  skyBand.position.set(0, 38, -7);
+  const ROUND = 17,
+    MIDDLE = 7;
+  for (const [name, angle, kerb] of [
+    ['far', 0, 0.17],
+    ['left', -Math.PI / 2, 0.15],
+    ['right', Math.PI / 2, 0.17]
+  ]) {
+    const arc = Math.PI / 2 + 0.03,
+      h = (ROUND * arc) / 1.5;
+    const geo = new T.CylinderGeometry(ROUND, ROUND, h, 48, 1, true, Math.PI - angle - arc / 2, arc);
+    const art = new T.MeshBasicMaterial({ color: '#d9c7ae', side: T.BackSide, fog: false, toneMapped: false });
+    load(name + '.webp', (t) => {
+      t.colorSpace = T.SRGBColorSpace;
+      t.anisotropy = 4;
+      // Seen from inside the curve, the painting would read mirrored.
+      t.wrapS = T.RepeatWrapping;
+      t.repeat.x = -1;
+      art.map = t;
+      // A breath of haze: the village is a little paler than the square.
+      art.color.set('#efe3d2');
+      art.needsUpdate = true;
+      envDirty = true;
+    });
+    const wallArt = mesh(geo, art);
+    wallArt.position.set(0, h / 2 - h * kerb + 0.12, -MIDDLE);
+  }
+
+  // ---------- The ground ----------
+  const gravelMat = mat('#ffffff', { roughness: 0.96, vertexColors: true, normalScale: new T.Vector2(0.65, 0.65) });
+  dapple(gravelMat, { gravel: true });
+  const squareMat = mat('#ffffff', { roughness: 1, vertexColors: true, normalScale: new T.Vector2(0.7, 0.7) });
+  dapple(squareMat, { gravel: true });
+  load('gravel.webp', (t) => {
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const n = normalFrom(t.image, 512, 3.2);
+    // One picture covers 60 cm of the terrain (grains of 2 to 6 mm), 80 cm of the coarser square.
+    const fine = t,
+      coarse = t.clone();
+    fine.repeat.set((2 * HALF) / 0.6, (END - BACK) / 0.6);
+    n.repeat.copy(fine.repeat);
+    coarse.repeat.set(70 / 0.8, 70 / 0.8);
+    const nc = n.clone();
+    nc.repeat.copy(coarse.repeat);
+    Object.assign(gravelMat, { map: fine, normalMap: n });
+    Object.assign(squareMat, { map: coarse, normalMap: nc });
+    gravelMat.needsUpdate = squareMat.needsUpdate = true;
+    envDirty = true;
+  });
+  // The colour under the gravel map: worn paler along the middle where the boules roll, a little darker
+  // and greyer near the boards and out on the square.
+  function tint(geo, f) {
+    const pos = geo.attributes.position,
+      colours = new Float32Array(pos.count * 3),
+      c = new T.Color();
+    for (let i = 0; i < pos.count; i++) {
+      f(c, pos.getX(i), pos.getY(i));
+      colours.set([c.r, c.g, c.b], i * 3);
+    }
+    geo.setAttribute('color', new T.BufferAttribute(colours, 3));
+  }
+  // The geometry lies in x, y and is turned flat: its y is then the engine's z.
+  const squareGeo = new T.PlaneGeometry(70, 70, 70, 70);
+  squareGeo.translate(0, -MIDDLE, 0);
+  tint(squareGeo, (c, x, z) => c.setRGB(0.9, 0.84, 0.78).multiplyScalar(0.94 + 0.08 * n2(x * 0.3, z * 0.3)));
+  const square = mesh(squareGeo, squareMat);
+  square.rotation.x = -Math.PI / 2;
+  square.position.y = -0.008;
+  square.receiveShadow = true;
+  const length = END - BACK;
+  const terrainGeo = new T.PlaneGeometry(2 * HALF, length, 40, 160);
+  terrainGeo.translate(0, -(END + BACK) / 2, 0);
+  tint(terrainGeo, (c, x, z) => {
+    const wear = Math.exp(-((x / 0.8) ** 2)) * 0.05 * (0.6 + n2(x * 2, z * 0.7));
+    const board = Math.max(0, 1 - (HALF - Math.abs(x)) / 0.25) * 0.08;
+    c.setRGB(1, 0.98, 0.95).multiplyScalar(1 + wear - board);
+  });
+  const terrain = mesh(terrainGeo, gravelMat);
+  terrain.rotation.x = -Math.PI / 2;
+  terrain.receiveShadow = true;
+
+  // ---------- The boards and the circle ----------
+  const oakMat = mat('#ffffff', { roughness: 0.8 });
+  load('oak.webp', (t) => {
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 4;
+    oakMat.map = t;
+    oakMat.needsUpdate = true;
+  });
+  // A board's texture runs along its length: its UVs are set in metres so one plank image covers 1.6 m.
+  function plank(w, h, d) {
+    const geo = new T.BoxGeometry(w, h, d);
+    const uv = geo.attributes.uv,
+      pos = geo.attributes.position;
+    const alongX = w >= d;
+    for (let i = 0; i < uv.count; i++) {
+      const a = alongX ? pos.getX(i) : pos.getZ(i),
+        b = pos.getY(i) + (alongX ? pos.getZ(i) : pos.getX(i));
+      uv.setXY(i, a / 1.6, b / 0.5 + 0.2);
+    }
+    return geo;
+  }
+  function board(x, z, w, d) {
+    const b = mesh(plank(w, 0.1, d), oakMat);
+    b.position.copy(v(x, 0.05, z));
+    b.castShadow = false;
+    // A soft dark line where the board meets the gravel.
+    const sh = mesh(new T.PlaneGeometry(w + 0.16, d + 0.16), new T.MeshBasicMaterial({ map: soft(50, 34, 18, 0.5, 0.8), transparent: true, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.copy(v(x, 0.002, z));
+  }
+  board(-HALF - 0.035, (END + BACK) / 2, 0.07, length + 0.14);
+  board(HALF + 0.035, (END + BACK) / 2, 0.07, length + 0.14);
+  board(0, END + 0.035, 2 * HALF + 0.14, 0.07);
+  board(0, BACK - 0.035, 2 * HALF + 0.14, 0.07);
+  const stakeGeo = plank(0.05, 0.16, 0.05);
+  for (let z = BACK; z <= END; z += 2)
+    for (const x of [-HALF - 0.1, HALF + 0.1]) mesh(stakeGeo, oakMat).position.copy(v(x, 0.08, z));
   // The throwing circle: a red ring of 50 cm on the gravel.
-  const circle = mesh(new T.TorusGeometry(0.25, 0.012, 8, 48), mat('#b8402c', { roughness: 0.5 }));
+  const circle = mesh(new T.TorusGeometry(0.25, 0.012, 10, 72), mat('#c8402a', { roughness: 0.45 }));
   circle.rotation.x = Math.PI / 2;
-  circle.position.copy(v(0, 0.01, 0));
-  circle.castShadow = true;
-  // Plane trees along both sides, their crowns throwing a dappled shade on the terrain.
-  const barkMap = bark(),
-    trunkMat = mat('#ffffff', { map: barkMap }),
-    leafMats = ['#5f8f3a', '#6f9e42', '#517f33', '#7aa74a'].map((c) => mat(c, { roughness: 0.9, flatShading: true }));
-  const rnd = random(19);
-  function planeTree(x, z, s) {
+  circle.position.copy(v(0, 0.008, 0));
+
+  // ---------- The plane trees ----------
+  const barkMat = mat('#ffffff', { roughness: 0.92 });
+  load('bark.webp', (t) => {
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    barkMat.map = t;
+    barkMat.needsUpdate = true;
+  });
+  const { trees, clumps } = grove();
+  // A trunk that leans and swells a little, with lumps in its bark, then four limbs that open like a vase.
+  function limbGeo(len, r0, r1, bend, seed) {
+    const n = noise2(seed);
+    const pts = [];
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      pts.push(new T.Vector3(Math.sin(t * 2.4) * bend * len * 0.12, t * len, Math.cos(t * 1.7) * bend * len * 0.05));
+    }
+    const curve = new T.CatmullRomCurve3(pts);
+    const geo = new T.TubeGeometry(curve, 16, 1, 12, false);
+    // Scale the radius along the tube, with bumps.
+    const pos = geo.attributes.position,
+      p = new T.Vector3(),
+      c = new T.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      const seg = Math.floor(i / 13),
+        t = seg / 16;
+      curve.getPointAt(Math.min(1, t), c);
+      const r = (r0 + (r1 - r0) * t) * (1 + 0.12 * (n(p.x * 7 + t * 9, p.z * 7) - 0.5)) * (t < 0.06 ? 1.25 - t * 4 : 1);
+      p.sub(c).multiplyScalar(r).add(c);
+      pos.setXYZ(i, p.x, p.y, p.z);
+    }
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.5 * (r0 / 0.3), uv.getY(i) * len * 0.8);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  trees.forEach(({ x, z, s, turn, limbs }, n) => {
     const g = new T.Group();
     g.position.copy(v(x, 0, z));
+    g.rotation.y = turn;
     scene.add(g);
-    const trunk = mesh(new T.CylinderGeometry(0.17 * s, 0.26 * s, 4.2 * s, 10), trunkMat, g);
-    trunk.position.y = 2.1 * s;
-    trunk.castShadow = true;
-    for (const [bx, by, bz, r] of [
-      [0.6, 3.6, 0.2, 0.09],
-      [-0.5, 3.8, -0.3, 0.08]
-    ]) {
-      const bough = mesh(new T.CylinderGeometry(r * 0.6 * s, r * s, 1.6 * s, 7), trunkMat, g);
-      bough.position.set(bx * s * 0.6, by * s, bz * s);
-      bough.rotation.z = -bx * 0.9;
-      bough.castShadow = true;
-    }
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + rnd(),
-        d = 1.1 + rnd() * 1.3;
-      const c = mesh(new T.IcosahedronGeometry((1.15 + rnd() * 0.7) * s, 1), leafMats[i % 4], g);
-      c.position.set(Math.cos(a) * d * s, (5 + rnd() * 1.6) * s, Math.sin(a) * d * s);
-      c.scale.y = 0.72;
-      c.castShadow = true;
-    }
-  }
-  for (const z of [-4, 2.5, 9, 15.5, 22]) {
-    planeTree(-3.6 - rnd() * 0.5, z + rnd(), 1 + rnd() * 0.15);
-    planeTree(3.7 + rnd() * 0.5, z + 1.5 + rnd(), 1 + rnd() * 0.15);
-  }
-  // Benches along the right side, a low stone wall on the left.
-  const iron = mat('#2f3b36', { roughness: 0.5, metalness: 0.4 }),
-    slat = mat('#7c5232');
-  for (const z of [4.5, 11]) {
-    const g = new T.Group();
-    g.position.copy(v(3.0, 0, z));
-    g.rotation.y = Math.PI / 2;
-    scene.add(g);
-    for (const [y, dz, h] of [
-      [0.45, 0, 0.04],
-      [0.72, -0.2, 0.3]
-    ]) {
-      const s = mesh(new T.BoxGeometry(1.6, h, 0.36), slat, g);
-      s.position.set(0, y, dz);
-      s.castShadow = true;
-    }
-    for (const x of [-0.7, 0.7]) {
-      const leg = mesh(new T.BoxGeometry(0.05, 0.45, 0.4), iron, g);
-      leg.position.set(x, 0.22, 0);
-    }
-  }
-  const stone = texture(
-    256,
-    64,
-    (c, w, h) => {
-      c.fillStyle = '#d8c7a4';
-      c.fillRect(0, 0, w, h);
-      const r2 = random(5);
-      for (let y = 0; y < h; y += 16)
-        for (let x = (y / 16) % 2 ? -18 : 0; x < w; x += 36) {
-          c.fillStyle = ['#cdb995', '#e3d5b6', '#c2ad86'][Math.floor(r2() * 3)];
-          c.fillRect(x + 1, y + 1, 34, 14);
-        }
-    },
-    true
-  );
-  stone.repeat.set(8, 1);
-  const wall = mesh(new T.BoxGeometry(0.45, 0.7, 26), mat('#ffffff', { map: stone }));
-  wall.position.copy(v(-5.2, 0.35, 8));
-  wall.castShadow = wall.receiveShadow = true;
-  // The houses at the end of the square, and the café.
-  const houses = [
-    ['#e8c48e', '#4f7fa8', -9],
-    ['#e9b38b', '#5d8a6e', -3.2],
-    ['#f0d3a2', '#4f7fa8', 2.8],
-    ['#dfae7d', '#6a8fb4', 8.6]
-  ];
-  houses.forEach(([colour, shutter, x], i) => {
-    const h = 6.5 + (i % 2) * 1.4;
-    const front = mesh(new T.BoxGeometry(5.8, h, 4), [
-      mat(colour),
-      mat(colour),
-      mat('#b0563a'),
-      mat(colour),
-      mat('#ffffff', { map: facade(colour, shutter, 40 + i, i === 2) }),
-      mat(colour)
-    ]);
-    front.position.copy(v(x, h / 2, 31));
-    front.receiveShadow = true;
-    const roof = mesh(new T.CylinderGeometry(0.01, 3.3, 1.4, 4, 1), mat('#b55a3a', { flatShading: true }));
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.25, 1, 0.85);
-    roof.position.copy(v(x, h + 0.7, 31));
+    mesh(limbGeo(3.1 * s, 0.3 * s, 0.22 * s, 0.6, 3 + n * 56), barkMat, g);
+    // Its foot on the gravel: a soft dark ring.
+    const foot = mesh(new T.PlaneGeometry(1.6 * s, 1.6 * s), new T.MeshBasicMaterial({ map: soft(40, 30, 20, 0.55), transparent: true, depthWrite: false }), g);
+    foot.rotation.x = -Math.PI / 2;
+    foot.position.y = 0.004;
+    limbs.forEach(({ a, lean, l }, k) => {
+      const limb = mesh(limbGeo(l, 0.15 * s, 0.06 * s, 0.4, 11 + k), barkMat, g);
+      limb.position.set(0, 2.9 * s, 0);
+      limb.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)));
+    });
   });
-  // A few café tables under the trees, on the right at the far end.
-  for (const [x, z] of [
-    [4.6, 18.5],
-    [6.0, 20.2],
-    [4.4, 21.6]
-  ]) {
-    const top = mesh(new T.CylinderGeometry(0.35, 0.35, 0.03, 20), mat('#e8e3d6', { metalness: 0.3, roughness: 0.4 }));
-    top.position.copy(v(x, 0.72, z));
-    top.castShadow = true;
-    const foot = mesh(new T.CylinderGeometry(0.03, 0.03, 0.72, 8), iron);
-    foot.position.copy(v(x, 0.36, z));
+  // All the leaves in one draw: clumps that always face the camera, sorted far to near once.
+  const leafUniforms = { map: { value: null }, uTime: shared.uTime, uSun: { value: new T.Color(PALETTE.sun) }, ...T.UniformsLib.fog };
+  const leafMat = new T.ShaderMaterial({
+    uniforms: leafUniforms,
+    side: T.DoubleSide,
+    fog: true,
+    vertexShader: `
+attribute vec4 aClump;
+attribute vec3 aLook;
+uniform float uTime;
+varying vec2 vUv;
+varying float vLight;
+varying float vTone;
+varying float vNear;
+#include <fog_pars_vertex>
+void main() {
+  // A clump near the lens fades out (grove.js FADE), so no leaf ever covers the view.
+  float edge = distance(cameraPosition, aClump.xyz) - abs(aClump.w) * 0.5;
+  vNear = smoothstep(${FADE.near.toFixed(2)}, ${FADE.far.toFixed(2)}, edge);
+  vec3 c = aClump.xyz + vec3(sin(uTime * 0.8 + aLook.y) * ${BREEZE.leaves.toFixed(3)}, sin(uTime * 1.1 + aLook.y * 1.7) * 0.02, cos(uTime * 0.6 + aLook.y) * ${BREEZE.leaves.toFixed(3)});
+  vec4 mvPosition = viewMatrix * vec4(c, 1.0);
+  float r = aLook.z + sin(uTime * 0.9 + aLook.y) * 0.04;
+  mvPosition.xy += mat2(cos(r), -sin(r), sin(r), cos(r)) * position.xy * aClump.w;
+  vUv = uv;
+  vLight = aLook.x;
+  vTone = fract(aLook.y * 7.13);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+    fragmentShader: `
+uniform sampler2D map;
+uniform vec3 uSun;
+varying vec2 vUv;
+varying float vLight;
+varying float vTone;
+varying float vNear;
+#include <fog_pars_fragment>
+void main() {
+  vec4 t = texture2D(map, vUv);
+  // Faded by distance as a dither, so it needs no sorting.
+  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  if (t.a < 0.6 || vNear < 0.01 || dither > vNear) discard;
+  // No pink at the edges of the leaves: the magenta the picture was cut from.
+  t.b = min(t.b, t.g * 0.9);
+  t.r = min(t.r, t.g * 1.2 + 0.03);
+  vec3 hue = mix(vec3(0.82, 1.0, 0.78), vec3(1.06, 1.0, 0.82), vTone);
+  gl_FragColor = vec4(t.rgb * hue * mix(vec3(0.42, 0.5, 0.55), uSun * 1.15, vLight) * (0.35 + vLight * 0.95), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`
+  });
+  load('foliage.webp', (t) => {
+    t.colorSpace = T.SRGBColorSpace;
+    leafUniforms.map.value = t;
+  });
+  {
+    const base = new T.PlaneGeometry(1, 1);
+    const geo = new T.InstancedBufferGeometry();
+    geo.index = base.index;
+    geo.attributes.position = base.attributes.position;
+    geo.attributes.uv = base.attributes.uv;
+    const a = new Float32Array(clumps.length * 4),
+      b = new Float32Array(clumps.length * 3);
+    clumps.forEach((c, i) => {
+      // Half the clumps are mirrored, so the same picture never reads twice.
+      a.set([c.x, c.y, -c.z, c.size * (i % 2 ? -1 : 1)], i * 4);
+      b.set([c.light, c.phase, c.rot], i * 3);
+    });
+    geo.setAttribute('aClump', new T.InstancedBufferAttribute(a, 4));
+    geo.setAttribute('aLook', new T.InstancedBufferAttribute(b, 3));
+    geo.instanceCount = clumps.length;
+    const crowns = new T.Mesh(geo, leafMat);
+    crowns.frustumCulled = false;
+    scene.add(crowns);
   }
 
+  // ---------- Two benches ----------
+  // Oak slats on curved cast-iron frames, facing the terrain.
+  const iron = mat('#3b5546', { roughness: 0.5, metalness: 0.4 });
+  // The side of a frame, seen from the end of the bench: a front leg, a back leg that curves up into the
+  // back rest, and the rail under the seat, each a round iron bar.
+  const bar = (pts, r = 0.016) => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(([z, y]) => new T.Vector3(0, y, z))), 20, r, 8, false);
+  const frameGeos = [
+    bar([[-0.24, 0], [-0.23, 0.2], [-0.25, 0.42]]),
+    bar([[0.2, 0], [0.16, 0.22], [0.2, 0.42], [0.28, 0.66], [0.36, 0.9]]),
+    bar([[-0.29, 0.42], [0, 0.415], [0.22, 0.42]], 0.014),
+    // An arm rest with a curl at its front.
+    bar([[0.25, 0.62], [0, 0.63], [-0.24, 0.62], [-0.3, 0.57], [-0.25, 0.52]], 0.014)
+  ];
+  function slatGeo(l, w, t) {
+    const s = new T.Shape();
+    const r = Math.min(w, t) * 0.45;
+    s.moveTo(-w / 2 + r, -t / 2);
+    s.lineTo(w / 2 - r, -t / 2);
+    s.quadraticCurveTo(w / 2, -t / 2, w / 2, -t / 2 + r);
+    s.lineTo(w / 2, t / 2 - r);
+    s.quadraticCurveTo(w / 2, t / 2, w / 2 - r, t / 2);
+    s.lineTo(-w / 2 + r, t / 2);
+    s.quadraticCurveTo(-w / 2, t / 2, -w / 2, t / 2 - r);
+    s.lineTo(-w / 2, -t / 2 + r);
+    s.quadraticCurveTo(-w / 2, -t / 2, -w / 2 + r, -t / 2);
+    const g = new T.ExtrudeGeometry(s, { depth: l, bevelEnabled: false, curveSegments: 3 });
+    g.translate(0, 0, -l / 2);
+    g.rotateY(Math.PI / 2);
+    const uv = g.attributes.uv,
+      pos = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / 1.6, (pos.getY(i) + pos.getZ(i)) / 0.5);
+    return g;
+  }
+  const seatSlat = slatGeo(1.8, 0.085, 0.03);
+  function bench(x, z, facing) {
+    const g = new T.Group();
+    g.position.copy(v(x, 0, z));
+    g.rotation.y = facing;
+    scene.add(g);
+    for (const sx of [-0.8, 0.8])
+      frameGeos.forEach((geo, i) => {
+        if (i === 3 || sx) mesh(geo, iron, g).position.x = sx;
+      });
+    for (let i = 0; i < 4; i++) mesh(seatSlat, oakMat, g).position.set(0, 0.44, -0.22 + i * 0.1);
+    for (let i = 0; i < 3; i++) {
+      const s = mesh(seatSlat, oakMat, g);
+      s.position.set(0, 0.58 + i * 0.1, 0.25 + i * 0.037);
+      s.rotation.x = -1.2;
+    }
+    const sh = mesh(new T.PlaneGeometry(2.4, 1.3), new T.MeshBasicMaterial({ map: soft(40, 30, 20, 0.55), transparent: true, depthWrite: false }), g);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(0.25, 0.003, 0.25);
+  }
+  bench(-3.1, 4.2, -Math.PI / 2);
+  bench(3.2, 11.2, Math.PI / 2);
+
   // ---------- The boules and the cochonnet ----------
-  const steel = { you: mat('#ffffff', { map: grooves('#d9dde3'), metalness: 1, roughness: 0.27 }), cpu: mat('#ffffff', { map: grooves('#8c5a36'), metalness: 0.9, roughness: 0.33 }) };
-  const soft = texture(64, 64, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(30,20,10,.55)');
-    g.addColorStop(1, 'rgba(30,20,10,0)');
-    c.fillStyle = g;
-    c.fillRect(0, 0, w, h);
-  });
+  // The steel mirrors the square itself: a picture of the scene round the jeu, taken once the paintings
+  // and the gravel have loaded.
+  const pmrem = new T.PMREMGenerator(renderer);
+  const cubeTarget = new T.WebGLCubeRenderTarget(128);
+  cubeTarget.texture.colorSpace = T.SRGBColorSpace;
+  const cubeCam = new T.CubeCamera(0.1, 120, cubeTarget);
+  cubeCam.position.copy(v(0, 0.5, 6));
+  scene.add(cubeCam);
+  let envDirty = true,
+    envMap = null;
+  function refreshEnv() {
+    envDirty = false;
+    const hidden = [...bodies.values()].map((b) => b.m);
+    hidden.forEach((m) => (m.visible = false));
+    cubeCam.update(renderer, scene);
+    hidden.forEach((m) => (m.visible = true));
+    envMap?.dispose();
+    envMap = pmrem.fromCubemap(cubeTarget.texture).texture;
+    for (const m of [steel.you, steel.cpu, redWood]) {
+      m.envMap = envMap;
+      m.needsUpdate = true;
+    }
+  }
+  const grooves = grooveNormals();
+  const steel = {
+    you: dapple(new T.MeshStandardMaterial({ color: '#dfe3ea', metalness: 1, roughness: 0.2, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.1 })),
+    cpu: dapple(new T.MeshStandardMaterial({ color: '#d0965a', metalness: 1, roughness: 0.27, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.0 }))
+  };
+  const redWood = dapple(
+    new T.MeshPhysicalMaterial({
+      color: '#d2341c',
+      roughness: 0.5,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 0.8,
+      map: texture(256, 128, (c, w, h) => {
+        c.fillStyle = '#ffffff';
+        c.fillRect(0, 0, w, h);
+        const r2 = random(12);
+        for (let i = 0; i < 40; i++) {
+          c.strokeStyle = `rgba(120,30,10,${0.05 + r2() * 0.12})`;
+          c.lineWidth = 1 + r2() * 2;
+          c.beginPath();
+          const y = r2() * h;
+          c.moveTo(0, y);
+          for (let x = 0; x <= w; x += 16) c.lineTo(x, y + Math.sin(x / 30 + i) * 4);
+          c.stroke();
+        }
+      })
+    })
+  );
+  const contact = soft(28, 20, 12, 0.8, 0.5),
+    sunShadow = soft(45, 38, 50, 0.5);
+  const sphere = new T.SphereGeometry(1, 56, 40);
   const bodies = new Map();
   function makeBody(id, owner) {
     const r = id === 0 ? RC : R;
-    const m = mesh(new T.SphereGeometry(r, 32, 20), id === 0 ? mat('#e2482a', { roughness: 0.55 }) : steel[owner]);
+    const m = mesh(sphere, id === 0 ? redWood : steel[owner]);
+    m.scale.setScalar(r);
     m.castShadow = true;
-    // A soft contact shadow under each body, so it sits on the gravel.
-    const sh = mesh(new T.PlaneGeometry(r * 3.2, r * 3.2), new T.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
+    m.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    // A soft contact shadow under it, always; and the long sun shadow as a blurred ellipse when the
+    // shadow map is off.
+    const sh = mesh(new T.PlaneGeometry(r * 2.6, r * 2.6), new T.MeshBasicMaterial({ map: contact, transparent: true, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2;
-    const b = { id, owner, m, sh, r, fade: 1 };
+    sh.renderOrder = 1;
+    const sun = mesh(new T.PlaneGeometry(r * 2.2, r * 2.2 + 2 * r * SHADOW.k), new T.MeshBasicMaterial({ map: sunShadow, transparent: true, depthWrite: false }));
+    sun.rotation.set(-Math.PI / 2, 0, Math.atan2(SHADOW.x, SHADOW.z));
+    sun.renderOrder = 1;
+    sun.visible = !quality.shadows;
+    const b = { id, owner, m, sh, sun, r, shake: 0, shakeAmp: 0, shakeDir: [1, 0] };
     bodies.set(id, b);
     return b;
   }
@@ -380,272 +696,616 @@ export function createScene(canvas, inset) {
   function drop(id) {
     const b = bodies.get(id);
     if (!b) return;
-    scene.remove(b.m, b.sh);
-    b.m.geometry.dispose();
+    scene.remove(b.m, b.sh, b.sun);
+    b.sh.geometry.dispose();
+    b.sun.geometry.dispose();
+    if (![redWood, steel.you, steel.cpu].includes(b.m.material)) b.m.material.dispose();
     bodies.delete(id);
   }
   function place(b, x, y, z) {
-    b.m.position.copy(v(x, y, z));
-    b.sh.position.copy(v(x, 0.002, z));
+    // A struck boule trembles for a moment: 1.5 mm, gone in 60 ms (GPT-6.2 Sol).
+    let ox = 0,
+      oz = 0;
+    if (b.shake > 0) {
+      const k = Math.sin(b.shake * 140) * b.shakeAmp * (b.shake / 0.06);
+      ox = b.shakeDir[0] * k;
+      oz = b.shakeDir[1] * k;
+    }
+    b.m.position.copy(v(x + ox, y, z + oz));
     const lift = Math.max(0, y - b.r);
-    b.sh.material.opacity = Math.max(0, 1 - lift * 2.5);
-    b.sh.scale.setScalar(1 + lift * 3);
+    b.sh.position.copy(v(x, 0.003, z));
+    b.sh.material.opacity = Math.max(0, 1 - lift * 4);
+    b.sh.scale.setScalar(1 + lift * 2);
+    const off = y * SHADOW.k - b.r * 0.2;
+    b.sun.position.copy(v(x + SHADOW.x * (off + b.r * SHADOW.k * 0.5), 0.004, z + SHADOW.z * (off + b.r * SHADOW.k * 0.5)));
+    b.sun.material.opacity = Math.max(0.15, 1 - lift * 0.5);
+    b.sun.scale.setScalar(1 + lift * 0.6);
   }
-  // A body rolls by the distance it travels on the gravel.
+  // The roll: the grooves turn with the roll the engine recorded, [qx, qz] in m/s, so a skid shows as a
+  // boule that slides more than it turns, and a backspin as grooves turning back. In flight they keep the
+  // spin of the style (GPT-6.2 Astra and Sol).
   const axis = new T.Vector3(),
     turn = new T.Quaternion();
-  function roll(b, dx, dz) {
-    const d = Math.hypot(dx, dz);
-    if (d < 1e-6) return;
-    axis.set(-dz / d, 0, -dx / d);
-    turn.setFromAxisAngle(axis, d / b.r);
+  function spin(b, qx, qz, dt) {
+    const q = Math.hypot(qx, qz);
+    if (dt <= 0 || q < 1e-6) return;
+    axis.set(-qz / q, 0, -qx / q);
+    turn.setFromAxisAngle(axis, (q / b.r) * dt);
     b.m.quaternion.premultiply(turn);
   }
-  // Where the cochonnet is, seen from far: a soft orange glow on the gravel under it.
-  const glow = mesh(
-    new T.CircleGeometry(0.09, 32),
-    new T.MeshBasicMaterial({
-      map: texture(64, 64, (c, w, h) => {
-        const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-        g.addColorStop(0, 'rgba(255,140,70,.75)');
-        g.addColorStop(1, 'rgba(255,140,70,0)');
-        c.fillStyle = g;
-        c.fillRect(0, 0, w, h);
+
+  // ---------- Marius in the circle ----------
+  // Two paintings of him seen from behind on his left: crouched with the boule, then his arm up after it
+  // leaves. He shows only for his own throws and fades once the camera has left the circle.
+  const marius = new T.Group();
+  const poses = ['marius-a.webp', 'marius-b.webp'].map((name) => {
+    const m = new T.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, toneMapped: false, color: '#f4ece2', fog: true, opacity: 0 });
+    load(name, (t) => {
+      t.colorSpace = T.SRGBColorSpace;
+      m.map = t;
+      m.needsUpdate = true;
+    });
+    const p = mesh(new T.PlaneGeometry(1.2, 1.8), m, marius);
+    // His feet are at a quarter of the picture's width, and 3 % above its foot.
+    p.position.set(1.2 * 0.25, 0.9 - 0.05, 0);
+    p.renderOrder = 2;
+    return p;
+  });
+  const mariusShadow = mesh(new T.PlaneGeometry(0.7, 0.5), new T.MeshBasicMaterial({ map: soft(30, 22, 14, 0.55), transparent: true, depthWrite: false, opacity: 0 }), marius);
+  mariusShadow.rotation.x = -Math.PI / 2;
+  mariusShadow.position.set(0, 0.004, 0);
+  marius.position.copy(v(-0.14, 0, 0.02));
+  marius.visible = false;
+  scene.add(marius);
+  // pose: 0 crouched, 1 arm up, between them a blend; alpha: how much he shows.
+  function showMarius(pose, alpha) {
+    marius.visible = alpha > 0.01;
+    if (!marius.visible) return;
+    poses[0].material.opacity = alpha * (1 - pose);
+    poses[1].material.opacity = alpha * pose;
+    mariusShadow.material.opacity = alpha;
+    // He faces the camera's way: a picture turned towards the lens.
+    marius.rotation.y = Math.atan2(camera.position.x - marius.position.x, camera.position.z - marius.position.z);
+  }
+
+  // The ring that follows the moving boule, so his eye never loses it: white with a soft dark edge, 24 px.
+  const halo = new T.Sprite(
+    new T.SpriteMaterial({
+      map: texture(128, 128, (c, w, h) => {
+        c.lineWidth = 12;
+        c.strokeStyle = 'rgba(20,24,28,.45)';
+        c.beginPath();
+        c.arc(w / 2, h / 2, w / 2 - 10, 0, Math.PI * 2);
+        c.stroke();
+        c.lineWidth = 5;
+        c.strokeStyle = 'rgba(255,255,255,.95)';
+        c.stroke();
       }),
+      depthTest: false,
       transparent: true,
-      depthWrite: false
+      toneMapped: false
     })
   );
-  glow.rotation.x = -Math.PI / 2;
-  glow.visible = false;
-  // The ring around the boule that holds the point, in its player's colour.
-  const pointRing = new T.Group();
-  for (const [inner, outer, color] of [
-    [R + 0.012, R + 0.032, '#1d2125'],
-    [R + 0.016, R + 0.028, '#ffffff']
-  ]) {
-    const ring = mesh(new T.RingGeometry(inner, outer, 40), new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false }), pointRing);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = color === '#ffffff' ? 0.004 : 0.003;
+  halo.renderOrder = 9;
+  halo.visible = false;
+  scene.add(halo);
+  const tmp = new T.Vector3();
+  function pixels(p) {
+    const d = tmp.copy(p).sub(camera.position).length();
+    return (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, canvas.clientHeight);
   }
-  scene.add(pointRing);
-  pointRing.visible = false;
+  function showHalo(b, on) {
+    halo.visible = on && !!b;
+    if (!halo.visible) return;
+    halo.position.copy(b.m.position);
+    halo.scale.setScalar(Math.max(b.r * 3.4, 24 * pixels(b.m.position)));
+  }
 
-  // ---------- The preview ----------
-  // White dots along the flight and the roll, a white ring where the boule lands, and in Facile a ring
-  // where it stops. All of it is drawn in the scene, so it lies on the gravel where the boule will go.
-  const dotGeo = new T.SphereGeometry(0.026, 12, 8);
-  const dotMat = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true }),
-    dotDark = new T.MeshBasicMaterial({ color: '#2a2a2a', transparent: true, opacity: 0.35 });
-  const dots = new T.InstancedMesh(dotGeo, dotMat, 260),
-    dotShadows = new T.InstancedMesh(new T.CircleGeometry(0.022, 12), dotDark, 260);
-  dots.renderOrder = dotShadows.renderOrder = 3;
-  dots.frustumCulled = dotShadows.frustumCulled = false;
-  scene.add(dots, dotShadows);
-  dots.count = dotShadows.count = 0;
-  function ring(radius, width, color, edge) {
+  // ---------- Dust, grains and the marks of the landings ----------
+  const dustTex = soft(226, 202, 160, 0.95, 0.5);
+  const dust = [];
+  for (let i = 0; i < 40; i++) {
+    const s = new T.Sprite(new T.SpriteMaterial({ map: dustTex, transparent: true, depthWrite: false, opacity: 0 }));
+    s.visible = false;
+    s.renderOrder = 2;
+    scene.add(s);
+    dust.push({ s, t: 0, life: 0, vx: 0, vy: 0, vz: 0, x: 0, y: 0, z: 0, size: 0, grain: false });
+  }
+  const grainTex = soft(120, 96, 70, 1, 0.9);
+  for (let i = 0; i < 30; i++) {
+    const s = new T.Sprite(new T.SpriteMaterial({ map: grainTex, transparent: true, depthWrite: false, opacity: 0 }));
+    s.visible = false;
+    s.renderOrder = 2;
+    scene.add(s);
+    dust.push({ s, t: 0, life: 0, vx: 0, vy: 0, vz: 0, x: 0, y: 0, z: 0, size: 0, grain: true });
+  }
+  let dustSeed = 1;
+  // A puff of dust and a spray of grains where a body meets the gravel. strength from 0 to 1 (the speed
+  // into the ground over 8 m/s); dir: the way it travels, so the spray goes forward.
+  function puff(x, z, strength, dir = [0, 1], grains = true) {
+    const rnd = random(dustSeed++);
+    const n = Math.round(4 + strength * 8),
+      g = grains ? Math.round(4 + strength * 14) : 0;
+    let made = 0,
+      madeG = 0;
+    for (const p of dust) {
+      if (p.s.visible) continue;
+      if (!p.grain && made >= n) continue;
+      if (p.grain && madeG >= g) continue;
+      const a = rnd() * Math.PI * 2;
+      if (p.grain) {
+        madeG++;
+        const sp = (0.4 + rnd() * 1.1) * (0.4 + strength);
+        Object.assign(p, { t: 0, life: 0.35 + rnd() * 0.25, x, y: 0.01, z, vx: Math.cos(a) * sp * 0.5 + dir[0] * sp * 0.6, vz: Math.sin(a) * sp * 0.5 + dir[1] * sp * 0.6, vy: 0.6 + rnd() * 1.2 * strength, size: 0.006 + rnd() * 0.006 });
+      } else {
+        made++;
+        const sp = (0.12 + rnd() * 0.4) * (0.5 + strength);
+        Object.assign(p, { t: 0, life: 0.6 + rnd() * 0.6, x, y: 0.02, z, vx: Math.cos(a) * sp + dir[0] * sp * 0.5, vz: Math.sin(a) * sp + dir[1] * sp * 0.5, vy: 0.12 + rnd() * 0.3 * strength, size: 0.04 + rnd() * 0.04 + strength * 0.06 });
+      }
+      p.s.visible = true;
+    }
+  }
+  function stepDust(dt) {
+    let any = false;
+    for (const p of dust) {
+      if (!p.s.visible) continue;
+      p.t += dt;
+      if (p.t >= p.life) {
+        p.s.visible = false;
+        continue;
+      }
+      any = true;
+      const k = p.t / p.life;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.y += p.vy * dt;
+      if (p.grain) {
+        p.vy -= 9.81 * dt;
+        if (p.y < 0.004) {
+          p.y = 0.004;
+          p.vx = p.vz = p.vy = 0;
+        }
+        p.s.scale.setScalar(Math.max(p.size, 1.6 * pixels(p.s.position)));
+        p.s.material.opacity = 0.9 * (1 - k * k);
+      } else {
+        p.vx *= 0.94;
+        p.vz *= 0.94;
+        p.vy *= 0.9;
+        p.s.scale.setScalar(p.size * (1 + k * 2.4));
+        p.s.material.opacity = 0.5 * (1 - k) * Math.min(1, p.t * 12);
+      }
+      p.s.position.copy(v(p.x, p.y, p.z));
+    }
+    return any;
+  }
+  const marks = new T.Group();
+  scene.add(marks);
+  // A furrow in the gravel: a dark groove with paler pushed-up edges, longer for a low throw.
+  const furrowTex = texture(64, 128, (c, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const along = Math.sin((Math.PI * y) / h) ** 0.6;
+      const g = c.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, 'rgba(255,246,225,0)');
+      g.addColorStop(0.2, `rgba(255,246,225,${0.45 * along})`);
+      g.addColorStop(0.36, `rgba(70,48,28,${0.55 * along})`);
+      g.addColorStop(0.5, `rgba(60,40,22,${0.7 * along})`);
+      g.addColorStop(0.64, `rgba(70,48,28,${0.55 * along})`);
+      g.addColorStop(0.8, `rgba(255,246,225,${0.45 * along})`);
+      g.addColorStop(1, 'rgba(255,246,225,0)');
+      c.fillStyle = g;
+      c.fillRect(0, y, w, 1);
+    }
+  });
+  // A crater for a plombée: a dark round hollow with a pale rim.
+  const craterTex = texture(64, 64, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(60,40,22,.6)');
+    g.addColorStop(0.5, 'rgba(80,56,32,.45)');
+    g.addColorStop(0.72, 'rgba(255,246,225,.5)');
+    g.addColorStop(1, 'rgba(255,246,225,0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  });
+  function mark(x, z, len, width, dir, round = false) {
+    const m = mesh(new T.PlaneGeometry(width, Math.max(width, len)), new T.MeshBasicMaterial({ map: round ? craterTex : furrowTex, transparent: true, depthWrite: false }), marks);
+    m.rotation.set(-Math.PI / 2, 0, Math.atan2(-dir[0], dir[1]));
+    // The furrow starts where the boule touched and runs on the way it goes.
+    m.position.copy(v(x + (dir[0] * len) / 2 - dir[0] * width * 0.3, 0.0025, z + (dir[1] * len) / 2 - dir[1] * width * 0.3));
+    m.renderOrder = 1;
+  }
+  function clearMarks() {
+    for (const m of [...marks.children]) {
+      marks.remove(m);
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+    invalidate();
+  }
+
+  // ---------- Rings on the gravel ----------
+  function ring(radius, width, color, edge = '#1d2125', edgeAlpha = 0.7) {
     const g = new T.Group();
-    for (const [inner, outer, c, y] of [
-      [radius - width / 2 - 0.006, radius + width / 2 + 0.006, edge, 0.004],
-      [radius - width / 2, radius + width / 2, color, 0.005]
+    const mats = [];
+    for (const [inner, outer, c, y, a] of [
+      [radius - width / 2 - 0.006, radius + width / 2 + 0.006, edge, 0.005, edgeAlpha],
+      [radius - width / 2, radius + width / 2, color, 0.006, 1]
     ]) {
-      const r = mesh(new T.RingGeometry(inner, outer, 48), new T.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false }), g);
+      const m = new T.MeshBasicMaterial({ color: c, transparent: true, opacity: a, depthWrite: false, toneMapped: false });
+      mats.push(m);
+      const r = mesh(new T.RingGeometry(Math.max(0.001, inner), outer, 72), m, g);
       r.rotation.x = -Math.PI / 2;
       r.position.y = y;
       r.renderOrder = 4;
     }
+    g.userData.mats = mats;
     g.visible = false;
     scene.add(g);
     return g;
   }
-  const landRing = ring(0.16, 0.04, '#ffffff', '#2b2b2b'),
-    landArea = ring(0.38, 0.045, '#ffffff', '#2b2b2b'),
-    stopRing = ring(R + 0.035, 0.03, '#ffffff', '#2b2b2b'),
-    aimRing = ring(R + 0.035, 0.03, '#ffffff', '#2b2b2b');
-  const matrix = new T.Matrix4();
-  function clearPreview() {
-    dots.count = dotShadows.count = 0;
-    for (const r of [landRing, landArea, stopRing, aimRing]) r.visible = false;
+  // Marks that must stay large enough to see from far: { obj, r, px } keeps obj at least px pixels wide.
+  const legible = [];
+  const keepLegible = (obj, r, px) => legible.push({ obj, r, px });
+  function sizeMarks() {
+    for (const { obj, r, px } of legible) if (obj.visible) obj.scale.setScalar(Math.max(1, ((px / 2) * pixels(obj.position)) / r));
   }
-  // path: the intended path of the throw; cut: how much of the roll to show (1 all, 0.5 half, 0 none).
-  function preview(path, { cut = 1, stop = true, area = false, target = null } = {}) {
-    clearPreview();
-    if (!path) return invalidate();
-    const landing = path.findIndex((p) => !p.air);
-    const landAt = landing > 0 ? path[landing] : path.at(-1);
-    let n = 0;
-    const put = (p, size = 1) => {
-      if (n >= 260) return;
-      matrix.makeScale(size, size, size).setPosition(p.x, p.y, -p.z);
-      dots.setMatrixAt(n, matrix);
-      matrix.makeRotationX(-Math.PI / 2).setPosition(p.x, 0.003, -p.z);
-      dotShadows.setMatrixAt(n, matrix);
-      n++;
-    };
-    // The flight: a small dot every 40 cm of the arc, until the landing.
-    let last = null;
-    const flight = landing > 0 ? path.slice(0, landing) : path;
-    if (!area)
-      for (const p of flight) {
-        if (last && Math.hypot(p.x - last.x, p.z - last.z, p.y - last.y) < 0.4) continue;
-        put(p, 0.55);
-        last = p;
+
+  // ---------- The preview ----------
+  // The flight: a slim warm white arc with its shadow on the gravel. The roll: a white line with a dark
+  // edge. A white ring where the boule lands, a wide ring for the zone at Difficile, a ring where it stops
+  // at Facile, and his gold target with a soft zone round it for the spread of his hand.
+  const arcMat = new T.MeshBasicMaterial({ color: '#fff7e6', transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+  const arcShadowMat = new T.MeshBasicMaterial({ color: '#2b2116', transparent: true, opacity: 0.2, depthWrite: false, side: T.DoubleSide });
+  const lineMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+  const lineEdgeMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+  const preview = new T.Group();
+  scene.add(preview);
+  const landRing = ring(0.1, 0.022, '#ffffff', '#1d2125', 0.55),
+    landArea = ring(0.4, 0.03, '#ffffff', '#1d2125', 0.55),
+    stopRing = ring(R + 0.03, 0.016, '#ffffff', '#1d2125', 0.55),
+    target = ring(0.12, 0.026, '#ffc83d', '#3a2a08', 0.75),
+    targetDot = ring(0.011, 0.022, '#ffc83d', '#3a2a08', 0.75),
+    tirRing = ring(R + 0.045, 0.024, '#ffc83d', '#3a2a08', 0.75);
+  keepLegible(landRing, 0.1, 26);
+  keepLegible(stopRing, R + 0.03, 20);
+  keepLegible(target, 0.12, 34);
+  keepLegible(targetDot, 0.011, 7);
+  keepLegible(tirRing, R + 0.045, 30);
+  const spreadZone = mesh(
+    new T.CircleGeometry(1, 64),
+    new T.MeshBasicMaterial({
+      map: texture(128, 128, (c, w, h) => {
+        const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+        g.addColorStop(0, 'rgba(255,214,102,.38)');
+        g.addColorStop(0.75, 'rgba(255,214,102,.24)');
+        g.addColorStop(0.97, 'rgba(255,214,102,.08)');
+        g.addColorStop(1, 'rgba(255,214,102,0)');
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+        // A dashed gold edge.
+        c.setLineDash([9, 7]);
+        c.lineWidth = 3;
+        c.strokeStyle = 'rgba(255,200,61,.85)';
+        c.beginPath();
+        c.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
+        c.stroke();
+      }),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false
+    })
+  );
+  spreadZone.rotation.order = 'YXZ';
+  spreadZone.renderOrder = 3;
+  spreadZone.visible = false;
+  const zone = new T.Group();
+  for (const z of [6, 10]) {
+    const l = mesh(new T.PlaneGeometry(2 * HALF - 0.1, 0.03), new T.MeshBasicMaterial({ color: '#fffaf0', transparent: true, opacity: 0.75, depthWrite: false }), zone);
+    l.rotation.x = -Math.PI / 2;
+    l.position.copy(v(0, 0.004, z));
+  }
+  zone.visible = false;
+  scene.add(zone);
+  function ribbon(points, width, alphas, y, colour) {
+    // A flat strip on the gravel along points [{ x, z }].
+    const n = points.length;
+    const pos = new Float32Array(n * 2 * 3),
+      col = new Float32Array(n * 2 * 4),
+      idx = [];
+    const c = new T.Color(colour);
+    for (let i = 0; i < n; i++) {
+      const a = points[Math.max(0, i - 1)],
+        b = points[Math.min(n - 1, i + 1)];
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const nx = -dz / l,
+        nz = dx / l;
+      const p = points[i];
+      for (const [k, s] of [
+        [0, -1],
+        [1, 1]
+      ]) {
+        pos.set([p.x + (nx * s * width) / 2, y, -(p.z + (nz * s * width) / 2)], (i * 2 + k) * 3);
+        col.set([c.r, c.g, c.b, alphas[i]], (i * 2 + k) * 4);
       }
-    // The roll on the gravel, until the cut.
-    if (cut > 0 && landing > 0) {
-      const roll = path.slice(landing);
-      const total = roll.reduce((s, p, i) => s + (i ? Math.hypot(p.x - roll[i - 1].x, p.z - roll[i - 1].z) : 0), 0);
-      let along = 0;
-      last = roll[0];
-      for (let i = 1; i < roll.length; i++) {
-        along += Math.hypot(roll[i].x - roll[i - 1].x, roll[i].z - roll[i - 1].z);
-        if (along > total * cut) break;
-        if (Math.hypot(roll[i].x - last.x, roll[i].z - last.z) < 0.2) continue;
-        put({ ...roll[i], y: 0.02 });
-        last = roll[i];
+      if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new T.BufferAttribute(col, 4));
+    geo.setIndex(idx);
+    return geo;
+  }
+  function clearPreview() {
+    for (const m of [...preview.children]) {
+      preview.remove(m);
+      m.geometry.dispose();
+    }
+    for (const r of [landRing, landArea, stopRing, target, targetDot, tirRing, spreadZone]) r.visible = false;
+    zone.visible = false;
+    shown = null;
+    invalidate();
+  }
+  // path: the intended path; land: where it first touches the gravel; cut: the share of the roll to show
+  // (1, 0.5 or 0); stop: the ring where it stops; area: only the zone where it lands; aim: his target,
+  // { x, z }; tir: where the tir aims, { x, z }.
+  let shown = null;
+  function showPreview(path, { land = null, cut = 1, stop = true, area = false, aim = null, tir = null, cochonnet = false, spread = null } = {}) {
+    clearPreview();
+    shown = { path: !!path, arc: !!path && !area, roll: path ? cut : 0, stop: !!path && stop && cut >= 1 && !tir, area, target: !!aim && !tir, tir: !!tir };
+    zone.visible = cochonnet;
+    if (aim) {
+      target.position.copy(v(aim.x, 0, aim.z));
+      targetDot.position.copy(target.position);
+      target.visible = targetDot.visible = !tir;
+      if (spread && !tir) {
+        spreadZone.visible = true;
+        spreadZone.position.copy(v(aim.x, 0.003, aim.z));
+        spreadZone.rotation.set(-Math.PI / 2, -spread.yaw, 0);
+        // One and a half sigma, and never smaller than the target ring.
+        spreadZone.scale.set(Math.max(0.14, spread.across * 1.5), Math.max(0.14, spread.along * 1.5), 1);
       }
     }
-    dots.count = dotShadows.count = n;
-    dots.instanceMatrix.needsUpdate = dotShadows.instanceMatrix.needsUpdate = true;
+    if (tir) {
+      tirRing.position.copy(v(tir.x, 0, tir.z));
+      tirRing.visible = true;
+    }
+    if (!path) return invalidate();
+    // The flight ends where the engine says it first lands, not at the next sample of the path.
+    let landing = path.findIndex((p, i) => i > 0 && (land ? p.t >= land.t - 1e-9 : !p.air));
+    if (landing < 0) landing = path.length - 1;
+    const flight = path.slice(0, landing);
+    const landAt = land ?? path[landing];
+    flight.push({ x: landAt.x, y: land ? (land.id === 0 ? RC : R) : landAt.y, z: landAt.z });
+    if (!area && flight.length > 2) {
+      // The arc is drawn low, at most 45 cm high, so the whole of it stays in the view of the aim; its
+      // shadow on the gravel shows where it flies. It fades in from the hand.
+      const top = Math.max(...flight.map((p) => p.y)),
+        k = Math.min(1, 0.45 / top);
+      const curve = new T.CatmullRomCurve3(flight.map((p) => v(p.x, Math.max(0.02, p.y * k), p.z)));
+      const tube = new T.Mesh(new T.TubeGeometry(curve, Math.min(140, flight.length * 3), 0.01, 8), arcMat);
+      tube.renderOrder = 5;
+      preview.add(tube);
+      const shadow = new T.Mesh(
+        ribbon(
+          flight,
+          0.022,
+          flight.map((_, i) => Math.min(1, i / 4)),
+          0.003,
+          '#2b2116'
+        ),
+        arcShadowMat
+      );
+      shadow.renderOrder = 3;
+      preview.add(shadow);
+    }
+    if (cut > 0) {
+      const roll = [landAt, ...path.slice(landing + 1)];
+      let total = 0;
+      for (let i = 1; i < roll.length; i++) total += Math.hypot(roll[i].x - roll[i - 1].x, roll[i].z - roll[i - 1].z);
+      const pts = [],
+        alphas = [];
+      let along = 0;
+      for (let i = 0; i < roll.length; i++) {
+        if (i) along += Math.hypot(roll[i].x - roll[i - 1].x, roll[i].z - roll[i - 1].z);
+        if (along > total * cut + 1e-6) break;
+        pts.push(roll[i]);
+        // A cut line fades over its last 60 cm, so the end does not look like a stop.
+        const left = total * cut - along;
+        alphas.push(cut < 1 ? Math.min(1, left / 0.6) : 1);
+      }
+      if (pts.length > 1) {
+        const edge = new T.Mesh(ribbon(pts, 0.046, alphas.map((a) => a * 0.45), 0.0035, '#2a2118'), lineEdgeMat);
+        edge.renderOrder = 4;
+        const line = new T.Mesh(ribbon(pts, 0.024, alphas, 0.0045, '#fff7e6'), lineMat);
+        line.renderOrder = 5;
+        preview.add(edge, line);
+      }
+    }
     const lr = area ? landArea : landRing;
-    lr.visible = !target;
+    lr.visible = !tir || area;
     lr.position.copy(v(landAt.x, 0, landAt.z));
     const end = path.at(-1);
-    stopRing.visible = stop && cut >= 1 && !target;
+    stopRing.visible = stop && cut >= 1 && !tir;
     stopRing.position.copy(v(end.x, 0, end.z));
-    if (target) {
-      aimRing.visible = true;
-      aimRing.position.copy(v(target.x, 0, target.z));
-    }
     invalidate();
   }
 
-  // ---------- The measure ----------
-  const tapes = [];
-  const tapeTex = tapeMap();
-  function label(text, colour) {
-    const t = texture(256, 96, (c, w, h) => {
-      c.fillStyle = colour;
-      c.beginPath();
-      c.roundRect(4, 8, w - 8, h - 16, 30);
-      c.fill();
-      c.lineWidth = 4;
-      c.strokeStyle = '#ffffff';
-      c.stroke();
-      c.fillStyle = '#ffffff';
-      c.font = 'bold 50px Segoe UI, Lexend, sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(text, w / 2, h / 2 + 2);
-    });
-    const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false }));
-    s.renderOrder = 6;
-    return s;
-  }
+  // ---------- The point and the measure ----------
+  const marksOf = [];
+  const tapes = new T.Group();
+  scene.add(tapes);
+  const tapeTex = texture(
+    512,
+    32,
+    (c, w, h) => {
+      c.fillStyle = '#ffe9a3';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = '#2a2116';
+      for (let i = 0; i < 50; i++) c.fillRect(i * (w / 50), 0, 2, i % 5 ? 10 : 20);
+    },
+    { repeat: true }
+  );
   function clearMeasure() {
-    for (const t of tapes.splice(0)) {
-      scene.remove(t);
-      t.traverse((o) => o.material?.map?.dispose?.());
+    for (const g of marksOf.splice(0)) {
+      scene.remove(g);
+      g.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
+    }
+    for (const t of [...tapes.children]) {
+      tapes.remove(t);
+      t.geometry.dispose();
+      t.material.map?.dispose();
+      t.material.dispose();
     }
     invalidate();
   }
-  // A tape from the cochonnet to each boule, edge to edge, with its length in a label above it.
-  function measure(list, c) {
+  // Rings round the boules: list [{ x, z, owner, first }]; tape: the tape from the cochonnet to each.
+  function measure(list, c, tape = false) {
     clearMeasure();
-    for (const { x, z, owner, cm } of list) {
-      const g = new T.Group();
-      const dx = x - c.x,
-        dz = z - c.z,
+    for (const b of list) {
+      const g = ring(R + (b.first ? 0.035 : 0.028), b.first ? 0.024 : 0.016, COLOURS[b.owner], '#ffffff', 0.9);
+      g.position.copy(v(b.x, 0, b.z));
+      g.visible = true;
+      marksOf.push(g);
+      if (!tape || !c) continue;
+      const dx = b.x - c.x,
+        dz = b.z - c.z,
         d = Math.hypot(dx, dz);
       const from = { x: c.x + (dx / d) * RC, z: c.z + (dz / d) * RC },
-        to = { x: x - (dx / d) * R, z: z - (dz / d) * R };
-      const len = Math.max(0.005, Math.hypot(to.x - from.x, to.z - from.z));
+        to = { x: b.x - (dx / d) * R, z: b.z - (dz / d) * R };
+      const l = Math.max(0.005, Math.hypot(to.x - from.x, to.z - from.z));
       const map = tapeTex.clone();
-      map.repeat.set(len / 0.5, 1);
+      map.repeat.set(l / 0.5, 1);
       map.needsUpdate = true;
-      const strip = mesh(new T.PlaneGeometry(len, 0.016), new T.MeshBasicMaterial({ map, depthTest: false }), g);
-      strip.renderOrder = 5;
+      const strip = new T.Mesh(new T.PlaneGeometry(l, 0.02), new T.MeshBasicMaterial({ map, depthTest: false, toneMapped: false }));
+      strip.renderOrder = 6;
       strip.rotation.set(-Math.PI / 2, 0, Math.atan2(to.z - from.z, to.x - from.x));
-      strip.position.copy(v((from.x + to.x) / 2, 0.012, (from.z + to.z) / 2));
-      const tag = label(cm + ' cm', COLOURS[owner]);
-      tag.position.copy(v((from.x + to.x) / 2, 0.09, (from.z + to.z) / 2));
-      tag.scale.set(0.2, 0.075, 1);
-      g.add(tag);
-      g.userData.tag = tag;
-      scene.add(g);
-      tapes.push(g);
+      strip.position.copy(v((from.x + to.x) / 2, 0.01, (from.z + to.z) / 2));
+      tapes.add(strip);
     }
     invalidate();
   }
+  // The cochonnet's marker, the same size on the screen from any distance: a soft red pennant with a
+  // white edge that points down at it, and a warm glow on the gravel round it.
+  const pin = new T.Sprite(
+    new T.SpriteMaterial({
+      map: texture(128, 128, (c, w, h) => {
+        const path = () => {
+          c.beginPath();
+          c.moveTo(w / 2, h - 10);
+          c.bezierCurveTo(w / 2 - 8, h - 30, w / 2 - 40, h - 52, w / 2 - 40, 48);
+          c.arc(w / 2, 48, 40, Math.PI, 0);
+          c.bezierCurveTo(w / 2 + 40, h - 52, w / 2 + 8, h - 30, w / 2, h - 10);
+          c.closePath();
+        };
+        c.shadowColor = 'rgba(30,20,10,.45)';
+        c.shadowBlur = 8;
+        c.shadowOffsetY = 3;
+        path();
+        c.fillStyle = '#ffffff';
+        c.fill();
+        c.shadowColor = 'transparent';
+        c.save();
+        c.translate(w / 2, 60);
+        c.scale(0.78, 0.78);
+        c.translate(-w / 2, -60);
+        path();
+        const g = c.createLinearGradient(0, 10, 0, h);
+        g.addColorStop(0, '#e8553a');
+        g.addColorStop(1, '#b52a17');
+        c.fillStyle = g;
+        c.fill();
+        c.restore();
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(w / 2, 50, 13, 0, Math.PI * 2);
+        c.fill();
+      }),
+      // Hidden behind Marius when he stands in front of it, never behind the gravel.
+      depthTest: true,
+      transparent: true,
+      toneMapped: false
+    })
+  );
+  pin.center.set(0.5, 0);
+  pin.renderOrder = 8;
+  pin.visible = false;
+  scene.add(pin);
+  const glow = mesh(new T.CircleGeometry(0.1, 32), new T.MeshBasicMaterial({ map: soft(255, 150, 80, 0.75), transparent: true, depthWrite: false, toneMapped: false }));
+  glow.rotation.x = -Math.PI / 2;
+  glow.visible = false;
+  function placePin() {
+    const b = bodies.get(0);
+    if (!pin.visible || !b) return;
+    glow.position.set(b.m.position.x, 0.003, b.m.position.z);
+    glow.scale.setScalar(Math.max(1, (18 * pixels(b.m.position)) / 0.1));
+    const k = pixels(b.m.position);
+    pin.position.set(b.m.position.x, b.m.position.y + RC + 5 * k, b.m.position.z);
+    pin.scale.set(32 * k, 32 * k, 1);
+  }
 
-  // ---------- Cameras ----------
-  // The aim view: from behind the circle, at the height of a standing man's eyes, the terrain running
-  // away to the far board. The view of the jeu, in the corner and after each throw: just behind and
-  // above the cochonnet, so the boules around it read large.
-  let head = { x: 0, z: 8 };
-  const aimEye = () => v(0, 1.75, -1.4),
-    aimLook = () => v(head.x * 0.6, 0, head.z + 0.6);
-  // The lens of the aim view frames the gravel from 3.6 m before the cochonnet to as far behind it, so
-  // the jeu reads as large as a real eye sees it when it looks there.
-  function aimFov() {
-    const eye = aimEye(),
-      a = aimLook().sub(eye).normalize(),
-      b = v(0, 0, Math.max(2.5, head.z - 3.6)).sub(eye).normalize();
-    return 2 * T.MathUtils.radToDeg(Math.acos(T.MathUtils.clamp(a.dot(b), -1, 1)));
+  // ---------- The camera ----------
+  let shot = D.aimShot({ cochonnet: null, boules: [] }, 1.5);
+  let framing = { kind: 'aim', m: { cochonnet: null, boules: [] }, extra: [] };
+  let nudge = 0;
+  const aspect = () => Math.max(0.3, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+  function frameOf(f) {
+    return f.kind === 'jeu' ? D.jeuShot(f.m, aspect()) : D.aimShot(f.m, aspect(), f.extra);
   }
-  const headEye = (h = head, far = 1.7) => v(h.x, far * 0.78, h.z - far),
-    headLook = (h = head) => v(h.x, 0, h.z + 0.25);
-  let headFar = 1.7;
-  // How far the view of the jeu stands back: enough to keep in view the boules within two metres of
-  // the cochonnet.
-  function farFor(h, list) {
-    let reach = 0.35;
-    for (const b of list) {
-      const d = Math.hypot(b.x - h.x, b.z - h.z);
-      if (d < 2) reach = Math.max(reach, d + 0.15);
-    }
-    return Math.min(3.2, 0.6 + reach * 1.1);
-  }
-  function frameHead(list) {
-    headFar = farFor(head, list);
-  }
-  function cameraAt(cam, eye, look, fov) {
-    cam.position.copy(eye);
-    cam.lookAt(look);
-    cam.fov = fov;
-    cam.updateProjectionMatrix();
-  }
-  let view = 'aim';
-  function setCamera(k = view === 'head' ? 1 : 0) {
-    const eye = aimEye().lerp(headEye(head, headFar), k),
-      look = aimLook().lerp(headLook(), k);
-    cameraAt(camera, eye, look, T.MathUtils.lerp(aimFov(), 40, k));
-    cameraAt(headCam, headEye(head, headFar), headLook(), 40);
+  function applyShot(s) {
+    camera.position.copy(vA(s.eye));
+    // A heavy hit nudges the view by a centimetre, gone in 150 ms.
+    if (nudge > 0) camera.position.y += Math.sin(nudge * 60) * 0.01 * (nudge / 0.15);
+    camera.fov = s.fov;
+    camera.aspect = aspect();
+    camera.lookAt(vA(s.look));
+    camera.updateProjectionMatrix();
   }
 
   // ---------- Drawing ----------
+  // quality: what this PC can afford. A laptop that draws too slowly loses the breeze, then the shadow
+  // map, then pixels.
+  const quality = { shadows: true, breeze: !reduced(), ratio };
   let pending = 0,
-    insetBox = null;
+    slow = 0,
+    frames = 0,
+    drawMs = 0;
+  const times = [];
+  function degrade() {
+    if (quality.breeze) quality.breeze = false;
+    else if (quality.shadows) {
+      quality.shadows = false;
+      renderer.shadowMap.enabled = false;
+      for (const b of bodies.values()) b.sun.visible = true;
+      for (const m of [gravelMat, squareMat, oakMat, barkMat, iron, steel.you, steel.cpu, redWood]) m.needsUpdate = true;
+    } else if (ratio > 1) {
+      ratio = quality.ratio = 1;
+      renderer.setPixelRatio(1);
+      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    }
+  }
   function draw() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setViewport(0, 0, w, h);
-    renderer.setScissorTest(false);
-    // The labels of the measure always face the camera that draws them.
+    if (envDirty && gravelMat.map) refreshEnv();
+    applyShot(shot);
+    sizeMarks();
+    placePin();
+    const t0 = performance.now();
     renderer.render(scene, camera);
-    if (!inset || inset.hidden || view === 'head') return;
-    const box = insetBox;
-    headCam.aspect = box.w / box.h;
-    headCam.updateProjectionMatrix();
-    const y = h - box.top - box.h;
-    renderer.setViewport(box.left, y, box.w, box.h);
-    renderer.setScissor(box.left, y, box.w, box.h);
-    renderer.setScissorTest(true);
-    renderer.render(scene, headCam);
-    renderer.setScissorTest(false);
+    const dt = performance.now() - t0;
+    frames++;
+    drawMs += dt;
+    times.push(dt);
+    if (times.length > 120) times.shift();
+    if (dt > 28 && ++slow > 24) {
+      slow = 0;
+      degrade();
+    }
   }
   function invalidate() {
     if (!pending)
@@ -654,180 +1314,278 @@ export function createScene(canvas, inset) {
         draw();
       });
   }
-  // The inset of the jeu: in the top right corner, 40 % of the stage, from 180 to 420 px wide, with a
-  // caption under its picture. It hides on a narrow stage, where the camera goes to the jeu instead.
-  function layoutInset() {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (!inset) return;
-    inset.hidden = w < 420 || h < 200 || view === 'head' || !show.cochonnet;
-    if (inset.hidden) return;
-    const iw = Math.round(Math.min(420, Math.max(180, w * 0.4))),
-      ih = Math.round(Math.min(h * 0.62, iw * 0.72));
-    inset.style.width = iw + 'px';
-    inset.style.height = ih + 'px';
-    const caption = inset.querySelector('span')?.offsetHeight ?? 26;
-    insetBox = { left: w - 8 - iw + 2, top: 8 + 2, w: iw - 4, h: ih - caption - 4 };
-  }
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    layoutInset();
-    setCamera(active ? undefined : view === 'head' ? 1 : 0);
+    if (!moving) shot = frameOf(framing);
     draw();
   }
   new ResizeObserver(resize).observe(canvas);
 
+  // ---------- The breeze ----------
+  // For a minute after each action, the leaves and their shade stir very gently, 12 frames a second.
+  let breezeUntil = 0,
+    breezeTimer = 0;
+  function breeze() {
+    if (!quality.breeze || reduced()) return;
+    breezeUntil = performance.now() + BREEZE.minutes * 60000;
+    if (!breezeTimer) breezeTimer = setTimeout(stir, 1000 / BREEZE.fps);
+  }
+  function stir() {
+    breezeTimer = 0;
+    const now = performance.now();
+    if (!quality.breeze || now > breezeUntil || reduced()) return;
+    setWind(now / 1000);
+    if (!moving && !document.hidden) invalidate();
+    breezeTimer = setTimeout(stir, 1000 / BREEZE.fps);
+  }
+  function setWind(t) {
+    shared.uTime.value = t % 1000;
+    shared.uSway.value.set(Math.sin(t * 0.7) * BREEZE.shade, Math.cos(t * 0.5) * BREEZE.shade);
+  }
+  addEventListener('pointerdown', breeze, { passive: true });
+
   // ---------- What lies on the terrain ----------
-  const show = { cochonnet: null };
-  let active = false;
+  let moving = false,
+    cochonnet = null,
+    glideId = 0;
   // Puts every body at rest where the game says: { cochonnet, boules: [{ id, owner, x, z, dead }] }.
-  function setState(m, { holder = null, near = null } = {}) {
+  function setState(m) {
     const keep = new Set();
-    show.cochonnet = m.cochonnet && !m.cochonnet.dead ? m.cochonnet : null;
-    if (show.cochonnet) {
-      const c = bodyOf(0, null);
-      place(c, show.cochonnet.x, RC, show.cochonnet.z);
+    cochonnet = m.cochonnet && !m.cochonnet.dead ? m.cochonnet : null;
+    if (cochonnet) {
+      place(bodyOf(0, null), cochonnet.x, RC, cochonnet.z);
       keep.add(0);
-      head = { x: show.cochonnet.x, z: show.cochonnet.z };
-      glow.visible = true;
-      glow.position.copy(v(head.x, 0.003, head.z));
-    } else glow.visible = false;
+      glow.visible = pin.visible = true;
+      aimSun(cochonnet.x, cochonnet.z);
+    } else glow.visible = pin.visible = false;
     for (const b of m.boules) {
       if (b.dead) continue;
-      const body = bodyOf(b.id, b.owner);
-      place(body, b.x, R, b.z);
+      place(bodyOf(b.id, b.owner), b.x, R, b.z);
       keep.add(b.id);
     }
     for (const id of [...bodies.keys()]) if (!keep.has(id)) drop(id);
-    frameHead(m.boules.filter((b) => !b.dead));
-    pointRing.visible = !!(holder && near != null && bodies.get(near));
-    if (pointRing.visible) {
-      const b = m.boules.find((x) => x.id === near);
-      pointRing.position.copy(v(b.x, 0, b.z));
-      for (const r of pointRing.children) if (r.material.color.getHexString() !== '1d2125') r.material.color.set(COLOURS[holder]);
-    }
-    layoutInset();
-    setCamera();
     invalidate();
   }
-  function setView(name) {
-    view = name;
-    layoutInset();
-    setCamera();
-    canvas.dataset.phase = name;
-    invalidate();
+  // The camera to the aim of a mène, or down to its jeu: kind 'aim' or 'jeu'. Eased, at a calm pace.
+  // keep: stay still while the points are already well in view, so the place he clicked does not slide.
+  function frame(kind, m, extra = [], keep = false) {
+    framing = { kind, m, extra };
+    breeze();
+    if (
+      keep &&
+      !moving &&
+      extra.every((p) => {
+        const q = D.project(shot, aspect(), [p.x, 0, p.z]);
+        return q.z > 0 && Math.abs(q.x) < 0.88 && Math.abs(q.y) < 0.88;
+      })
+    )
+      return Promise.resolve();
+    return glideTo(frameOf(framing));
   }
-  // A glide of the camera from one view to the other.
-  function glide(to, ms = 800) {
-    if (reduced() || view === to) {
-      setView(to);
+  function glideTo(to, min = 1.4) {
+    const id = ++glideId;
+    if (reduced() || moving) {
+      if (!moving) shot = to;
+      invalidate();
       return Promise.resolve();
     }
-    const from = view === 'head' ? 1 : 0,
-      k1 = to === 'head' ? 1 : 0;
-    view = to;
-    layoutInset();
+    const from = shot,
+      ms = D.moveTime(from, to, min) * 1000;
+    if (D.turnOf(from, to) < 0.05 && Math.hypot(from.eye[0] - to.eye[0], from.eye[1] - to.eye[1], from.eye[2] - to.eye[2]) < 0.01) {
+      shot = to;
+      invalidate();
+      return Promise.resolve();
+    }
+    canvas.dataset.phase = 'glide';
     const start = performance.now();
     return new Promise((resolve) => {
       function tick(now) {
-        const k = Math.min(1, (now - start) / ms),
-          e = k * k * (3 - 2 * k);
-        setCamera(from + (k1 - from) * e);
+        if (id !== glideId) return resolve();
+        const k = Math.min(1, (now - start) / ms);
+        shot = D.blend(from, to, D.ease(k));
         draw();
         if (k < 1) requestAnimationFrame(tick);
         else {
-          canvas.dataset.phase = to;
+          canvas.dataset.phase = 'still';
           resolve();
         }
       }
       requestAnimationFrame(tick);
     });
   }
-  // Plays a throw: ids name the bodies in the order of the frames, owners their players. The camera
-  // follows the boule from the circle, then settles on the jeu. sound(name) plays the events.
-  function animate(sim, ids, owners, sound = () => {}) {
+  // Plays a throw. ids name the bodies in the order of the frames, owners their players, after the mène
+  // as it lies after the throw. sound(name, info) plays the events: 'land', 'hit', 'board', and 'roll'
+  // with the speed of the fastest body on the ground at every frame. rest() is called once everything has
+  // stopped, before the camera comes down onto the jeu. who: 'cpu' shows Marius in the circle.
+  const AIR_SPIN = { roulette: 0.5, demi: -1.5, plombee: -3, tir: -1, cochonnet: -1.5 };
+  // The length of the furrow per style, in metres (GPT-6.2 Astra and Sol).
+  const FURROW = { roulette: 0.05, demi: 0.14, plombee: 0.06, tir: 0.16, cochonnet: 0.05 };
+  function animate(sim, ids, owners, after, { sound = () => {}, rest = () => {}, style = 'demi', who = null } = {}) {
     clearPreview();
     clearMeasure();
-    pointRing.visible = false;
-    const thrown = ids.at(-1);
+    glideId++;
     const items = ids.map((id, i) => bodyOf(id, owners[i]));
-    active = true;
-    view = 'follow';
-    layoutInset();
-    const frames = sim.frames,
-      end = frames.at(-1).t;
-    const events = sim.events.slice();
-    // Where the camera ends: the view of the jeu as it lies after the throw.
-    const c = sim.bodies.find((b) => b.id === 0);
-    const target = c && !c.dead ? { x: c.x, z: c.z } : head,
-      targetFar = farFor(target, sim.bodies.filter((b) => b.id && !b.dead));
-    const landing = sim.events.find((e) => e.type === 'land' && e.id === thrown)?.t ?? end;
+    const k = items.length - 1;
+    const thrownStyle = ids[k] === 0 ? 'cochonnet' : style;
+    // The marker waits for the cochonnet to land when it is the one thrown.
+    if (ids[k] === 0) pin.visible = glow.visible = false;
+    const frames = sim.frames;
+    const final = after.cochonnet && !after.cochonnet.dead ? after : { ...after, cochonnet: null };
+    framing = { kind: 'jeu', m: final, extra: [] };
+    const firstLand = sim.events.find((x) => x.type === 'land' && x.id === ids[k]);
+    const dirOf = (e) => {
+      const i = Math.min(frames.length - 1, Math.round(e.t * 60) + 1),
+        p = frames[Math.max(0, i - 2)].b[k],
+        q = frames[i].b[k];
+      const d = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1;
+      return [(q[0] - p[0]) / d, (q[2] - p[2]) / d];
+    };
+    const furrow = (e) => {
+      const dir = dirOf(e);
+      if (thrownStyle === 'plombee') mark(e.x, e.z, 0.06, 0.09, dir, true);
+      else mark(e.x, e.z, FURROW[thrownStyle] ?? 0.1, e.id === 0 ? 0.035 : 0.06, dir);
+    };
     if (reduced()) {
       const last = frames.at(-1).b;
-      items.forEach((b, i) => place(b, ...last[i]));
-      active = false;
-      head = target;
-      headFar = targetFar;
-      setView('head');
+      items.forEach((b, i) => place(b, last[i][0], last[i][1], last[i][2]));
+      if (firstLand) furrow(firstLand);
+      shot = frameOf(framing);
+      aimSun(last[k][0], last[k][2]);
+      sound('land', { speed: firstLand?.speed ?? 3, style: thrownStyle, id: ids[k] });
+      rest();
+      invalidate();
       return Promise.resolve();
     }
-    const start = performance.now();
-    let prev = frames[0].b;
+    const plan = D.throwPlan(sim, k, ids.map(D.radiusOf), shot, final, aspect(), who);
+    moving = true;
     canvas.dataset.phase = 'throw';
+    const events = sim.events.slice();
+    const landed = new Set();
+    const airSpin = AIR_SPIN[thrownStyle] ?? -1.5;
+    let prevT = 0,
+      late = 0,
+      rested = false;
+    items.forEach((b, i) => place(b, frames[0].b[i][0], frames[0].b[i][1], frames[0].b[i][2]));
+    items[k].m.visible = false;
+    items[k].sh.visible = items[k].sun.visible = false;
+    const start = performance.now();
+    let last = start;
     return new Promise((resolve) => {
       function tick(now) {
-        const t = Math.min(end, (now - start) / 1000);
-        let i = Math.min(frames.length - 2, Math.max(0, Math.floor(t * 60)));
-        while (i < frames.length - 2 && frames[i + 1].t < t) i++;
+        const t = Math.min(plan.total, (now - start) / 1000),
+          dt = Math.min(0.1, (now - last) / 1000);
+        // The time between two frames is what he sees: under 22 frames a second for 20 frames, this PC
+        // gets a lighter picture (the time spent in render() alone misses the GPU's own work).
+        if (now - last > 45 && ++late > 20) {
+          late = 0;
+          degrade();
+        }
+        last = now;
+        const tp = Math.max(0, Math.min(sim.time, t - plan.lead));
+        // The boule shows in the hand a moment before it leaves.
+        const shown = t >= plan.lead - 0.05;
+        items[k].m.visible = items[k].sh.visible = shown;
+        items[k].sun.visible = shown && !quality.shadows;
+        let i = Math.min(frames.length - 2, Math.max(0, Math.floor(tp * 60)));
+        while (i < frames.length - 2 && frames[i + 1].t < tp) i++;
+        while (i > 0 && frames[i].t > tp) i--;
         const a = frames[i].b,
           b = frames[i + 1].b,
-          f = Math.min(1, Math.max(0, (t - frames[i].t) / (frames[i + 1].t - frames[i].t || 1)));
-        items.forEach((body, k) => {
-          const x = a[k][0] + (b[k][0] - a[k][0]) * f,
-            y = a[k][1] + (b[k][1] - a[k][1]) * f,
-            z = a[k][2] + (b[k][2] - a[k][2]) * f;
-          const was = prev[k];
-          if (y < body.r + 0.01) roll(body, x - was[0], z - was[2]);
-          else if (k === items.length - 1) body.m.rotation.x += 0.04;
-          place(body, x, y, z);
-          prev[k] = [x, y, z];
+          f = Math.min(1, Math.max(0, (tp - frames[i].t) / (frames[i + 1].t - frames[i].t || 1)));
+        const step = tp - prevT;
+        let fastest = 0;
+        items.forEach((body, n) => {
+          const at = (j) => a[n][j] + (b[n][j] - a[n][j]) * f;
+          const x = at(0),
+            y = at(1),
+            z = at(2);
+          body.shake = Math.max(0, body.shake - dt);
+          const air = y > body.r + 0.004;
+          if (air) {
+            // In flight: the spin of the style, round the axis across its way.
+            const vx = b[n][0] - a[n][0],
+              vz = b[n][2] - a[n][2],
+              l = Math.hypot(vx, vz) || 1,
+              q = 2 * Math.PI * body.r * (n === k ? airSpin : 0);
+            spin(body, (vx / l) * q, (vz / l) * q, step);
+          } else {
+            const qx = a[n][3] ?? 0,
+              qz = a[n][4] ?? 0;
+            spin(body, qx + ((b[n][3] ?? 0) - qx) * f, qz + ((b[n][4] ?? 0) - qz) * f, step);
+            if (step > 0) fastest = Math.max(fastest, Math.hypot(b[n][0] - a[n][0], b[n][2] - a[n][2]) / (frames[i + 1].t - frames[i].t || 1));
+          }
+          // The plombée beds in: 2 mm into the gravel where it settles (GPT-6.2 Sol).
+          const bed = n === k && thrownStyle === 'plombee' && !air && firstLand && tp > firstLand.t ? 0.002 : 0;
+          place(body, x, y - bed, z);
         });
-        while (events.length && events[0].t <= t) {
+        prevT = tp;
+        if (t >= plan.lead) sound('roll', { speed: fastest });
+        while (events.length && events[0].t <= tp && t >= plan.lead) {
           const e = events.shift();
-          if (e.type === 'land') sound(e.id === 0 ? 'land-c' : 'land');
-          else if (e.type === 'hit' && e.speed > 0.25) sound(e.a === 0 || e.b === 0 ? 'tick' : 'clack');
-          else if (e.type === 'board') sound('board');
+          if (e.type === 'land') {
+            const first = !landed.has(e.id);
+            sound('land', { speed: e.speed, style: e.id === ids[k] ? thrownStyle : 'demi', id: e.id, again: !first });
+            if (first) {
+              landed.add(e.id);
+              const s = Math.min(1, e.speed / 8);
+              puff(e.x, e.z, e.id === 0 ? s * 0.4 : s, dirOf(e), e.id !== 0);
+              furrow(e);
+            }
+          } else if (e.type === 'hit' && e.speed > 0.2) {
+            sound('hit', { speed: e.speed, wood: e.a === 0 || e.b === 0 });
+            // The struck body trembles; a hard hit lifts a little dust and nudges the view.
+            const struck = items.find((x) => x.id === e.b) ?? items.find((x) => x.id === e.a);
+            if (struck) {
+              struck.shake = 0.06;
+              struck.shakeAmp = Math.min(0.0015, 0.0006 * e.speed);
+              const sx = struck.m.position.x - e.x,
+                sz = -struck.m.position.z - e.z,
+                l = Math.hypot(sx, sz) || 1;
+              struck.shakeDir = [sx / l, sz / l];
+            }
+            if (e.speed > 1) puff(e.x, e.z, Math.min(0.5, e.speed / 8), [0, 1], false);
+            if (e.speed > 2.5 && !(e.a === 0 || e.b === 0)) nudge = 0.15;
+          } else if (e.type === 'board') sound('board', { speed: 1 });
         }
-        // The camera: it turns to follow the boule in its flight, then comes down onto the jeu.
-        const ball = prev[items.length - 1];
-        const smooth = (k) => {
-          k = Math.min(1, Math.max(0, k));
-          return k * k * (3 - 2 * k);
-        };
-        const sweep = smooth((t - 0.2) / (landing + 1.2)),
-          follow = 0.7 * (1 - smooth((t - landing) / 0.9));
-        const eye = aimEye().lerp(headEye(target, targetFar), sweep);
-        const look = aimLook()
-          .lerp(headLook(target), sweep)
-          .lerp(v(ball[0], ball[1], ball[2]), follow);
-        cameraAt(camera, eye, look, T.MathUtils.lerp(aimFov() + 16 * follow, 40, sweep));
+        nudge = Math.max(0, nudge - dt);
+        // The small shadow map follows the thrown body.
+        const tb = items[k].m.position;
+        aimSun(tb.x, -tb.z);
+        const dusty = stepDust(dt);
+        showHalo(items[k], shown && t < plan.lead + sim.time + 0.2);
+        shot = plan.at(t);
+        applyShot(shot);
+        // Marius: crouched until 0.3 s before the boule leaves, his arm up as it leaves, then he fades.
+        if (who === 'cpu') {
+          const rel = t - plan.lead;
+          showMarius(Math.min(1, Math.max(0, (rel + 0.25) / 0.25)), rel < 1.2 ? Math.min(1, t / 0.4) : Math.max(0, 1 - (rel - 1.2) / 0.6));
+        } else showMarius(0, 0);
         draw();
-        if (t < end) requestAnimationFrame(tick);
+        if (!rested && t >= plan.end) {
+          rested = true;
+          canvas.dataset.phase = 'rest';
+          sound('roll', { speed: 0 });
+          rest();
+        } else if (!rested && t >= plan.lead) canvas.dataset.phase = 'fly';
+        if (t < plan.total || dusty) requestAnimationFrame(tick);
         else {
-          active = false;
-          head = target;
-          headFar = targetFar;
-          view = 'head';
-          canvas.dataset.phase = 'head';
-          setCamera(1);
+          moving = false;
+          halo.visible = false;
+          showMarius(0, 0);
+          canvas.dataset.phase = 'still';
+          if (!rested) rest();
+          sound('roll', { speed: 0 });
+          shot = frameOf(framing);
+          const c = final.cochonnet;
+          if (c) aimSun(c.x, c.z);
+          breeze();
           draw();
           resolve();
         }
       }
-      prev = frames[0].b.map((p) => [...p]);
       requestAnimationFrame(tick);
     });
   }
@@ -840,15 +1598,17 @@ export function createScene(canvas, inset) {
       invalidate();
       return Promise.resolve();
     }
-    for (const b of list) b.m.material = b.m.material.clone();
-    for (const b of list) b.m.material.transparent = true;
+    for (const b of list) {
+      b.m.material = b.m.material.clone();
+      b.m.material.transparent = true;
+    }
     const start = performance.now();
     return new Promise((resolve) => {
       function tick(now) {
         const k = Math.min(1, (now - start) / 700);
         for (const b of list) {
           b.m.material.opacity = 1 - k;
-          b.sh.material.opacity = 1 - k;
+          b.sh.material.opacity = b.sun.material.opacity = 1 - k;
         }
         draw();
         if (k < 1) requestAnimationFrame(tick);
@@ -861,15 +1621,114 @@ export function createScene(canvas, inset) {
       requestAnimationFrame(tick);
     });
   }
-  // Where a body is drawn, in css pixels of the canvas, for the tests.
+  // The umpire puts the cochonnet back where it counts: it slides there in half a second.
+  function slide(id, x, z) {
+    const b = bodies.get(id);
+    if (!b) return Promise.resolve();
+    const from = { x: b.m.position.x, z: -b.m.position.z };
+    if (reduced() || Math.hypot(from.x - x, from.z - z) < 0.002) {
+      place(b, x, b.r, z);
+      invalidate();
+      return Promise.resolve();
+    }
+    const start = performance.now();
+    return new Promise((resolve) => {
+      function tick(now) {
+        const k = D.ease((now - start) / 600);
+        place(b, from.x + (x - from.x) * k, b.r, from.z + (z - from.z) * k);
+        draw();
+        if (k < 1) requestAnimationFrame(tick);
+        else resolve();
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // ---------- The mouse, and the tests ----------
+  const ray = new T.Raycaster(),
+    ndc = new T.Vector2(),
+    ground = new T.Plane(new T.Vector3(0, 1, 0), 0),
+    hit = new T.Vector3();
+  // The point of the gravel under a click, in engine metres, or null off the ground.
+  function pick(clientX, clientY) {
+    const r = canvas.getBoundingClientRect(),
+      z = window.Zoom ? Zoom.z() : 1;
+    const x = (clientX - r.left) / z,
+      y = (clientY - r.top) / z;
+    applyShot(shot);
+    ndc.set((2 * x) / canvas.clientWidth - 1, 1 - (2 * y) / canvas.clientHeight);
+    ray.setFromCamera(ndc, camera);
+    if (!ray.ray.intersectPlane(ground, hit)) return null;
+    return { x: hit.x, z: -hit.z };
+  }
+  // Where a point of the terrain is in the window, in the coordinates of a click.
+  function client(x, z, y = 0) {
+    applyShot(shot);
+    const p = v(x, y, z).project(camera),
+      r = canvas.getBoundingClientRect(),
+      k = window.Zoom ? Zoom.z() : 1;
+    return { x: r.left + ((1 + p.x) * canvas.clientWidth * k) / 2, y: r.top + ((1 - p.y) * canvas.clientHeight * k) / 2 };
+  }
+  // Where a body is drawn, in CSS pixels of the canvas, for the tests.
   function bodyAt(id) {
     const b = bodies.get(id);
     if (!b) return null;
+    applyShot(shot);
     const p = b.m.position.clone().project(camera);
     return { x: ((1 + p.x) * canvas.clientWidth) / 2, y: ((1 - p.y) * canvas.clientHeight) / 2 };
   }
-  setCamera(0);
+  // How many CSS pixels of the canvas 10 cm of gravel take at a point, across and along the terrain.
+  function scale(x, z) {
+    const a = client(x, z),
+      b = client(x + 0.1, z),
+      c = client(x, z + 0.1),
+      k = window.Zoom ? Zoom.z() : 1;
+    return { across: Math.hypot(b.x - a.x, b.y - a.y) / k, along: Math.hypot(c.x - a.x, c.y - a.y) / k };
+  }
   resize();
-  canvas.dataset.phase = 'aim';
-  return { setState, setView, glide, preview, clearPreview, animate, measure, clearMeasure, fadeOut, bodyAt, redraw: invalidate, gap };
+  canvas.dataset.phase = 'still';
+  breeze();
+  return {
+    setState,
+    frame,
+    showPreview,
+    clearPreview,
+    animate,
+    measure,
+    clearMeasure,
+    clearMarks,
+    fadeOut,
+    slide,
+    pick,
+    client,
+    bodyAt,
+    scale,
+    aspect,
+    shot: () => shot,
+    // What the preview shows, for the tests.
+    previewShown: () => shown,
+    // How this PC draws: the quality kept, and the time of the recent frames in milliseconds.
+    quality: () => ({ ...quality, frames, meanMs: frames ? drawMs / frames : 0, recent: [...times] }),
+    // For the tests: show one shot of the camera; draw n frames now and say how long they took.
+    setShot(s) {
+      shot = s;
+      draw();
+    },
+    bench(n = 30) {
+      const gl = renderer.getContext(),
+        px = new Uint8Array(4),
+        list = [];
+      for (let i = 0; i < n; i++) {
+        setWind(i * 0.1);
+        const t0 = performance.now();
+        draw();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        list.push(performance.now() - t0);
+      }
+      return list;
+    },
+    redraw: invalidate,
+    // For checks by hand in the console.
+    three: { scene, renderer, camera, steel, envMap: () => envMap }
+  };
 }

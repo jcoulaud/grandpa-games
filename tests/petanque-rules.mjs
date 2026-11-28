@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../public/petanque/engine.js';
+import * as D from '../public/petanque/director.js';
 
 const launch = (style, z, x = 0, id = 1) => E.launchOf({ kind: style === 'cochonnet' ? 'cochonnet' : 'boule', style, aim: { x, z }, id, who: 'you' });
 const mene = (boules, cochonnet = { x: 0, z: 8 }, left = { you: 0, cpu: 0 }, last = 'cpu') => ({
@@ -169,8 +170,11 @@ test('the hint and Marius only choose legal throws, and the hint never shoots at
 });
 
 test('a finished game cannot be taken back, so its win counts once, also when Marius throws last', () => {
-  // Facile, seed 20, the default throw each time: he wins 7 to 1 on Marius's last throw.
+  // Facile, seed 20, the default throw each time, with the hand of a save from before 2026-11-28: he wins
+  // 7 to 1 on Marius's last throw.
   const g = E.fresh('facile', 0, 20);
+  delete g.h;
+  delete g.p;
   let last;
   while (E.turn(g)) {
     const t = E.turn(g);
@@ -203,4 +207,227 @@ test('each level of Marius beats the level below, and a steady player wins less 
   }
   console.log('A steady player wins', JSON.stringify(wins));
   assert.ok(wins.facile > wins.moyen && wins.moyen > wins.fort, JSON.stringify(wins));
+});
+
+test('the camera keeps the thrown boule in view through its flight and roll, and moves calmly', () => {
+  // Every throw of whole games at three levels, at the shapes of his laptop, the monitor and a phone.
+  let throws = 0,
+    worst = 0,
+    turnMax = 0,
+    speedMax = 0;
+  for (const aspect of [1.55, 2.1, 1.1]) {
+    for (const [level, seed] of [['facile', 3], ['moyen', 8], ['fort', 13]]) {
+      const g = E.fresh(level, 0, seed);
+      for (let guard = 0; E.turn(g) && guard < 26; guard++) {
+        const t = E.turn(g);
+        const before = E.situation(g).mene;
+        const c = t.who === 'cpu' ? E.cpuChoice(g) : t.kind === 'cochonnet' ? { aim: { x: 0, z: 6 + (guard % 9) * 0.5 } } : E.choiceFor(g, 'you', 'moyen');
+        const res = E.play(g, c, true);
+        g.ack = E.situation(g).menes.length;
+        const ids = t.kind === 'cochonnet' ? [0] : [...E.onTerrain(before).map((b) => b.id), before.boules.length + 1];
+        const plan = D.throwPlan(res.sim, ids.length - 1, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect);
+        const k = ids.length - 1,
+          dead = res.sim.events.find((e) => e.type === 'board' && e.id === ids[k])?.t ?? Infinity;
+        for (const f of res.sim.frames) {
+          if (f.t > dead) break;
+          const q = D.project(plan.at(plan.lead + f.t), aspect, f.b[k]);
+          assert.ok(q.z > 0, 'in front of the camera');
+          worst = Math.max(worst, Math.abs(q.x), Math.abs(q.y));
+        }
+        // While the bodies move, the camera turns and travels within the limits.
+        const from = Math.round(plan.lead / D.STEP) + 1,
+          to = Math.round((plan.lead + res.sim.time) / D.STEP);
+        for (let i = from; i < to && i < plan.track.length; i++) {
+          const a = plan.track[i - 1],
+            b = plan.track[i];
+          turnMax = Math.max(turnMax, D.turnOf(a, b) / D.STEP);
+          speedMax = Math.max(speedMax, Math.hypot(b.eye[0] - a.eye[0], b.eye[1] - a.eye[1], b.eye[2] - a.eye[2]) / D.STEP);
+        }
+        // It holds still for a second once everything stops, then comes down onto the jeu in 2 s or more.
+        assert.ok(plan.total - plan.end >= D.HOLD + 2 - 1e-6);
+        throws++;
+      }
+    }
+  }
+  console.log('camera:', throws, 'throws, the boule within', worst.toFixed(2), 'of the half-frame, turn', turnMax.toFixed(1), '°/s, travel', speedMax.toFixed(2), 'm/s');
+  assert.ok(throws > 150);
+  assert.ok(worst < 0.95, 'boule at ' + worst);
+  assert.ok(turnMax <= D.LIMITS.turn + 0.01, 'turn ' + turnMax);
+  assert.ok(speedMax <= D.LIMITS.speed * 1.6 + 0.01, 'travel ' + speedMax);
+});
+
+test('the aim view is close enough to click near the cochonnet, and the jeu view reads the boules large', () => {
+  const m = { cochonnet: { x: 0.2, z: 8 }, boules: [{ id: 1, owner: 'cpu', x: 0.5, z: 8.3 }] };
+  // 460 px of terrain high, as on his laptop: 10 cm of gravel near the cochonnet takes at least 8 px.
+  const px = (shot, aspect, p, q) => {
+    const a = D.project(shot, aspect, p),
+      b = D.project(shot, aspect, q);
+    return Math.hypot((a.x - b.x) * aspect, a.y - b.y) * 230;
+  };
+  const aim = D.aimShot(m, 1.55);
+  assert.ok(px(aim, 1.55, [0.2, 0, 8], [0.3, 0, 8]) > 8);
+  assert.ok(px(aim, 1.55, [0.2, 0, 8], [0.2, 0, 8.1]) > 6);
+  const jeu = D.jeuShot(m, 1.55);
+  assert.ok(px(jeu, 1.55, [0.2, 0, 8], [0.2 + 2 * E.R, 0, 8]) > 24, 'a boule in the jeu view');
+  // The aim of his turn also holds the gravel where a demi-portée lands, still with 4 px per 10 cm.
+  const shot = D.aimShot(m, 1.55, [{ x: 0, z: 4.4 }]);
+  const q = D.project(shot, 1.55, [0, 0, 4.4]);
+  assert.ok(Math.abs(q.x) < 0.8 && Math.abs(q.y) < 0.8);
+  assert.ok(px(shot, 1.55, [0.2, 0, 8], [0.3, 0, 8]) > 8);
+  assert.ok(px(shot, 1.55, [0.2, 0, 8], [0.2, 0, 8.1]) > 4);
+});
+
+test('his hand is steadier at the easier levels, the page shows the spread, and old saves keep their old hand', () => {
+  // On empty gravel, a demi-portée at 8 m: the mean miss grows with the level.
+  const miss = {};
+  for (const level of ['facile', 'moyen', 'fort']) {
+    const g = E.fresh(level, 0, 1);
+    let sum = 0;
+    for (let k = 0; k < 200; k++) {
+      const r = E.random(k + 1);
+      const b = E.simulate([], E.launchOf({ kind: 'boule', style: 'demi', aim: { x: 0, z: 8 }, id: 1, who: 'you' }, r, E.handOf(g, 'you')), r).bodies[0];
+      sum += Math.hypot(b.x, b.z - 8);
+    }
+    miss[level] = sum / 200;
+    const sp = E.spread(g, { style: 'demi', aim: { x: 0, z: 8 } });
+    assert.ok(sp.across > 0 && sp.along > sp.across);
+  }
+  console.log('mean miss of his demi-portée at 8 m', JSON.stringify(miss));
+  assert.ok(miss.facile < 0.2 && miss.facile < miss.moyen && miss.moyen < miss.fort, JSON.stringify(miss));
+  // A save without h replays with the old hand of 1.3, so it reaches the same state.
+  const old = E.fresh('facile', 0, 20);
+  delete old.h;
+  delete old.p;
+  E.play(old, { aim: { x: 0, z: 7.5 } });
+  E.play(old, { style: 'demi', aim: { x: 0, z: 7.5 } });
+  const back = E.restore(JSON.parse(JSON.stringify(old)), 5);
+  assert.equal(back.h, undefined);
+  assert.deepEqual(E.situation(back).mene.boules, E.situation(old).mene.boules);
+  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).h, 2);
+  // The cochonnet may go to a side, up to 1.2 m.
+  const g = E.fresh('facile', 0, 4);
+  E.play(g, { aim: { x: -0.8, z: 8 } });
+  assert.ok(E.situation(g).mene.cochonnet.x < -0.5);
+});
+
+test('a new game has the physics of p: 2, and a save without p replays with the old physics', () => {
+  assert.equal(E.fresh('moyen', 0, 3).p, 2);
+  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).p, 2);
+  // An old game, played with the old numbers, reads back to the same places.
+  const old = E.fresh('moyen', 0, 31);
+  delete old.p;
+  for (let i = 0; i < 6 && E.turn(old); i++) {
+    const t = E.turn(old);
+    E.play(old, t.who === 'cpu' ? E.cpuChoice(old) : t.kind === 'cochonnet' ? { aim: { x: 0, z: 8 } } : { style: 'roulette', aim: { x: 0.2, z: 8.2 } });
+  }
+  const back = E.restore(JSON.parse(JSON.stringify(old)), 5);
+  assert.equal(back.p, undefined);
+  assert.deepEqual(E.situation(back).mene, E.situation(old).mene);
+  // The same throws with the new physics land elsewhere: the two are really different.
+  const now = E.restore({ ...JSON.parse(JSON.stringify(old)), p: 2 }, 5);
+  assert.equal(now.p, 2);
+  assert.notDeepEqual(E.situation(now).mene.boules, E.situation(old).mene.boules);
+});
+
+test('with the new physics a demi-portée hops and skids, a plombée beds in, and the end of the roll is firm', () => {
+  const sim = (style, d, p = 2) => E.simulate([], E.launchOf({ kind: 'boule', style, aim: { x: 0, z: d }, id: 1 }, null, 1, p), null, true);
+  // The demi-portée: one hop of about a centimetre after it first lands.
+  const demi = sim('demi', 8);
+  const land = demi.events.find((e) => e.type === 'land');
+  const hop = Math.max(...demi.frames.filter((f) => f.t > land.t && f.t < land.t + 0.3).map((f) => f.b[0][1])) - E.R;
+  assert.ok(hop > 0.004 && hop < 0.02, 'hop ' + hop);
+  assert.equal(demi.events.filter((e) => e.type === 'land').length, 2);
+  // The plombée settles 15 to 65 cm past its first contact, at every length.
+  for (const d of [6, 8, 10]) {
+    const s = sim('plombee', d);
+    const run = s.bodies[0].z - s.events.find((e) => e.type === 'land').z;
+    assert.ok(run > 0.15 && run < 0.65, 'plombée ' + d + ' ' + run);
+  }
+  // The roll: the last 10 cm take less time than with a steady 0.9 m/s² (a firmer stop).
+  const end = (s) => {
+    const z = s.bodies[0].z,
+      f = s.frames.findLast((f) => z - f.b[0][2] > 0.1);
+    return s.time - f.t;
+  };
+  assert.ok(end(sim('roulette', 8)) < end(sim('roulette', 8, 1)), 'a firmer stop');
+  // The grooves turn with the roll the engine records: in a skid the roll is less than the speed.
+  const skid = demi.frames.find((f) => f.t > land.t + 0.15);
+  const [, , , qx, qz] = skid.b[0];
+  assert.ok(Math.hypot(qx, qz) > 0);
+});
+
+test('the sounds of the throw follow the boule: the roll is silent at rest and louder when faster', async () => {
+  const S = await import('../public/petanque/sounds.js');
+  assert.equal(S.rollGain(0), 0);
+  let last = 0;
+  for (const v of [0.1, 0.3, 0.6, 1, 2, 3, 5]) {
+    const g = S.rollGain(v);
+    assert.ok(g >= last && g <= 0.26, 'roll at ' + v);
+    last = g;
+  }
+  assert.ok(S.landGain(6) > S.landGain(2));
+  assert.ok(Math.abs(S.landGain(6, { again: true }) - S.landGain(6) * 0.2) < 1e-12);
+  assert.ok(S.landGain(6, { id: 0 }) < S.landGain(6));
+  assert.ok(S.hitGain(2.5) > S.hitGain(0.5));
+});
+
+test('no leaf, trunk or bench ever comes between the camera and the jeu, nor near the lens', async () => {
+  const G = await import('../public/petanque/grove.js');
+  const { clumps } = G.grove(),
+    props = G.props();
+  // Does the segment from a to b pass within r of the point c?
+  const near = (a, b, c, r) => {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+      w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const k = Math.max(0, Math.min(1, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1)));
+    return Math.hypot(w[0] - d[0] * k, w[1] - d[1] * k, w[2] - d[2] * k) < r;
+  };
+  let shots = 0,
+    worstLeaf = Infinity;
+  const check = (shot, targets, what) => {
+    shots++;
+    const eye = shot.eye;
+    for (const c of clumps) {
+      const alpha = G.leafAlpha(c, eye);
+      worstLeaf = Math.min(worstLeaf, alpha > 0 ? Math.hypot(c.x - eye[0], c.y - eye[1], c.z - eye[2]) - c.size / 2 : Infinity);
+      if (alpha <= 0) continue;
+      for (const t of targets) assert.ok(!near(eye, t, [c.x, c.y, c.z], c.size * 0.45), what + ': a clump of leaves hides ' + JSON.stringify(t));
+    }
+    for (const p of props) {
+      assert.ok(Math.hypot(eye[0] - p.x, eye[2] - p.z) > p.r + 0.5 || eye[1] > p.h + 0.5, what + ': the camera is in a tree or a bench');
+      for (const t of targets)
+        for (let y = 0.2; y < p.h; y += 0.4) assert.ok(!near(eye, t, [p.x, y, p.z], p.r), what + ': a trunk or a bench hides ' + JSON.stringify(t));
+    }
+  };
+  for (const aspect of [1.55, 2.1, 1.1, 0.6]) {
+    // The aim and the jeu of every cochonnet the game allows, with boules round it.
+    for (let z = 6; z <= 10; z += 0.5)
+      for (const x of [-1.5, -0.8, 0, 0.8, 1.5]) {
+        const m = { cochonnet: { x, z }, boules: [{ id: 1, owner: 'cpu', x: x + 0.6, z: z - 0.4 }, { id: 2, owner: 'you', x: x - 0.5, z: z + 0.7 }] };
+        const targets = [[x, 0.02, z], ...m.boules.map((b) => [b.x, E.R, b.z])];
+        check(D.aimShot(m, aspect, [{ x: x * 0.55, z: 0.3 + (z - 0.3) * 0.55 }]), targets, 'aim');
+        check(D.jeuShot(m, aspect), targets, 'jeu');
+      }
+    check(D.aimShot({ cochonnet: null, boules: [] }, aspect), [[0, 0, 8]], 'cochonnet');
+    // Every frame of the throws of whole games, his and Marius's.
+    for (const [level, seed] of [['facile', 3], ['fort', 13]]) {
+      const g = E.fresh(level, 0, seed);
+      for (let guard = 0; E.turn(g) && guard < 16; guard++) {
+        const t = E.turn(g);
+        const before = E.situation(g).mene;
+        const res = E.play(g, t.who === 'cpu' ? E.cpuChoice(g) : t.kind === 'cochonnet' ? { aim: { x: 0.6, z: 9 } } : E.choiceFor(g, 'you', 'moyen'), true);
+        g.ack = E.situation(g).menes.length;
+        const ids = t.kind === 'cochonnet' ? [0] : [...E.onTerrain(before).map((b) => b.id), before.boules.length + 1];
+        const plan = D.throwPlan(res.sim, ids.length - 1, ids.map(D.radiusOf), D.aimShot(before, aspect), res.mene, aspect, t.who);
+        for (let i = 0; i < plan.track.length; i += 6) {
+          const f = res.sim.frames[Math.max(0, Math.min(res.sim.frames.length - 1, Math.round((i * D.STEP - plan.lead) * 60)))];
+          const p = f.b[ids.length - 1];
+          check(plan.track[i], [[p[0], p[1], p[2]]], 'throw');
+        }
+      }
+    }
+  }
+  console.log('foliage:', shots, 'shots, the nearest leaf that shows is', worstLeaf.toFixed(2), 'm from the lens');
+  assert.ok(shots > 1000);
+  assert.ok(worstLeaf >= G.FADE.near);
 });

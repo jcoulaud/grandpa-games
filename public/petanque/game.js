@@ -1,5 +1,6 @@
 import * as E from './engine.js';
 import { createScene } from './scene.js';
+import { createSounds } from './sounds.js';
 const $ = (id) => document.getElementById(id),
   canvas = document.querySelector('canvas');
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -10,14 +11,17 @@ const THROW = 'cliquez sur « Lancer la boule ».',
   NEXT = 'Cliquez sur « Mène suivante ».',
   OVER = 'La partie est terminée : cliquez sur « Nouvelle partie ».',
   WAIT = NAME + ' joue. Attendez la fin de son lancer.';
-// Marius takes his time, so each throw can be followed.
-const PACE = { think: 1300, read: 2600, mine: 2200, measure: 2400 };
+// Marius takes his time, so each throw can be followed and read.
+const PACE = { think: 1100, read: 2200, mine: 1600 };
+// The corrections: 10 cm longer or shorter, 5 cm to a side, 2 cm for a tir.
+const STEP = { len: 0.1, side: 0.05, tir: 0.02 };
 let game,
   view,
   busy = false,
   stale = false,
   shot,
-  length = E.COCHONNET.start;
+  length = E.COCHONNET.start,
+  side = 0;
 addEventListener('gg-stale', () => {
   stale = true;
 });
@@ -27,24 +31,30 @@ const pending = () => sit().menes.length > (game.ack ?? 0) && !sit().over;
 const turn = () => E.turn(game);
 const myTurn = () => !!game && !pending() && turn()?.who === 'you';
 const blocked = () => busy || stale || !game || Kit.isOpen() || !myTurn();
-const fresh = () => ({ style: 'demi', dx: 0, dl: 0, ti: 0 });
+const ENDED = 'La mène est finie : cliquez sur « Mène suivante ».';
+// Every throw starts as a demi-portée aimed at the cochonnet: one click on « Lancer la boule » always plays.
+const fresh = () => ({ style: 'demi', aim: null, target: null, dx: 0 });
 
 // ---------- Words ----------
 const far = (d) => {
   const cm = Math.max(0, Math.round(d * 100));
   return cm < 100 ? cm + ' cm' : (Math.round(d * 100) / 100).toFixed(2).replace('.', ',') + ' m';
 };
+// Two distances that round to the same centimetre are told to the millimetre, so the words never
+// contradict who has the point.
+const fine = (d) => (Math.max(0, d) * 100).toFixed(1).replace('.', ',') + ' cm';
 const metres = (z) => String(z).replace('.', ',') + ' m';
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
-// The line of his turn: what to set, then what to click.
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// The line of his turn: what to do, then what to click.
 function next() {
   const t = turn();
   if (!t) return OVER;
   if (pending()) return NEXT;
   if (t.who !== 'you') return NAME + ' joue.';
-  if (t.kind === 'cochonnet') return 'À vous de lancer le cochonnet : réglez sa longueur, puis ' + COCHONNET;
+  if (t.kind === 'cochonnet') return 'À vous de lancer le cochonnet : cliquez sur le terrain pour sa longueur, puis ' + COCHONNET;
   const left = mene().left.you;
-  return (left === 3 ? 'Choisissez votre lancer, puis ' : 'Encore ' + plural(left, 'boule') + ' : ') + THROW;
+  return (left === 3 ? 'Cliquez sur le terrain là où la boule doit s’arrêter, puis ' : 'Encore ' + plural(left, 'boule') + ' : visez sur le terrain, puis ') + THROW;
 }
 
 // ---------- Saves ----------
@@ -55,7 +65,6 @@ async function save() {
   if (!ok && !stale) Kit.say('La partie ne peut pas être enregistrée sur cet appareil.');
   return ok;
 }
-
 // Saves after a throw. A throw that ends the game with his win, his own or Marius's last one, counts the
 // win in the statistics once.
 function saveAndReport(res) {
@@ -67,69 +76,92 @@ function saveAndReport(res) {
   });
 }
 
-// ---------- His throw ----------
-// The other player's boules he can shoot, nearest the cochonnet first.
+// ---------- His aim ----------
+const HAND = 0.3;
+// Marius's boules he can shoot, nearest the cochonnet first.
 function targets() {
   const m = mene();
-  if (game.level === 'facile' || !m.cochonnet) return [];
+  if (!m.cochonnet) return [];
   return m.boules.filter((b) => !b.dead && b.owner === 'cpu').sort((a, b) => E.gap(a, m.cochonnet) - E.gap(b, m.cochonnet));
 }
-// The line from his hand to the cochonnet, and the side to his right.
-function aimLine() {
-  const c = mene().cochonnet,
-    dz = c.z - 0.3,
-    d = Math.hypot(c.x, dz);
-  return { c, u: { x: c.x / d, z: dz / d }, p: { x: dz / d, z: -c.x / d } };
+// The line from his hand to a point, and the side to his right.
+function lineTo(p) {
+  const dz = p.z - HAND,
+    d = Math.hypot(p.x, dz) || 1;
+  return { u: { x: p.x / d, z: dz / d }, p: { x: dz / d, z: -p.x / d } };
 }
-// The choice the panel sets, as the engine takes it.
+const inside = (p) => ({ x: E.clamp(p.x, -E.HALF + 0.08, E.HALF - 0.08), z: E.clamp(p.z, 1, E.END - 0.08) });
+// Where his boule should stop: his target, or the cochonnet.
+const aimOf = () => shot.aim ?? { x: mene().cochonnet.x, z: mene().cochonnet.z };
+function tirTarget() {
+  const list = targets();
+  return list.find((b) => b.id === shot.target) ?? list[0] ?? null;
+}
+// The choice he set, as the engine takes it.
 function choice() {
   const t = turn();
-  if (t.kind === 'cochonnet') return { aim: { x: 0, z: length } };
+  if (t.kind === 'cochonnet') return { aim: { x: side, z: length } };
   if (shot.style === 'tir') {
-    const b = targets()[shot.ti];
+    const b = tirTarget();
     if (b) {
-      const { p } = aimLine();
-      return { style: 'tir', aim: { x: b.x + p.x * shot.dx * 0.02, z: b.z + p.z * shot.dx * 0.02 }, target: b.id };
+      const { p } = lineTo(b);
+      return { style: 'tir', aim: { x: b.x + p.x * shot.dx, z: b.z + p.z * shot.dx }, target: b.id };
     }
     shot.style = 'demi';
   }
-  const { c, u, p } = aimLine();
-  const dl = shot.dl * 0.1,
-    dx = shot.dx * 0.05;
-  return { style: shot.style, aim: { x: c.x + u.x * dl + p.x * dx, z: c.z + u.z * dl + p.z * dx } };
+  return { style: shot.style, aim: aimOf() };
 }
+// The path and marks of the preview: Facile shows the whole path and where the boule stops, Moyen the
+// flight and half the roll, Difficile only the zone where it lands. The tir shows its flight at Moyen and
+// only the boule aimed at at Difficile.
 function previewPath() {
   const t = turn();
-  if (!t || t.who !== 'you' || pending()) return view.clearPreview();
+  if (!t || t.who !== 'you' || pending() || busy) return view.clearPreview();
   const m = mene(),
     c = choice();
   const action = { ...c, who: 'you', kind: t.kind, id: t.kind === 'cochonnet' ? 0 : m.boules.length + 1 };
-  const path = E.simulate(t.kind === 'cochonnet' ? [] : E.onTerrain(m), E.launchOf(action), null).path;
+  const sim = E.simulate(t.kind === 'cochonnet' ? [] : E.onTerrain(m), E.launchOf(action, null, 1, E.physicsOf(game)), null);
+  const path = sim.path,
+    land = sim.events.find((e) => e.type === 'land' && e.id === action.id);
   const level = game.level;
-  if (t.kind === 'cochonnet') view.preview(path, { cut: 1, stop: true });
-  else if (c.style === 'tir') view.preview(level === 'fort' ? null : path, { cut: 0, stop: false, target: c.aim });
-  else if (level === 'facile') view.preview(path, { cut: 1, stop: true });
-  else if (level === 'moyen') view.preview(path, { cut: 0.5, stop: false });
-  else view.preview(path, { cut: 0, stop: false, area: true });
-  if (c.style === 'tir' && level === 'fort') view.preview([{ ...c.aim, y: 0, air: false }], { cut: 0, stop: false, target: c.aim });
+  if (t.kind === 'cochonnet') return view.showPreview(path, { land, cut: 1, stop: true, aim: c.aim, cochonnet: true });
+  // The tir's ring is where it aims: on the boule, or the 2 cm to a side he chose.
+  if (c.style === 'tir') return view.showPreview(level === 'fort' ? null : path, { land, cut: 0, stop: false, tir: c.aim });
+  // The soft zone round his target: where his hand may send the boule, one and a half sigma.
+  const spread = { ...E.spread(game, c), yaw: Math.atan2(c.aim.x, c.aim.z - HAND) };
+  if (level === 'facile') view.showPreview(path, { land, cut: 1, stop: true, aim: c.aim, spread });
+  else if (level === 'moyen') view.showPreview(path, { land, cut: 0.5, stop: false, aim: c.aim, spread });
+  else view.showPreview(path, { land, cut: 0, stop: false, area: true, aim: c.aim, spread });
 }
-// A throw he set himself, or the hint's: « Lancer la boule » is the next thing to press. His own setting
-// also stops the automatic hint of Facile, so it never replaces his throw.
+// He set his throw himself, or took the hint's: « Lancer la boule » is the next thing to press. His own
+// setting also stops the automatic hint of Facile, so it never replaces his throw.
 function chosen(his) {
   $('shoot').dataset.nudge = '';
   if (his) $('hintBtn').dataset.auto = 'no';
   else delete $('hintBtn').dataset.auto;
   Kit.point($('shoot'));
 }
+// Where the boule goes, in words: « au cochonnet », « 30 cm avant le cochonnet, 10 cm à sa gauche ».
+function aimWords() {
+  const c = mene().cochonnet,
+    a = aimOf();
+  const { u, p } = lineTo(c);
+  const along = Math.round(((a.x - c.x) * u.x + (a.z - c.z) * u.z) * 20) * 5,
+    side = Math.round(((a.x - c.x) * p.x + (a.z - c.z) * p.z) * 20) * 5;
+  if (!along && !side) return 'au cochonnet';
+  const words = [];
+  if (along) words.push(far(Math.abs(along) / 100) + (along < 0 ? ' avant le cochonnet' : ' après le cochonnet'));
+  if (side) words.push(far(Math.abs(side) / 100) + (side < 0 ? ' à gauche' : ' à droite') + (along ? '' : ' du cochonnet'));
+  return words.join(', ');
+}
 
 // ---------- The table ----------
 function card() {
   const s = sit(),
-    m = s.over ? s.menes.at(-1) : pending() ? s.menes.at(-1) : s.mene;
+    m = s.over || pending() ? s.menes.at(-1) : s.mene;
   $('mene').textContent = 'Mène ' + (m?.n ?? 1);
   $('goalLine').textContent = 'Partie en ' + E.GOAL[game.level] + ' points';
   const live = pending() || s.over ? null : s.mene;
-  const p = live?.cochonnet ? E.point(live) : null;
   const t = turn();
   for (const [who, id] of [
     ['you', 'pYou'],
@@ -139,77 +171,78 @@ function card() {
     el.querySelector('.pts').textContent = s.score[who];
     const left = live ? live.left[who] : 0;
     el.querySelectorAll('.left i').forEach((i, k) => i.classList.toggle('used', k >= left));
-    const playing = !!live && t?.who === who;
-    el.classList.toggle('turn', playing);
-    el.classList.toggle('point', p?.holder === who);
-    el.querySelector('.now').textContent = s.over
-      ? s.over.winner === who
-        ? who === 'you'
-          ? 'Vous avez gagné'
-          : 'Il a gagné'
-        : ''
-      : playing
-        ? who === 'you'
-          ? 'À vous de jouer'
-          : 'Il joue'
-        : live
-          ? left
-            ? plural(left, 'boule') + ' en main'
-            : 'Plus de boule'
-          : '';
+    el.classList.toggle('turn', !!live && t?.who === who);
   }
+  pointBox(m);
 }
-// The panel: the cochonnet's length, or the style, the direction and the length of a boule.
+// Who has the point, in plain words, and the nearest boules in order: « 1 · Vous · 27 cm ».
+function pointBox(m) {
+  const box = $('pointBox');
+  const c = m?.cochonnet;
+  const list = c && !c.dead ? m.boules.filter((b) => !b.dead).map((b) => ({ ...b, d: E.gap(b, c) })) : [];
+  box.hidden = !c;
+  if (!c) return;
+  list.sort((a, b) => a.d - b.d);
+  const p = c.dead ? { holder: null } : E.point(m);
+  box.className = p.holder ?? '';
+  $('pointText').textContent = c.dead
+    ? 'Le cochonnet est sorti'
+    : !list.length
+      ? 'Personne n’a encore joué'
+      : p.tie
+        ? 'Même distance : personne n’a le point'
+        : p.holder === 'you'
+          ? 'Vous avez le point'
+          : NAME + ' a le point';
+  const shown = list.slice(0, 3);
+  const close = (i) => shown.some((b, k) => k !== i && Math.round(b.d * 100) === Math.round(shown[i].d * 100));
+  $('ranking').replaceChildren(
+    ...shown.map((b, i) => {
+      const li = document.createElement('li');
+      li.className = b.owner;
+      li.innerHTML = `<span class="rk">${i + 1}</span><span class="who">${b.owner === 'you' ? 'Vous' : NAME}</span><span class="cm">${close(i) ? fine(b.d) : b.d < 1 ? far(b.d) : (Math.round(b.d * 10) / 10).toFixed(1).replace('.', ',') + ' m'}</span>`;
+      return li;
+    })
+  );
+}
+// The panel: the cochonnet's length, or the style and the corrections of a boule.
 function panel() {
   const t = turn(),
     s = sit();
   const mine = myTurn(),
     kind = pending() ? 'next' : t?.kind ?? 'over';
-  const tir = game.level !== 'facile';
-  document.documentElement.classList.toggle('no-tir', !tir);
-  $('styles').querySelector('[data-style="tir"]').hidden = !tir;
-  $('panelTitle').textContent = kind === 'cochonnet' ? 'Le cochonnet' : 'Votre lancer';
-  $('styleRow').hidden = $('dirRow').hidden = kind === 'cochonnet';
-  $('lenRow').hidden = kind !== 'cochonnet' && shot.style === 'tir';
-  $('targetRow').hidden = kind === 'cochonnet' || shot.style !== 'tir';
+  const coch = kind === 'cochonnet',
+    tir = shot.style === 'tir';
+  $('panelTitle').textContent = coch ? 'Le cochonnet' : 'Votre lancer';
+  $('howTo').textContent = coch ? 'Cliquez sur le terrain là où il doit s’arrêter, de 6 à 10 m.' : tir ? 'Cliquez sur la boule de ' + NAME + ' à chasser.' : 'Cliquez sur le terrain là où la boule doit s’arrêter.';
+  $('mode').hidden = coch;
+  $('styles').hidden = coch || tir;
+  for (const b of $('mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.mode === 'tirer') === tir));
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === shot.style));
-  if (kind === 'cochonnet') {
-    $('lenLabel').textContent = metres(length);
-    $('lenMark').style.left = ((length - E.COCHONNET.min) / (E.COCHONNET.max - E.COCHONNET.min)) * 100 + '%';
-  } else {
-    $('lenLabel').textContent = shot.dl === 0 ? 'Au cochonnet' : Math.abs(shot.dl * 10) + ' cm plus ' + (shot.dl < 0 ? 'court' : 'long');
-    $('lenMark').style.left = 50 + shot.dl * 2.5 + '%';
-  }
-  const step = shot.style === 'tir' ? 2 : 5;
-  $('dirLabel').textContent = shot.dx === 0 ? 'Droit' : Math.abs(shot.dx * step) + ' cm à ' + (shot.dx < 0 ? 'gauche' : 'droite');
-  $('dirMark').style.left = 50 + shot.dx * 2.5 + '%';
-  const list = targets();
-  const target = list[shot.ti];
-  $('targetLabel').textContent = target ? 'À ' + far(E.gap(target, mene().cochonnet)) : 'Aucune boule';
   $('shoot').textContent = { cochonnet: 'Lancer le cochonnet', boule: 'Lancer la boule', next: 'Mène suivante', over: 'Voir le résultat' }[kind];
-  // Which buttons can be pressed now, and why the others cannot.
-  const why = s.over ? OVER : pending() ? NEXT : busy || !mine ? WAIT : '';
+  // Which keys can be pressed now, and why the others cannot.
+  const why = s.over ? OVER : pending() ? ENDED : busy || !mine ? WAIT : '';
   for (const b of document.querySelectorAll('#console button')) {
     const free = b.id === 'shoot' ? !busy && (mine || pending() || !!s.over) : mine && !busy;
     b.disabled = !free;
     if (free) delete b.dataset.why;
     else b.dataset.why = why || WAIT;
   }
-  const tirKey = $('styles').querySelector('[data-style="tir"]');
-  if (mine && !busy && kind === 'boule' && !list.length) {
-    tirKey.disabled = true;
-    tirKey.dataset.why = 'Il n’y a pas de boule de ' + NAME + ' à tirer pour le moment.';
-  }
-  for (const id of ['prevTarget', 'nextTarget'])
-    if (mine && list.length < 2) {
-      $(id).disabled = true;
-      $(id).dataset.why = 'Il n’y a qu’une boule de ' + NAME + ' à tirer.';
+  if (mine && !busy && kind === 'boule') {
+    const no = (id, text, el = $(id)) => {
+      el.disabled = true;
+      el.dataset.why = text;
+    };
+    if (!targets().length) no(null, 'Il n’y a pas de boule de ' + NAME + ' à tirer pour le moment.', $('mode').querySelector('[data-mode="tirer"]'));
+    if (shot.style === 'tir') {
+      for (const id of ['longer', 'shorter']) no(id, 'Au tir, la boule vole droit sur la boule visée : choisissez seulement sa droite ou sa gauche.');
     }
+  }
   const any = game.actions.some((a) => a.who === 'you');
   $('undoBtn').disabled = busy || !any || !!s.over;
   $('undoBtn').dataset.why = !any ? 'Il n’y a pas encore de coup à annuler.' : busy ? WAIT : OVER;
   $('hintBtn').disabled = !mine || busy;
-  $('hintBtn').dataset.why = s.over ? OVER : pending() ? NEXT : WAIT;
+  $('hintBtn').dataset.why = s.over ? OVER : pending() ? ENDED : WAIT;
   delete $('shoot').dataset.nudge;
   if (pending()) $('shoot').dataset.nudge = '';
   fit();
@@ -217,18 +250,20 @@ function panel() {
 // The panel fits the table: measured in page pixels, so the size buttons count.
 function fit() {
   const root = document.documentElement;
-  root.classList.remove('tight', 'narrow');
+  root.classList.remove('tight', 'tighter', 'tightest');
   if (innerWidth < 700) return;
-  if ([...document.querySelectorAll('.meter span')].some((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1)) root.classList.add('narrow');
-  const table = $('table').getBoundingClientRect();
-  if ($('shoot').getBoundingClientRect().bottom > table.bottom + 1 || $('console').scrollHeight > $('console').clientHeight + 1) root.classList.add('tight');
+  const over = () => {
+    const table = $('table').getBoundingClientRect();
+    return $('shoot').getBoundingClientRect().bottom > table.bottom + 1 || $('console').scrollHeight > $('console').clientHeight + 1 || $('card').scrollHeight > $('card').clientHeight + 1;
+  };
+  for (const step of ['tight', 'tighter', 'tightest']) if (over()) root.classList.add(step);
 }
 // The state on the terrain, the card, the panel and the message line.
 function render(msg) {
   const s = sit();
   const m = pending() || s.over ? s.menes.at(-1) : s.mene;
-  const p = !pending() && !s.over && s.mene.cochonnet ? E.point(s.mene) : null;
-  view.setState(m, { holder: p?.holder, near: p?.holder ? p.near[p.holder] : null });
+  view.setState(m);
+  rings(m);
   card();
   panel();
   Kit.showLevel(game.level);
@@ -238,6 +273,18 @@ function render(msg) {
   previewPath();
   if (msg !== undefined) Kit.say(msg);
   if (myTurn() && !busy) Kit.point($('shoot'));
+}
+// The rings on the terrain: the nearest boule of each player in his colour, the point holder's wider, and
+// the tape from the cochonnet when the two are within 10 cm.
+function rings(m) {
+  const c = m?.cochonnet;
+  if (!c || c.dead) return view.clearMeasure();
+  const p = E.point(m);
+  const list = ['you', 'cpu']
+    .map((who) => m.boules.find((b) => b.id === p.near?.[who]))
+    .filter(Boolean)
+    .map((b) => ({ x: b.x, z: b.z, owner: b.owner, first: b.owner === p.holder }));
+  view.measure(list, c, !!close(m));
 }
 // The paper sheet of a mène that is over, until « Mène suivante ».
 function sheet() {
@@ -253,10 +300,22 @@ function meneWords(r) {
   if (!r.winner) return r.reason === 'out' ? 'le cochonnet est sorti, personne ne marque' : 'personne ne marque';
   return r.winner === 'you' ? 'vous marquez ' + plural(r.points, 'point') : NAME + ' marque ' + plural(r.points, 'point');
 }
+// The camera to the aim of whoever plays next, gently. It then holds still for the whole turn: the jeu,
+// and the gravel before it where a demi-portée lands (at Difficile, where only the landing shows, also
+// where a roulette lands).
+function toAim() {
+  const t = turn();
+  if (!t || pending()) return Promise.resolve();
+  const c = mene().cochonnet,
+    extra = [];
+  if (c && t.kind === 'boule') for (const k of game.level === 'fort' ? [0.55, 0.25] : [0.55]) extra.push({ x: c.x * k, z: HAND + (c.z - HAND) * k });
+  return view.frame('aim', mene(), extra);
+}
 
 // ---------- A throw, his or Marius's ----------
-const SOUNDS = { land: ['cushion', 'roll'], 'land-c': ['piece'], clack: ['clack'], tick: ['hit'], board: ['piece'] };
-const sound = (name) => (SOUNDS[name] ?? [name]).forEach((n) => window.Sound?.play(n));
+// The sounds of the throw come from sounds.js: the gravel, the roll, the clac, the board, the square.
+const sounds = createSounds();
+const sound = (name, info) => sounds.play(name, info);
 // What happened, in one or two sentences, from the point of view of the player who threw.
 function describe(res) {
   const who = res.action.who,
@@ -265,18 +324,18 @@ function describe(res) {
   if (res.action.kind === 'cochonnet') return (who === 'you' ? 'Votre cochonnet' : 'Le cochonnet de ' + NAME) + ' est à ' + metres(Math.round(c.z * 10) / 10) + '.';
   const b = m.boules.at(-1),
     name = who === 'you' ? 'Votre boule' : 'La boule de ' + NAME;
-  const words = [];
-  if (b.dead) words.push(name + ' a touché la planche : elle est morte.');
-  else if (c.dead) words.push(name + ' a poussé le cochonnet hors du terrain.');
-  else words.push(name + ' s’arrête à ' + far(E.gap(b, c)) + ' du cochonnet.');
+  let line;
+  if (b.dead) line = name + ' a touché la planche : elle est morte.';
+  else if (c.dead) line = name + ' a poussé le cochonnet hors du terrain.';
+  else line = name + ' s’arrête à ' + far(E.gap(b, c)) + ' du cochonnet.';
   if (res.action.style === 'tir') {
     const before = res.before.mene.boules.find((x) => x.id === res.action.target),
       after = m.boules.find((x) => x.id === res.action.target);
     if (before && (after.dead || Math.hypot(after.x - before.x, after.z - before.z) > 0.3))
-      words[0] = (who === 'you' ? 'Vous avez chassé la boule de ' + NAME : NAME + ' a chassé votre boule') + (carreau(res) ? ' : carreau !' : '.');
-    else words[0] = (who === 'you' ? 'Votre tir a manqué la boule de ' + NAME : 'Le tir de ' + NAME + ' a manqué votre boule') + '.';
+      line = (who === 'you' ? 'Vous avez chassé la boule de ' + NAME : NAME + ' a chassé votre boule') + (carreau(res) ? ' : carreau !' : '.');
+    else line = (who === 'you' ? 'Votre tir a manqué la boule de ' + NAME : 'Le tir de ' + NAME + ' a manqué votre boule') + '.';
   }
-  return words.join(' ');
+  return line;
 }
 // A carreau: the shooter's boule stays where the boule it hit was.
 function carreau(res) {
@@ -286,7 +345,7 @@ function carreau(res) {
     mine = res.mene.boules.at(-1);
   return !!before && !mine.dead && (after.dead || Math.hypot(after.x - before.x, after.z - before.z) > 0.5) && Math.hypot(mine.x - before.x, mine.z - before.z) < 0.15;
 }
-// Who has the point now, with the measure when it is close.
+// Who has the point now.
 function pointWords(m) {
   if (!m.cochonnet || m.cochonnet.dead) return '';
   const p = E.point(m);
@@ -300,7 +359,8 @@ function close(m) {
   if (p.best.you === Infinity || p.best.cpu === Infinity || Math.abs(p.best.you - p.best.cpu) >= 0.1) return null;
   return p;
 }
-function celebrate(text) {
+function celebrate(text, kind) {
+  if (kind) sounds.celebrate(kind);
   if (reduced()) return;
   const ribbon = $('ribbon');
   ribbon.textContent = text;
@@ -318,6 +378,21 @@ async function pause(ms) {
   await new Promise((r) => setTimeout(r, reduced() ? Math.min(ms, 400) : ms));
   while (Kit.isOpen() && !stale) await new Promise((r) => setTimeout(r, 300));
 }
+// The words after a throw: what it did, the measure when it is close, and who has the point.
+function lineAfter(res) {
+  const m = res.mene;
+  let line = describe(res);
+  if (res.action.kind !== 'boule') return line;
+  const p = close(m);
+  if (p) {
+    const same = Math.round(p.best.you * 100) === Math.round(p.best.cpu * 100);
+    const d = same ? fine : far;
+    line = 'On mesure : votre boule est à ' + d(p.best.you) + ', celle de ' + NAME + ' à ' + d(p.best.cpu) + '.';
+  }
+  const words = pointWords(m);
+  if (words && !res.ended) line += ' ' + words;
+  return line;
+}
 // Plays a throw that the engine has decided, then tells what it did. Returns the line to show.
 async function perform(res) {
   const before = res.before.mene;
@@ -325,32 +400,26 @@ async function perform(res) {
   const owners = res.action.kind === 'cochonnet' ? [null] : [...E.onTerrain(before).map((b) => b.owner), res.action.who];
   view.clearMeasure();
   $('sheet').hidden = true;
-  await view.animate(res.sim, ids, owners, sound);
+  const line = lineAfter(res);
+  // The words come as soon as everything has stopped, while the camera comes down onto the jeu.
+  await view.animate(res.sim, ids, owners, res.mene, { sound, style: res.action.style, who: res.action.who, rest: () => !stale && Kit.say(line) });
   if (stale) return '';
   const m = res.mene;
-  view.setState(m, {});
+  // A cochonnet thrown short or long is put back where it counts, as the umpire would.
+  if (res.action.kind === 'cochonnet') {
+    const end = res.sim.bodies[0];
+    if (Math.hypot(end.x - m.cochonnet.x, end.z - m.cochonnet.z) > 0.005) await view.slide(0, m.cochonnet.x, m.cochonnet.z);
+  }
+  view.setState(m);
   const dead = m.boules.filter((b) => b.dead && !before.boules.find((x) => x.id === b.id)?.dead).map((b) => b.id);
   if (m.cochonnet?.dead) dead.push(0);
   if (dead.length) await view.fadeOut(dead);
-  let line = describe(res);
   if (res.action.kind === 'boule') {
     const b = m.boules.at(-1);
-    if (carreau(res)) celebrate('Carreau !');
-    else if (!b.dead && m.cochonnet && !m.cochonnet.dead && E.gap(b, m.cochonnet) < 0.006) celebrate('Biberon !');
-    const p = close(m);
-    if (p) {
-      // A close call: the tape goes from the cochonnet to the best boule of each player.
-      const list = ['you', 'cpu'].map((who) => {
-        const b = m.boules.find((x) => x.id === p.near[who]);
-        return { x: b.x, z: b.z, owner: who, cm: Math.max(0, Math.round(p.best[who] * 100)) };
-      });
-      view.measure(list, m.cochonnet);
-      line = 'On mesure : votre boule est à ' + far(p.best.you) + ', celle de ' + NAME + ' à ' + far(p.best.cpu) + '.';
-    }
-    const words = pointWords(m);
-    if (words && !res.ended) line += ' ' + words;
-    const p2 = E.point(m);
-    if (!res.ended) view.setState(m, { holder: p2.holder, near: p2.holder ? p2.near[p2.holder] : null });
+    if (carreau(res)) celebrate('Carreau !', 'carreau');
+    else if (!b.dead && m.cochonnet && !m.cochonnet.dead && E.gap(b, m.cochonnet) < 0.006) celebrate('Biberon !', 'biberon');
+    rings(m);
+    pointBox(m);
   }
   return line;
 }
@@ -398,7 +467,12 @@ async function afterThrow(line) {
     busy = false;
     return opponent();
   }
-  await view.glide('aim');
+  render(line);
+  busy = true;
+  panel();
+  await pause(PACE.mine);
+  await toAim();
+  busy = false;
   render(line + ' ' + next());
 }
 async function nextMene() {
@@ -406,13 +480,17 @@ async function nextMene() {
   game.ack = sit().menes.length;
   shot = fresh();
   view.clearMeasure();
+  view.clearMarks();
   await save();
   window.Sound?.play('tap');
   if (turn()?.who === 'cpu') {
     render(NAME + ' lance le cochonnet.');
     return opponent();
   }
-  await view.glide('aim');
+  busy = true;
+  render(next());
+  await toAim();
+  busy = false;
   render(next());
 }
 // Marius plays by himself, one throw after the other, slowly enough to follow. While the rules or a
@@ -425,7 +503,7 @@ async function opponent() {
   while (!stale && turn()?.who === 'cpu' && !pending()) {
     const t = turn();
     Kit.say((line ? line + ' ' : '') + NAME + ' se prépare…');
-    await view.glide('aim');
+    await toAim();
     await pause(PACE.think);
     if (stale) return;
     const c = E.cpuChoice(game);
@@ -441,13 +519,13 @@ async function opponent() {
       return meneOver(line);
     }
     Kit.say(line);
-    await pause(close(res.mene) ? PACE.measure + 600 : PACE.read);
+    await pause(PACE.read);
   }
-  busy = false;
   if (stale) return;
   shot = fresh();
   window.Sound?.play('turn');
-  await view.glide('aim');
+  await toAim();
+  busy = false;
   render(line + ' ' + next());
 }
 
@@ -487,9 +565,11 @@ async function start(level) {
   game = E.fresh(level, game?.wins || 0, newSeed());
   shot = fresh();
   length = E.COCHONNET.start;
+  side = 0;
   view.clearMeasure();
-  view.setView('aim');
+  view.clearMarks();
   render('Une nouvelle partie commence. ' + next());
+  toAim();
   if (await save()) GG.track('petanque', 'start');
 }
 function choose() {
@@ -505,125 +585,166 @@ async function back() {
   busy = true;
   shot = fresh();
   view.clearMeasure();
+  view.clearMarks();
   await save();
   busy = false;
-  view.setView('aim');
   render('Votre dernier lancer est annulé. ' + next());
+  toAim();
 }
 function hint() {
   if (blocked()) return;
   const h = E.hint(game);
   if (!h) return;
-  if (turn().kind === 'cochonnet') length = h.aim.z;
-  else if (h.style === 'tir') {
-    shot = { ...fresh(), style: 'tir', ti: Math.max(0, targets().findIndex((b) => b.id === h.target)) };
-  } else {
-    const { c, u, p } = aimLine();
-    const ax = h.aim.x - c.x,
-      az = h.aim.z - c.z;
-    shot = { ...fresh(), style: h.style, dl: Math.round((ax * u.x + az * u.z) / 0.1), dx: Math.round((ax * p.x + az * p.z) / 0.05) };
+  if (turn().kind === 'cochonnet') {
+    length = h.aim.z;
+    side = h.aim.x ?? 0;
   }
+  else if (h.style === 'tir') shot = { ...fresh(), style: 'tir', target: h.target };
+  else shot = { ...fresh(), style: h.style, point: h.style, aim: inside(h.aim) };
   panel();
   previewPath();
   Kit.say(h.reason + ' Cliquez sur « ' + (turn().kind === 'cochonnet' ? 'Lancer le cochonnet' : 'Lancer la boule') + ' ».');
   chosen(false);
 }
-// The keys of the panel. Each press moves one step and says where the throw goes.
+function refuse(text, then) {
+  window.Sound?.play('bad');
+  Kit.say(text + ' ' + cap(then));
+  chosen(true);
+}
+// The aim is set: the preview, the words and « Lancer la boule ».
+function aimed(words) {
+  panel();
+  previewPath();
+  window.Sound?.play('tap');
+  Kit.say(words);
+  chosen(true);
+}
+function cochonnetTo(z, x = side) {
+  const to = E.clamp(Math.round(z / E.COCHONNET.step) * E.COCHONNET.step, E.COCHONNET.min, E.COCHONNET.max);
+  if (to === length && x === side) {
+    if (z > E.COCHONNET.max) return refuse('Le cochonnet se lance à 10 m au plus.', COCHONNET);
+    if (z < E.COCHONNET.min) return refuse('Le cochonnet se lance à 6 m au moins.', COCHONNET);
+  }
+  length = to;
+  side = E.clamp(Math.round(x * 10) / 10, -E.COCHONNET_SIDE, E.COCHONNET_SIDE);
+  const cm = Math.round(Math.abs(side) * 100);
+  aimed('Le cochonnet ira à ' + metres(length) + (cm ? ', ' + far(cm / 100) + ' à ' + (side < 0 ? 'gauche' : 'droite') : '') + ', puis ' + COCHONNET);
+}
+// The keys of the panel: a little longer, shorter, to a side, or back to the cochonnet.
 function step(key, by) {
   if (blocked()) return;
   const t = turn();
-  const limit = 20;
-  if (key === 'len' && t.kind === 'cochonnet') {
+  if (t.kind === 'cochonnet') {
+    if (key === 'side') {
+      const to = E.clamp(Math.round((side + by * 0.1) * 10) / 10, -E.COCHONNET_SIDE, E.COCHONNET_SIDE);
+      if (to === side) return refuse('Le cochonnet se lance à 1,2 m du milieu au plus.', COCHONNET);
+      return cochonnetTo(length, to);
+    }
     const to = E.clamp(length + by * E.COCHONNET.step, E.COCHONNET.min, E.COCHONNET.max);
     if (to === length) return refuse(by > 0 ? 'Le cochonnet se lance à 10 m au plus.' : 'Le cochonnet se lance à 6 m au moins.', COCHONNET);
-    length = to;
-    panel();
-    previewPath();
-    Kit.say('Le cochonnet ira à ' + metres(length) + ', puis ' + COCHONNET);
-    return chosen(true);
+    return cochonnetTo(to);
   }
-  if (key === 'target') {
-    const n = targets().length;
-    if (n < 2) return refuse('Il n’y a qu’une boule de ' + NAME + ' à tirer.', THROW);
-    shot.ti = (shot.ti + by + n) % n;
-    shot.dx = 0;
-  } else {
-    const field = key === 'dir' ? 'dx' : 'dl';
-    const to = E.clamp(shot[field] + by, -limit, limit);
-    if (to === shot[field]) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
-    shot[field] = to;
+  if (shot.style === 'tir') {
+    if (key === 'side') {
+      const to = E.clamp(shot.dx + by * STEP.tir, -0.1, 0.1);
+      if (Math.abs(to - shot.dx) < 1e-9) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
+      shot.dx = to;
+      const cm = Math.round(Math.abs(shot.dx) * 100);
+      return aimed((cm ? 'Vous visez ' + cm + ' cm à ' + (shot.dx < 0 ? 'gauche' : 'droite') + ' de la boule' : 'Vous visez le milieu de la boule') + ', puis ' + THROW);
+    }
+    return;
   }
-  panel();
-  previewPath();
-  const c = choice();
-  const words =
-    key === 'target'
-      ? 'Vous visez la boule de ' + NAME + ' à ' + far(E.gap(targets()[shot.ti], mene().cochonnet)) + ' du cochonnet'
-      : key === 'dir'
-        ? shot.dx === 0
-          ? 'Vous visez droit'
-          : 'Vous visez ' + $('dirLabel').textContent
-        : shot.dl === 0
-          ? 'La boule ira au cochonnet'
-          : 'La boule ira ' + $('lenLabel').textContent;
-  Kit.say(words + (c.style === 'tir' && key !== 'target' ? ' de la boule visée' : '') + ', puis ' + THROW);
-  chosen(true);
-}
-function refuse(text, then) {
-  window.Sound?.play('bad');
-  Kit.say(text + ' ' + then.charAt(0).toUpperCase() + then.slice(1));
-  chosen(true);
+  const c = mene().cochonnet,
+    a = aimOf();
+  const { u, p } = lineTo(c);
+  const d = key === 'len' ? STEP.len * by : STEP.side * by;
+  const dir = key === 'len' ? u : p;
+  const to = inside({ x: a.x + dir.x * d, z: a.z + dir.z * d });
+  if (Math.hypot(to.x - a.x, to.z - a.z) < 0.01 || Math.hypot(to.x - c.x, to.z - c.z) > 3) return refuse('C’est le plus loin que ce réglage peut aller.', THROW);
+  shot.aim = to;
+  aimed('Votre boule ira ' + aimWords() + ', puis ' + THROW);
 }
 const STYLE_SAID = {
   roulette: 'Roulette : la boule roule presque tout le chemin',
   demi: 'Demi-portée : la boule vole la moitié du chemin, puis roule',
-  plombee: 'Plombée : la boule monte haut et tombe près du cochonnet',
-  tir: 'Tir : votre boule vole droit sur la boule de ' + NAME
+  plombee: 'Plombée : la boule monte haut et tombe près de sa cible'
 };
+// Pointing styles. The aim stays: he changes only how the boule gets there.
 function setStyle(style) {
   if (blocked()) return;
-  if (style === 'tir' && !targets().length) return refuse('Il n’y a pas de boule de ' + NAME + ' à tirer.', THROW);
-  shot = { ...fresh(), style };
-  panel();
-  previewPath();
-  Kit.say(STYLE_SAID[style] + ', puis ' + THROW);
-  chosen(true);
+  shot = { ...shot, style, point: style, dx: 0 };
+  aimed(STYLE_SAID[style] + ', puis ' + THROW);
+}
+// Pointer or tirer.
+function setMode(mode) {
+  if (blocked()) return;
+  if (mode === 'tirer') {
+    if (!targets().length) return refuse('Il n’y a pas de boule de ' + NAME + ' à tirer.', THROW);
+    shot = { ...shot, style: 'tir', dx: 0, target: shot.target ?? targets()[0].id };
+    return aimed('Tirer : cliquez sur la boule de ' + NAME + ' à chasser, puis ' + THROW);
+  }
+  shot = { ...shot, style: shot.point ?? 'demi', dx: 0 };
+  aimed('Pointer : la boule va là où vous visez, puis ' + THROW);
+}
+// A click on the terrain: the length of the cochonnet, where the boule should stop, or the boule to shoot.
+function click(e) {
+  if (!game || stale || Kit.isOpen()) return;
+  if (sit().over) return Kit.tell(OVER);
+  if (pending()) return Kit.tell(NEXT);
+  if (busy || !myTurn()) return Kit.tell(WAIT);
+  const at = view.pick(e.clientX, e.clientY);
+  const onGravel = at && Math.abs(at.x) < E.HALF && at.z > E.BACK && at.z < E.END;
+  const t = turn();
+  if (t.kind === 'cochonnet') {
+    if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', COCHONNET);
+    return cochonnetTo(at.z, at.x);
+  }
+  if (shot.style === 'tir') {
+    // The nearest of Marius's boules to the click, within 40 px on the screen.
+    let best = null;
+    for (const b of targets()) {
+      const p = view.client(b.x, b.z, E.R),
+        d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
+      if (d < 40 * (window.Zoom ? Zoom.z() : 1) && (!best || d < best.d)) best = { b, d };
+    }
+    if (!best) return refuse('Cliquez sur une boule de ' + NAME + ' pour la viser.', THROW);
+    shot.target = best.b.id;
+    shot.dx = 0;
+    return aimed('Vous visez la boule de ' + NAME + ' à ' + far(E.gap(best.b, mene().cochonnet)) + ' du cochonnet, puis ' + THROW);
+  }
+  if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', THROW);
+  // A click within 22 px of the cochonnet aims right at it.
+  const c = mene().cochonnet,
+    cp = view.client(c.x, c.z);
+  if (Math.hypot(cp.x - e.clientX, cp.y - e.clientY) < 22 * (window.Zoom ? Zoom.z() : 1)) shot.aim = null;
+  else shot.aim = inside(at);
+  aimed('Votre boule ira ' + aimWords() + ', puis ' + THROW);
 }
 
 function init() {
   try {
-    view = createScene(canvas, $('jeu'));
+    view = createScene(canvas);
   } catch {
     Kit.dialog('Le terrain ne peut pas s’afficher', 'Pour jouer, activez l’accélération graphique dans Edge, puis rechargez la page.', [['Retour aux jeux', Kit.home, true]]);
     return;
   }
-  canvas.bodyAt = view.bodyAt;
+  canvas.view = view;
+  canvas.sounds = sounds;
   new ResizeObserver(() => game && fit()).observe($('table'));
   for (const b of $('styles').querySelectorAll('button')) b.onclick = () => setStyle(b.dataset.style);
-  $('left').onclick = () => step('dir', -1);
-  $('right').onclick = () => step('dir', 1);
+  for (const b of $('mode').querySelectorAll('button')) b.onclick = () => setMode(b.dataset.mode);
+  $('left').onclick = () => step('side', -1);
+  $('right').onclick = () => step('side', 1);
   $('shorter').onclick = () => step('len', -1);
   $('longer').onclick = () => step('len', 1);
-  $('prevTarget').onclick = () => step('target', -1);
-  $('nextTarget').onclick = () => step('target', 1);
   $('shoot').onclick = shoot;
   $('hintBtn').onclick = hint;
   $('undoBtn').onclick = back;
   $('newBtn').onclick = choose;
   $('helpBtn').onclick = () => Kit.openHelp();
-  // The terrain takes no mouse input: a click on it says where to set the throw.
-  $('stage').addEventListener('click', () => {
-    if (!game || stale || Kit.isOpen()) return;
-    Kit.tell(
-      sit().over
-        ? OVER
-        : pending()
-          ? NEXT
-          : busy || !myTurn()
-            ? WAIT
-            : 'Réglez votre lancer avec les boutons à droite, puis ' + (turn().kind === 'cochonnet' ? COCHONNET : THROW)
-    );
-  });
+  canvas.addEventListener('click', click);
+  // The square comes alive after his first click: the browser lets a page play only then.
+  addEventListener('pointerdown', () => setTimeout(() => sounds.startAmbience(), 400), { passive: true });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') Kit.escape();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -641,19 +762,26 @@ function init() {
   const reset = game.seed !== raw.seed || game.actions.length !== raw.actions?.length;
   if (reset) {
     render('Voici une nouvelle partie de pétanque. ' + next());
+    view.frame('aim', mene());
     save();
     return;
   }
   const s = sit();
   if (s.over) {
     render(OVER);
+    view.frame('jeu', s.menes.at(-1));
     end();
   } else if (pending()) {
     const last = s.menes.at(-1);
     render('Fin de la mène : ' + meneWords(last) + '. ' + NEXT);
+    view.frame('jeu', last);
   } else if (turn().who === 'cpu') {
     render(NAME + ' joue.');
+    view.frame('aim', mene());
     opponent();
-  } else render(next());
+  } else {
+    render(next());
+    view.frame('aim', mene());
+  }
 }
 init();
