@@ -292,7 +292,7 @@ try {
   for (const [level, want] of [
     ['facile', { path: true, arc: true, roll: 1, stop: true, area: false, target: true, tir: false }],
     ['moyen', { path: true, arc: true, roll: 0.5, stop: false, area: false, target: true, tir: false }],
-    ['fort', { path: true, arc: false, roll: 0, stop: false, area: true, target: true, tir: false }]
+    ['fort', { path: true, arc: false, roll: 0, stop: false, area: true, target: false, tir: false }]
   ]) {
     await page.evaluate(async (level) => {
       const E = await import('/petanque/engine.js');

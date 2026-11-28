@@ -138,7 +138,8 @@ function previewPath() {
   const spread = { ...E.spread(game, c), yaw: Math.atan2(c.aim.x, c.aim.z - HAND) };
   if (level === 'facile') view.showPreview(path, { land, cut: 1, stop: true, aim: c.aim, spread });
   else if (level === 'moyen') view.showPreview(path, { land, cut: 0.5, stop: false, aim: c.aim, spread });
-  else view.showPreview(path, { land, cut: 0, stop: false, area: true, aim: c.aim, spread });
+  // Difficile shows only the zone where the boule lands: no gold target and no zone of his hand.
+  else view.showPreview(path, { land, cut: 0, stop: false, area: true });
 }
 // He set his throw himself, or took the hint's: « Lancer la boule » is the next thing to press. His own
 // setting also stops the automatic hint of Facile, so it never replaces his throw.

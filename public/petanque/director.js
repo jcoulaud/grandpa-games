@@ -182,9 +182,15 @@ export function blend(a, b, k) {
 export const LEAD = 0.35;
 export const WALK = 2.6;
 const TILT = (24 * Math.PI) / 180;
-export function throwPlan(sim, thrown, radii, from, after, aspect) {
+// When Marius throws, the camera first steps back and to the right (WATCH), so he stands whole in the
+// frame, a little left of the middle, with the terrain beyond him: from the place the player aims from,
+// he would stand right in front of the lens.
+export const WATCH = { eye: [1.3, 2.3, -4.6], look: [-0.1, 0.35, 4.5], fov: 36 };
+const STEP_BACK = 1.4;
+export function throwPlan(sim, thrown, radii, from0, after, aspect, who = null) {
   const frames = sim.frames;
   const n = frames.length;
+  const from = who === 'cpu' ? WATCH : from0;
   const eye = from.eye,
     half = (from.fov * Math.PI) / 360;
   const down = (p) => Math.atan2(eye[1] - p[1], p[2] - eye[2]);
@@ -209,9 +215,12 @@ export function throwPlan(sim, thrown, radii, from, after, aspect) {
   const ahead = need.slice();
   for (let i = n - 2; i >= 0; i--) ahead[i] = Math.min(ahead[i], ahead[i + 1] + most);
   const pre = Math.min(Math.round(2.0 / STEP), Math.ceil(Math.max(0, base - ahead[0]) / most));
-  const lead = LEAD + pre * STEP;
+  const lead = (who === 'cpu' ? Math.ceil(STEP_BACK / STEP) * STEP : 0) + LEAD + pre * STEP;
   const track = [];
-  for (let t = 0; t < LEAD; t += STEP) track.push(from);
+  const back = who === 'cpu' ? STEP_BACK : 0;
+  const start = shotAt(base);
+  for (let t = 0; t < back; t += STEP) track.push(blend(from0, start, ease(t / back)));
+  for (let t = 0; t < LEAD; t += STEP) track.push(start);
   for (let j = 1; j <= pre; j++) track.push(shotAt(base + (ahead[0] - base) * ease(j / pre)));
   let pitch = pre ? ahead[0] : base;
   for (let i = 0; i < n; i++) {
