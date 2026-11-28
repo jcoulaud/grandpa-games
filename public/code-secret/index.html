@@ -73,7 +73,8 @@
     box-shadow: 0 0 0 2px rgba(58,34,8,.7), inset 0 0 0 2px rgba(58,34,8,.7); animation: target 1.6s ease-in-out infinite; pointer-events: none; }
   @keyframes target { 50% { transform: scale(1.07); } }
   .col.now .hole:hover:not(.target)::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid #fff; pointer-events: none; }
-  .col.future { opacity: .78; }
+  /* The columns to come are faded, so the board shows first what is played and the column in play. */
+  .col.future { opacity: .45; }
   .col.played { cursor: pointer; }
   .col.played:hover { background: rgba(255,255,255,.18); }
 
@@ -104,14 +105,20 @@
   .pin.w::before { width: 36%; height: 36%; background: #3A2A1A; }
   .pin.pop { animation: pinIn .36s cubic-bezier(.3,.7,.4,1.4) var(--d, 0ms) both; }
   @keyframes pinIn { from { transform: scale(0); opacity: 0; } }
-  /* The counts, on the wood under the clue: the same two shapes with their numbers. */
-  .count { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 10px; min-height: 26px; font: 700 21px/26px var(--ui); color: #3A2208; font-variant-numeric: tabular-nums; }
-  .count span { display: inline-flex; align-items: center; gap: 4px; }
-  .count svg, .note svg { width: 17px; height: 17px; flex: none; }
-  .two .count { flex-direction: column; align-items: flex-start; min-height: 52px; }
+  /* The clue in words, on the wood under the pins: « 2 bien » over « 1 mal ». */
+  .count { display: flex; flex-direction: column; align-items: center; min-height: 48px; font: 700 20px/24px var(--ui); color: #3A2208; font-variant-numeric: tabular-nums; }
+  .count span { white-space: nowrap; }
+  .count .n { display: none; }
+  .note svg { width: 19px; height: 19px; flex: none; }
   /* A low window: the counts alone, on the ivory inlay, in place of the pins. */
   .compact .clue { display: none; }
-  .compact .col .count { padding: 2px 8px; border-radius: 10px; background: #EFE0BE; box-shadow: inset 0 2px 3px rgba(90,50,10,.4); }
+  /* Columns too narrow for the words at 20 px (.short): each count keeps its shape and its number. */
+  .short .count { align-items: flex-start; min-height: 52px; font: 700 21px/26px var(--ui); }
+  .short .count .w { display: none; }
+  .short .count .n { display: inline-flex; align-items: center; gap: 4px; }
+  .short .count svg { width: 17px; height: 17px; flex: none; }
+  .compact.short .col .count { padding-inline: 8px; }
+  .compact .col .count { padding: 2px 3px; border-radius: 10px; background: #EFE0BE; box-shadow: inset 0 2px 3px rgba(90,50,10,.4); }
   .compact .col:not(.played) .count { visibility: hidden; }
   .compact .num { width: 30px; height: 30px; }
   .compact .col, .compact .vault { gap: 6px; }
@@ -156,12 +163,18 @@
   #tray.nonames .pick .nm { display: none; }
   #okBtn { min-height: 62px; justify-content: center; font-size: 24px; font-weight: 700; }
   #okBtn svg { width: 28px; height: 28px; stroke-width: 2.6; }
+  /* Not full yet: a plain ivory key, not a dashed box. A click on it says how many colours are missing. Full: the yellow key. */
+  #okBtn:disabled, #okBtn:disabled:hover { background: #E6D6B4; color: #5A4428; border: 2px solid #A98F5E; box-shadow: none; }
   /* A cream card: what the shapes mean, and the clue of the last try in words. */
   .note { padding: 10px 14px 12px; border-radius: 14px; background: #FFF8E8; color: #2A1D10; font: 500 20px/1.3 var(--ui);
     box-shadow: inset 0 0 0 2px #E2C98F; }
+  /* Larger where the tray has room for it (see layout). */
+  .note.big { font-size: 23px; }
+  .note.big svg { width: 21px; height: 21px; }
   .note b { display: block; font-weight: 700; margin-bottom: 2px; }
   .note span { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   #tray.nonote .note { display: none; }
+  #stage.stack .count { min-height: 36px; font-size: 15px; line-height: 18px; }
   #stage.stack #tray { flex-direction: row; flex-wrap: wrap; gap: 8px; padding: 8px; }
   #stage.stack #palette { flex: 1 1 100%; padding: 6px; gap: 2px; }
   #stage.stack #okBtn { flex: 1 1 100%; min-height: 54px; }
@@ -559,7 +572,7 @@ function colHtml(n, holes, guess, clue) {
   for (let i = 0; i < holes; i++) h += `<div class="hole" data-i="${i}">${guess && guess[i] >= 0 ? peg(guess[i]) : ''}</div>`;
   h += `</div><div class="clue">`;
   for (let k = 0; k < holes; k++) h += `<i class="pin${clue ? (k < clue[0] ? ' b' : k < clue[0] + clue[1] ? ' w' : '') : ''}"></i>`;
-  h += `</div><div class="count">${clue ? `<span>${icon('disc')}${clue[0]}</span><span>${icon('ring')}${clue[1]}</span>` : ''}</div>`;
+  h += `</div><div class="count">${clue ? `<span class="w">${clue[0]} bien</span><span class="w">${clue[1]} mal</span><span class="n">${icon('disc')}${clue[0]}</span><span class="n">${icon('ring')}${clue[1]}</span>` : ''}</div>`;
   return h;
 }
 function vaultHtml(holes, code) {
@@ -661,7 +674,7 @@ function render() {
   ok.disabled = !full || !!G.result;
   const left = G.cur.filter(c => c < 0).length;
   ok.dataset.why = fr(G.result ? 'La partie est finie : cliquez sur « Nouvelle partie » pour en commencer une autre.'
-    : `Il manque encore ${plural(left, 'pion', 'pions')} : cliquez sur une couleur.`);
+    : `Placez encore ${plural(left, 'couleur', 'couleurs')} : cliquez sur une couleur.`);
   if (full && !G.result) ok.dataset.nudge = ''; else delete ok.dataset.nudge;
   // The card: what the two shapes mean, and the last clue in words.
   const t = G.tries[n - 1];
@@ -695,9 +708,11 @@ function setSize(s, mode) {
   root.setProperty('--s', s + 'px');
   root.setProperty('--p', Math.round(Math.max(13, Math.min(30, s * .4))) + 'px');
   root.setProperty('--g', Math.round(s * .12) + 'px');
-  // One line of counts needs 86 px; a narrower column puts them on two lines.
+  // The two lines of the clue in words, « 2 bien » and « 1 mal », need 66 px.
   const p = Math.round(Math.max(13, Math.min(30, s * .4)));
-  root.setProperty('--cw', Math.max(Math.round(s * 1.28), mode === 'compact' ? 52 : 2 * p + 22, mode === 'one' ? 86 : 0) + 'px');
+  const cw = Math.max(Math.round(s * 1.28), mode === 'compact' ? 52 : 2 * p + 22, stage.classList.contains('stack') ? 0 : mode === 'compact' ? 0 : mode === 'one' ? 86 : 66);
+  root.setProperty('--cw', cw + 'px');
+  board.classList.toggle('short', mode === 'compact' && cw < 66 && !stage.classList.contains('stack'));
   board.classList.toggle('two', mode !== 'one');
   board.classList.toggle('compact', mode === 'compact');
 }
@@ -728,6 +743,7 @@ function layout() {
   // card, or without the names. The board: the clue pins with their counts on one line or two, or, on a low
   // window, the counts alone. Every pair is tried, and the largest holes win; names, the card and the pins
   // win a tie of a few pixels.
+  $('note').classList.remove('big');
   const configs = stack ? [[G.colors, 'nonames nonote']]
     : [[2, ''], [3, ''], [2, 'nonote'], [3, 'nonote'], [2, 'nonote nonames'], [3, 'nonote nonames']];
   const setQ = q => root.setProperty('--q', q + 'px');
@@ -754,6 +770,11 @@ function layout() {
   setQ(best.q);
   setSize(best.size, best.mode);
   if (!stack) root.setProperty('--gap', Math.max(18, Math.min(48, Math.round((W - board.offsetWidth - tray.offsetWidth) / 4))) + 'px');
+  // The card of the last clue is larger when the tray keeps its height and the board its room.
+  if (!stack) {
+    $('note').classList.add('big');
+    if (!fits() || tray.offsetHeight > H - 16) $('note').classList.remove('big');
+  }
   if (stack) scrollToNow();
 }
 function scrollToNow() {

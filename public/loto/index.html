@@ -60,26 +60,21 @@
   #callName { flex: 1; min-width: 0; font: 600 20px/1.2 var(--ui); color: #6A4A1C; text-align: center; }
   #callName b { display: block; font: 800 calc(26px * var(--k))/1.15 var(--ui); color: var(--burn); }
   #callName i { display: block; font-style: italic; }
-  #caller button { justify-content: center; min-height: calc(62px * var(--k)); font-size: calc(23px * var(--k)); font-weight: 700; white-space: nowrap; }
+  #drawBtn { justify-content: center; min-height: calc(66px * var(--k)); font-size: calc(24px * var(--k)); font-weight: 700; white-space: nowrap; }
   #drawBtn svg { width: calc(30px * var(--k)); height: calc(30px * var(--k)); }
-  /* « Quine ! »: the call, in the red of the hall, big and apart from the draw. */
-  #callBtn { margin-top: calc(6px * var(--k)); background: #FFFFFF; color: #8E1E25; border: 3px solid #8E1E25; box-shadow: 0 4px 0 #5E1015; font-size: calc(26px * var(--k)); letter-spacing: .01em; }
-  #callBtn:hover { background: #FCE9E9; }
-  #callBtn:active { background: #F7D3D3; }
-  #callBtn.ready { background: var(--gold); color: #1F1A00; border-color: #C9951A; box-shadow: 0 4px 0 #C9951A; }
-  #callBtn.shake { animation: sh .3s; }
-  #phaseTag { display: flex; align-items: center; justify-content: center; gap: 8px; color: #FDE7DA; font: 600 20px/1.25 var(--ui); text-align: center; text-shadow: 0 2px 3px rgba(0,0,0,.35); }
 
   /* ---------- The middle: the neighbours across the table, then his cartons on the wood ---------- */
   #mid { display: flex; flex-direction: column; align-items: stretch; align-self: stretch; min-height: 0; }
   #seats { display: flex; flex-direction: column; gap: calc(8px * var(--k)); margin-top: calc(4px * var(--k)); }
-  .seat { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 12px 2px 4px; border-radius: 18px;
+  .seat { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 8px 3px 5px; border-radius: 18px;
     background: rgba(255,248,236,.95); color: var(--ink); box-shadow: 0 5px 14px rgba(0,0,0,.3); border: 2px solid transparent; transition: border-color .3s, box-shadow .3s; }
-  .seat img { width: calc(42px * var(--k)); height: calc(42px * var(--k)); flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px #fff, 0 2px 6px rgba(0,0,0,.3); }
+  .seat img { width: calc(38px * var(--k)); height: calc(38px * var(--k)); flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px #fff, 0 2px 6px rgba(0,0,0,.3); }
   .seat .who { min-width: 0; }
-  .seat b { display: block; font: 700 20px/1.1 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .seat span { display: block; font: 500 20px/1.1 var(--ui); color: #5A6461; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .seat.close span { color: #9E2A31; font-weight: 700; }
+  .seat b { display: block; font: 700 20px/1.15 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seat span { display: block; font: 500 20px/1.15 var(--ui); color: #4E5A57; }
+  /* Close to calling: « Plus qu’un numéro ! », in red on a gold wash. */
+  .seat.close { background: #FFF1C9; border-color: #E0B44A; }
+  .seat.close span { color: #9E2A31; font-weight: 800; }
   .seat.calls { border-color: #E0B44A; box-shadow: 0 0 0 5px rgba(224,180,74,.35), 0 5px 14px rgba(0,0,0,.3); }
   .seat .bubble { position: absolute; left: 100%; top: 50%; z-index: 6; translate: 12px -50%; padding: 4px 16px; border-radius: 14px; background: #fff; color: #8E1E25;
     font: 800 24px/1.2 var(--ui); white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.35); animation: bubble 2.6s ease both; pointer-events: none; }
@@ -87,14 +82,14 @@
   @keyframes bubble { 0% { opacity: 0; scale: .6; } 12% { opacity: 1; scale: 1.06; } 20% { scale: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
 
   /* The table: honey planks of the trestle table, under the cartons. */
-  #wood { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 12px; border-radius: 18px;
+  #wood { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(12px * var(--k)); padding: 12px; border-radius: 18px;
     background: repeating-linear-gradient(90deg, rgba(90,50,15,.0) 0 118px, rgba(90,50,15,.28) 118px 120px),
       repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 7px, rgba(0,0,0,.03) 7px 13px), linear-gradient(#C99359, #A8733D);
     box-shadow: inset 0 2px 0 rgba(255,255,255,.25), inset 0 -3px 0 rgba(0,0,0,.18), 0 14px 30px rgba(0,0,0,.4); }
   #cartons { display: grid; gap: calc(var(--cell) * .28); justify-content: center; align-content: center; }
   /* A carton: printed paper in coloured card, a stub on the left with LOTO and its number, the boxes with
      numbers on white and the empty boxes in the card colour. */
-  .carton { --card: #FFE39A; --card-dark: #D9A93B; position: relative; display: grid; grid-template-columns: calc(var(--cell) * .62) repeat(9, var(--cell)); padding: calc(var(--cell) * .1); border-radius: 8px;
+  .carton { --card: #FFE39A; --card-dark: #D9A93B; position: relative; display: grid; grid-template-columns: calc(var(--cell) * .5) repeat(9, var(--cell)) var(--badge, 0px); padding: calc(var(--cell) * .1); border-radius: 8px;
     background: var(--card); box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 8px 18px rgba(40,18,0,.4); rotate: var(--tilt, 0deg); }
   .carton.c1 { --card: #F7C3C6; --card-dark: #C2646B; }
   .carton.c2 { --card: #BFDDF4; --card-dark: #5A8DBA; }
@@ -102,6 +97,15 @@
   .carton .stub { grid-row: 1 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin-right: calc(var(--cell) * .08);
     border-right: 2px dashed var(--card-dark); color: #3A2A10; }
   .carton .stub i { writing-mode: vertical-rl; rotate: 180deg; font: 800 calc(var(--cell) * .3)/1 var(--ui); letter-spacing: .12em; font-style: normal; color: var(--card-dark); filter: brightness(.6); }
+  /* At the end of each row, what is left to cover with jetons: « encore 2 », a gold « encore 1 », a gold
+     « pleine ! ». It counts only his jetons, so it never tells him a number he has not seen come out. A short
+     carton shows the number alone, and a check for a full row. */
+  .left { display: grid; place-items: center; margin-left: calc(var(--cell) * .12); }
+  .left span { display: grid; place-items: center; min-width: calc(var(--cell) * .74); height: calc(var(--cell) * .74); padding: 0 8px; border-radius: 999px;
+    background: rgba(255,255,255,.75); color: #4E3A10; font: 700 20px/1 var(--ui); white-space: nowrap; box-shadow: inset 0 0 0 1.5px var(--card-dark); }
+  .left.one span { background: #FFE08A; color: #3A2600; box-shadow: inset 0 0 0 2px #C9951A; font-weight: 800; }
+  .left.full span { background: linear-gradient(#FFD666, #F2B21E); color: #3A2600; box-shadow: 0 2px 6px rgba(80,50,0,.35), inset 0 0 0 2px #C9951A; font-weight: 800; }
+  .left.full.pop span { animation: pop .5s cubic-bezier(.2,1.5,.4,1); }
   .box { position: relative; width: var(--cell); height: var(--cell); display: grid; place-items: center; border: 1.5px solid var(--card-dark); margin: 0 -1.5px -1.5px 0; }
   .box.blank { background: repeating-linear-gradient(45deg, rgba(255,255,255,.3) 0 3px, transparent 3px 8px); }
   .box.num { background: #FFFEF8; cursor: pointer; font: 700 max(20px, calc(var(--cell) * .5))/1 var(--ui); color: var(--ink); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -133,21 +137,58 @@
   .head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 2px 6px; font: 700 20px/1.2 var(--ui); color: #6A2A1F; white-space: nowrap; }
   .head small { font: 600 20px var(--ui); color: #5A6461; }
   #board { display: grid; grid-template-columns: repeat(10, var(--bc)); gap: 2px; }
-  #board i { display: grid; place-items: center; width: var(--bc); height: var(--bc); border-radius: 50%; font: 600 max(20px, calc(var(--bc) * .46))/1 var(--ui); font-style: normal; letter-spacing: -.05em;
-    color: rgba(30,38,34,.38); font-variant-numeric: tabular-nums; }
-  /* A number out: the top of a beech barrel, the number burnt in. */
-  #board i.out { color: var(--burn); font-weight: 800; background: radial-gradient(circle at 40% 35%, #F8E2B8, #E2B673 70%, #C8955A); box-shadow: inset 0 0 0 1.5px rgba(120,70,20,.5), 0 1px 2px rgba(0,0,0,.3); }
-  #board i.last { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #9E2A31; }
+  #board i { display: grid; place-items: center; width: var(--bc); height: var(--bc); border-radius: 50%; font: 400 max(20px, calc(var(--bc) * .46))/1 var(--ui); font-style: normal; letter-spacing: -.05em;
+    color: #8A908D; font-variant-numeric: tabular-nums; }
+  /* A number out: the top of a beech barrel, the number burnt in bold. One not out yet is a light figure with
+     no disc, so the two read apart by their shape and weight, not only their colour. */
+  #board i.out { color: #2B1400; font-weight: 800; background: radial-gradient(circle at 40% 35%, #FBE9C6, #E2B673 70%, #B9824A); box-shadow: inset 0 0 0 2px #8A5A26, 0 2px 3px rgba(0,0,0,.35); }
+  /* The last number out: red, white figure, a little larger, ringed. */
+  #board i.last { position: relative; z-index: 2; scale: 1.18; color: #fff; background: #B5262E; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #B5262E, 0 4px 10px rgba(0,0,0,.4); }
   #board i.new { animation: land .5s cubic-bezier(.3,1.5,.5,1); }
   @keyframes land { 0% { scale: 1.8; } }
-  #lots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px; }
-  .lot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border-radius: 12px; border: 2px solid transparent; min-width: 0; }
-  .lot svg { width: calc(52px * var(--k)); height: calc(52px * var(--k)); }
-  .lot b { font: 700 20px/1.1 var(--ui); white-space: nowrap; }
-  .lot.now { border-color: #9E2A31; background: #FCEDEA; }
-  .lot.gone svg { opacity: .5; }
-  .lot .face { position: absolute; right: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px #fff, 0 2px 4px rgba(0,0,0,.35); }
-  .lot.mine { background: #E8F4E4; border-color: #3E8E4A; }
+  /* ---------- The goal of the partie, beside the cartons: three steps and the call ----------
+     Each step has a tiny carton with the rows to fill, its plain name (« 2 lignes ») and a picture of its lot.
+     The step in play has a gold frame, the old word (« la double quine ») and the name of the lot; a step won
+     has a green tick with the face and name of who won it. */
+  #goal { display: flex; flex-direction: column; gap: calc(8px * var(--k)); padding: 8px; border-radius: 16px;
+    background: var(--paper); color: var(--ink); box-shadow: 0 10px 26px rgba(0,0,0,.35); }
+  #steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  .step { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 3px 8px; border-radius: 12px; border: 2px solid transparent; }
+  .step .mini { width: 46px; height: 16px; }
+  .step b { font: 800 20px/1.2 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step .pic svg, .step .pic img { width: 32px; height: 32px; display: block; }
+  .step .pic img { border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.3); }
+  .step .word, .step .lot { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step .word { font: italic 500 20px/1.2 var(--ui); color: #5A6461; }
+  .step .lot { display: flex; align-items: center; gap: 6px; font: 600 20px/1.2 var(--ui); }
+  .step .lot svg { width: 30px; height: 30px; flex: none; }
+  .step.now { background: #FFF6DA; border-color: #E0B44A; padding: 5px 8px; }
+  .step.now .pic { display: none; }
+  .step.now b { grid-column: 2 / -1; }
+  .step:not(.now) .word, .step.later .lot { display: none; }
+  .step.done .lot { color: #2E7A3C; font-weight: 800; }
+  .step.done .mini, .step.later .mini { opacity: .6; }
+  .step.later b { color: #4E5A57; }
+  /* A short column: a won step keeps one line, its name then the winner, without the face. */
+  #goal.tight .step.done .pic { display: none; }
+  #goal.tight .step.done .lot { grid-column: 3; grid-row: 1; }
+  /* « Quine ! »: the call, in two lines, the word and what it means. */
+  #callBtn { flex-direction: column; justify-content: center; gap: 0; min-height: calc(68px * var(--k)); padding: 4px 10px; background: #FFFFFF; color: #8E1E25; border: 3px solid #8E1E25; box-shadow: 0 4px 0 #5E1015; white-space: nowrap; }
+  #callBtn b { font: 800 calc(26px * var(--k))/1.1 var(--ui); letter-spacing: .01em; }
+  #callBtn span { font: 600 20px/1.2 var(--ui); color: #5E1015; }
+  #callBtn:hover { background: #FCE9E9; }
+  #callBtn:active { background: #F7D3D3; }
+  /* At Facile, once a carton really qualifies: yellow, and it breathes (the nudge). */
+  #callBtn.ready { background: var(--gold); color: #1F1A00; border-color: #C9951A; box-shadow: 0 4px 0 #C9951A; }
+  #callBtn.ready span { color: #3D3000; }
+  #callBtn.shake { animation: sh .3s; }
+  /* On the table, above the cartons: what to do now, in one sentence. */
+  #goalLine { flex: none; margin: 0; padding: 6px 16px; border-radius: 12px; background: rgba(255,251,239,.94); color: #3A2A10; font: 600 20px/1.25 var(--ui); text-align: center;
+    box-shadow: 0 4px 12px rgba(40,18,0,.3); }
+  #goalLine strong { color: #8E1E25; }
+  #wood.bare #goalLine { display: none; }
+  /* The neighbours, under the board: a heading that says what their numbers are for, then each face. */
+  #seatsBox { display: flex; flex-direction: column; gap: 6px; contain: inline-size; } /* as wide as the board, never wider */
 
   /* A lot won: the prize card in the middle of the table, then it goes to the shelf. */
   #prize { position: absolute; left: 50%; top: 46%; z-index: 20; translate: -50% -50%; display: none; flex-direction: column; align-items: center; gap: 6px;
@@ -175,6 +216,13 @@
     border: 3px solid #8E1E25; box-shadow: 0 4px 0 #5E1015; font: 700 26px var(--ui); position: relative; }
   .lg-call.here { box-shadow: 0 4px 0 #5E1015, var(--guide-ring); }
   .lg-call .guide-hand { left: calc(100% - 30px); top: 40%; }
+  .lg-call { flex-direction: column; gap: 0; line-height: 1.1; }
+  .lg-call span { font: 600 20px/1.2 var(--ui); color: #5E1015; }
+  .lg-steps { display: flex; gap: 10px; margin: 0; padding: 10px; list-style: none; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 16px rgba(0,0,0,.35); text-align: left; }
+  .lg-steps .step { align-content: start; }
+  .lg-steps .step .word, .lg-steps .step .lot { display: flex; }
+  .lg-steps .step .pic { display: none; }
+  .lg-steps .step b { grid-column: 2 / -1; }
   .lg-lots { display: flex; gap: 18px; }
   .lg-lot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 14px; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 16px rgba(0,0,0,.35); font: 700 20px/1.2 var(--ui); }
   .lg-lot svg { width: 60px; height: 60px; }
@@ -182,6 +230,7 @@
   .guide-btn .guide-hand { left: calc(100% - 22px); top: 38%; }
   html.low .lg-pic { --cell: 38px; padding: 10px; gap: 10px 18px; margin-bottom: 8px; }
   html.low .lg-lot svg { width: 46px; height: 46px; }
+  html.low .lg-steps .step .word { display: none; }
   @media (max-width: 700px) {
     .lg-pic { --cell: 30px; padding: 10px 6px; gap: 10px; }
     .lg-lots { gap: 8px; }
@@ -190,63 +239,74 @@
     .lg-lot svg { width: 40px; height: 40px; }
     .lg-token { width: 70px; height: 70px; }
     .lg-call { font-size: 20px; min-height: 48px; padding-inline: 16px; }
+    .lg-call span { font-size: 14px; }
+    .lg-steps { flex-direction: column; gap: 2px; padding: 6px; }
+    .lg-steps .step b, .lg-steps .step .word, .lg-steps .step .lot { font-size: 15px; }
+    .lg-steps .step .word { display: none; }
+    .lg-pic .carton { --cell: 26px !important; --badge: 64px !important; }
   }
 
-  /* A low window (his laptop with the text at 125 %): the neighbours shrink to their faces and names. */
-  #table.low .seat { padding: 3px 10px 3px 4px; }
-  #table.low .seat img { width: 34px; height: 34px; }
-  #table.low #seats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  #table.low .seat { justify-content: center; gap: 6px; padding: 3px 6px 3px 3px; }
-  #table.low .seat .who { display: none; }
-  #table.low .seat::after { content: attr(data-left); font: 800 20px/1 var(--ui); color: #5A6461; }
-  #table.low .seat.close::after { color: #9E2A31; }
-  #table.low .seat .bubble { left: 50%; top: 100%; translate: -50% 8px; } #table.low .seat .bubble::before { display: none; }
-  #table.low #caller button { min-height: 54px; }
-  #table.low #bag { width: 56px; height: 56px; } #table.low #ball { width: 64px; height: 64px; }
-  #table.low #pot { padding: 6px; }
+  /* Over the neighbours: what their numbers are for. */
+  #seatsHead { margin: 0 2px; color: #FDE7DA; font: 700 20px/1.2 var(--ui); text-shadow: 0 2px 3px rgba(0,0,0,.35); }
+  /* Little room under the board: the neighbours shrink to a face and the numbers they wait for. */
+  #seatsBox.compact #seats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #seatsBox.compact .seat { justify-content: center; gap: 6px; padding: 3px 6px 3px 3px; }
+  #seatsBox.compact .seat img { width: 34px; height: 34px; }
+  #seatsBox.compact .seat .who { display: none; }
+  #seatsBox.compact .seat::after { content: attr(data-left); font: 800 20px/1 var(--ui); color: #4E5A57; }
+  #seatsBox.compact .seat.close::after { color: #9E2A31; }
+  #seatsBox .seat .bubble, #seatsBox .seat .bubble::before { left: 50%; top: auto; bottom: 100%; translate: -50% -8px; }
+  #seatsBox .seat .bubble::before { display: none; }
+  /* A low window: the bag and the number close up. */
+  #table.low #drawBtn { min-height: 54px; }
+  #table.low #bag { width: 56px; height: 56px; } #table.low #ball { width: 62px; height: 62px; }
+  #table.low #pot { padding: 4px 8px; }
   #table.low #callName i { display: none; }
-  #phaseTag { display: none; }
-  /* A short side (his laptop at 125 %): the board closes up and the lots show their pictures only. */
+  #table.low #callBtn { min-height: 62px; }
+  /* A low window keeps only the step in play, on two lines, with the picture of its lot. */
+  #table.low .step:not(.now) { display: none; }
+  #table.low .step.now { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  #table.low .step.now b { grid-column: 2; }
+  #table.low .step.now .pic { display: block; }
+  #table.low .step.now .lot { display: none; }
+  #side.tight #seatsHead { display: none; }
+  /* A short side (his laptop at 125 %): the board closes up. */
   #side.tight #boardBox .head { display: none; }
   #side.tight #board { gap: 1px; }
   #side.tight #boardBox { padding: 7px; }
-  #side.tight #lots { padding: 4px; }
-  #side.tight .lot { flex-direction: row; justify-content: center; padding: 2px; }
-  #side.tight .lot b { display: none; }
-  #side.tight .lot svg { width: 30px; height: 30px; }
-  #side.tight .lot .face { position: static; width: 24px; height: 24px; }
-  /* A narrow window: the lots go under the buttons, so the board keeps its size. */
 
   /* A phone: one column that scrolls: the caller, the neighbours, the cartons, the board and the lots. */
   @media (max-width: 700px) {
     #table { display: flex; flex-direction: column; overflow-y: auto; touch-action: pan-y; padding: 10px 8px 16px; gap: 12px; }
-    #caller { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; }
+    #caller { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "pot draw" "goal goal"; gap: 8px 10px; }
     #pot { grid-area: pot; flex-direction: column; padding: 6px; gap: 2px; }
     #callName b { font-size: 16px; } #callName i { font-size: 13px; }
     #bag { display: none; }
-    #ball { width: 84px; height: 84px; }
+    #ball { width: 76px; height: 76px; }
     #callName { font-size: 14px; }
-    #drawBtn { grid-area: draw; } #callBtn { grid-area: call; margin-top: 0; }
-    #caller button { font-size: 18px; min-height: 50px; padding-inline: 10px; }
-    #phaseTag { grid-area: tag; font-size: 15px; }
+    #drawBtn { grid-area: draw; align-self: center; font-size: 19px; min-height: 56px; padding-inline: 10px; }
+    #goal { grid-area: goal; }
+    #steps { gap: 2px; }
+    .step b, .step .word, .step .lot { font-size: 15px; }
+    #callBtn b { font-size: 20px; } #callBtn span { font-size: 14px; }
+    #callBtn { min-height: 60px; }
+    #goalLine { font-size: 15px; padding: 4px 8px; }
     #mid { height: auto; }
-    #caller { grid-template-areas: "pot draw" "pot call" "tag tag" "seats seats"; }
-    #seats { grid-area: seats; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    .seat .bubble { left: 50%; top: 100%; translate: -50% 8px; }
-    .seat .bubble::before { display: none; }
+    #wood { flex: none; overflow: visible; padding: 8px 4px; }
+    #seatsHead { font-size: 15px; }
+    #seatsBox #seats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     .seat { flex-direction: column; gap: 2px; padding: 4px; text-align: center; }
     .seat img { width: 36px; height: 36px; }
-    .seat b { font-size: 15px; } .seat span { font-size: 13px; white-space: normal; }
-    #wood { flex: none; overflow: visible; padding: 8px 4px; }
+    .seat b { font-size: 15px; } .seat span { font-size: 13px; }
+    .left span { font-size: 14px; }
     .box.num { font-size: max(15px, calc(var(--cell) * .5)); }
     .head, .head small { font-size: 15px; }
     #board i { font-size: 15px; }
-    .lot b { font-size: 14px; }
     #prize strong { font-size: 28px; } #prize span { font-size: 17px; } #prize svg { width: 80px; height: 80px; }
     .seat .bubble { font-size: 18px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    #ball.out svg, .box.drop .jeton, .box.lit::after, #board i.new, #bag.shake svg, .seat .bubble { animation: none; }
+    #ball.out svg, .box.drop .jeton, .box.lit::after, #board i.new, #bag.shake svg, .seat .bubble, .left.full.pop span { animation: none; }
     #prize.on { animation: none; }
     .seat { transition: none; }
   }
@@ -277,16 +337,17 @@
       <div id="ball" class="empty"></div><div id="callName"></div>
     </div>
     <button id="drawBtn" class="primary"></button>
-    <button id="callBtn">Quine !</button>
-    <div id="phaseTag"></div>
-    <div id="seats" aria-label="Vos voisins de table"></div>
+    <div id="goal" aria-label="Le but de la partie">
+      <ol id="steps"></ol>
+      <button id="callBtn"><b>Quine !</b><span>J’ai une ligne pleine</span></button>
+    </div>
   </section>
   <section id="mid">
-    <div id="wood"><div id="cartons"></div><div id="prize" aria-hidden="true"></div></div>
+    <div id="wood"><p id="goalLine"></p><div id="cartons"></div><div id="prize" aria-hidden="true"></div></div>
   </section>
   <aside id="side">
-    <div id="boardBox" class="panel"><div class="head">Les numéros sortis <small id="count"></small></div><div id="board" aria-label="Les numéros sortis"></div></div>
-    <div id="lots" class="panel" aria-label="Les lots"></div>
+    <div id="boardBox" class="panel"><div class="head"><span class="hd">Les numéros sortis</span><small id="count"></small></div><div id="board" aria-label="Les numéros sortis"></div></div>
+    <div id="seatsBox"><div id="seatsHead"></div><div id="seats" aria-label="Vos voisins de table"></div></div>
   </aside>
 </div>
 <footer id="rail"><div class="zoom"></div></footer>
@@ -311,23 +372,19 @@
   <section class="page">
     <h3>Crier «&nbsp;Quine&nbsp;!&nbsp;»</h3>
     <div class="lg-pic" aria-hidden="true">
-      <div data-carton="4,0,22,35,0,51,0,73,0|0,15,0,38,46,0,64,0,81|8,0,27,0,49,0,66,78,0" data-on="4,22,35,51,73,46" data-won="0"></div>
-      <span class="lg-call here">Quine&nbsp;!</span>
+      <div data-carton="4,0,22,35,0,51,0,73,0|0,15,0,38,46,0,64,0,81|8,0,27,0,49,0,66,78,0" data-on="4,22,35,51,73,46" data-won="0" data-cell="38px"></div>
+      <span class="lg-call here"><b>Quine&nbsp;!</b><span>J’ai une ligne pleine</span></span>
     </div>
     <p class="guide-lead">Une ligne pleine&nbsp;: cliquez sur «&nbsp;Quine&nbsp;!&nbsp;».</p>
-    <p class="guide-more">Criez avant vos voisins pour gagner le lot. Une erreur ne coûte rien.</p>
+    <p class="guide-more">Au bout de la ligne, «&nbsp;pleine&nbsp;!&nbsp;» le dit. Criez avant vos voisins.</p>
   </section>
   <section class="page">
     <h3>Les trois lots</h3>
     <div class="lg-pic" aria-hidden="true">
-      <div class="lg-lots">
-        <div class="lg-lot" data-lot="cidre">Quine<small>1 ligne</small></div>
-        <div class="lg-lot" data-lot="panier">Double quine<small>2 lignes</small></div>
-        <div class="lg-lot" data-lot="jambon">Carton plein<small>15 numéros</small></div>
-      </div>
+      <ol class="lg-steps" data-steps="cidre,panier,jambon"></ol>
     </div>
-    <p class="guide-lead">Chaque partie a trois lots, l’un après l’autre.</p>
-    <p class="guide-more">La double quine&nbsp;: deux lignes du même carton. Le carton plein termine la partie.</p>
+    <p class="guide-lead">Trois lots à gagner, l’un après l’autre.</p>
+    <p class="guide-more">Une ligne, puis deux lignes du même carton, puis tout le carton. Le cadre jaune montre le lot en jeu.</p>
   </section>
   <section class="page">
     <h3>Un numéro oublié&nbsp;?</h3>
@@ -353,6 +410,21 @@ const PHASE_NAME = ['la quine', 'la double quine', 'le carton plein'];
 const CALL_LABEL = ['Quine !', 'Double quine !', 'Carton plein !'];
 // When to call, for the phase in play: one row, two rows on one carton, or a whole carton.
 const CALL_WHEN = ['si une ligne est pleine', 'si deux lignes d’un même carton sont pleines', 'si un carton est plein'];
+// The call button says what it means under the word, and each step of the partie has a plain name.
+const CALL_MEANS = ['J’ai une ligne pleine', 'J’ai deux lignes pleines', 'Tout mon carton est plein'];
+const STEP_NAME = ['1 ligne', '2 lignes', 'Carton plein'];
+// The old word of each step, small under its name; the carton plein says how many numbers instead.
+const STEP_WORD = ['la quine', 'la double quine', 'les 15 numéros'];
+const GOAL_SAY = ['Remplissez une ligne de 5 numéros, puis cliquez sur « Quine ! ».',
+  'Remplissez deux lignes du même carton, puis cliquez sur « Double quine ! ».',
+  'Couvrez les 15 numéros d’un carton, puis cliquez sur « Carton plein ! ».'];
+const LOT_SHORT = { cidre: 'Cidre', chocolats: 'Chocolats', fleurs: 'Fleurs', panier: 'Panier garni', fromages: 'Fromages',
+  champagne: 'Champagne', jambon: 'Jambon', cocotte: 'Cocotte', tele: 'Télévision' };
+// A tiny carton for a step: the rows to fill are covered with amber jetons.
+const MINI = [[1, 0, 1, 1, 0, 1, 0, 1, 0], [0, 1, 0, 1, 1, 0, 1, 0, 1], [1, 0, 1, 0, 1, 0, 1, 1, 0]];
+const miniSvg = rows => `<svg class="mini" viewBox="0 0 92 32" aria-hidden="true"><rect width="92" height="32" rx="3" fill="#FFE39A" stroke="#D9A93B" stroke-width="1.5"/>`
+  + MINI.map((row, r) => row.map((n, c) => !n ? '' : `<rect x="${1.5 + c * 9.9}" y="${1.5 + r * 9.7}" width="9.3" height="9" fill="#FFFEF8" stroke="#D9A93B" stroke-width=".8"/>`
+    + (r < rows ? `<circle cx="${6.1 + c * 9.9}" cy="${6 + r * 9.7}" r="4" fill="#E8962A" stroke="#964600" stroke-width=".8"/>` : '')).join('')).join('') + '</svg>';
 
 /* ---------- The lots, drawn ---------- */
 const LOT_ART = {
@@ -638,13 +710,17 @@ let boxEls = [];
 const boxEl = (c, n) => boxEls.find(e => +e.dataset.c === c && +e.dataset.n === n);
 function cartonHtml(rows, c, label) {
   let html = `<div class="carton c${c % 4}" style="--tilt:${[-.6, .5, -.3, .4][c % 4]}deg"><div class="stub" aria-hidden="true"><i>LOTO</i></div>`;
-  for (const row of rows) for (const n of row)
-    html += n ? `<div class="box num" data-c="${c}" data-n="${n}" role="button" tabindex="0"><b>${n}</b></div>` : '<div class="box blank"></div>';
+  rows.forEach((row, r) => {
+    for (const n of row)
+      html += n ? `<div class="box num" data-c="${c}" data-n="${n}" role="button" tabindex="0"><b>${n}</b></div>` : '<div class="box blank"></div>';
+    html += `<div class="left" data-c="${c}" data-r="${r}" role="note"><span></span></div>`;
+  });
   return html + '</div>';
 }
 function buildCartons() {
   const mine = S().mine;
   $('cartons').innerHTML = mine.map((rows, c) => cartonHtml(rows, c)).join('');
+  fullRows.clear();
   boxEls = [...$('cartons').querySelectorAll('.box.num')];
   layout();
 }
@@ -685,14 +761,18 @@ function render(opt = {}) {
   db.dataset.why = 'La partie est finie : cliquez sur « Nouvelle partie ».';
   const ready = L.advice(G).kind;
   db.toggleAttribute('data-nudge', G.phase < 3 && !(light && (ready === 'call' || ready === 'cover')));
-  const cb = $('callBtn');
-  cb.textContent = CALL_LABEL[Math.min(G.phase, 2)];
+  const cb = $('callBtn'), ph = Math.min(G.phase, 2);
+  const cbHtml = `<b>${CALL_LABEL[ph]}</b><span>${CALL_MEANS[ph]}</span>`;
+  if (cb.innerHTML !== cbHtml) cb.innerHTML = cbHtml;
+  cb.setAttribute('aria-label', `${CALL_LABEL[ph]} ${CALL_MEANS[ph]}`);
   cb.disabled = G.phase > 2;
   cb.dataset.why = 'La partie est finie : cliquez sur « Nouvelle partie ».';
-  // At Facile, and after the hint, a call that is ready turns yellow: press me.
-  cb.classList.toggle('ready', G.phase < 3 && ready === 'call' && (light || !!(hint && hint.call)));
+  // At Facile, a call that is ready turns yellow and breathes: press me. At Moyen and Difficile it looks the
+  // same whatever his cartons hold: he must see it himself.
+  cb.classList.toggle('ready', G.phase < 3 && light && ready === 'call');
   cb.toggleAttribute('data-nudge', G.phase < 3 && light && ready === 'call');
-  $('phaseTag').textContent = G.phase > 2 ? 'Partie finie' : `On joue ${PHASE_NAME[G.phase]}`;
+  renderGoal();
+  renderBadges();
   // The board
   const order = S().order;
   boardEls.forEach((e, i) => {
@@ -700,35 +780,33 @@ function render(opt = {}) {
     e.className = [isOut && 'out', n === last && 'last', opt.drawn === n && !REDUCED && 'new'].filter(Boolean).join(' ');
   });
   $('count').textContent = plural(G.drawn, 'sorti', 'sortis');
+  $('board').setAttribute('aria-label', `Les numéros sortis${last ? ', le dernier est le ' + last : ''}`);
   // The neighbours
+  seatsHead();
+  const compact = $('seatsBox').classList.contains('compact');
   const close = L.closeness(G);
   const seatsHtml = people().map((p, k) => {
     const left = close[k];
-    const line = left === null ? plural(p.cartons.length, 'carton', 'cartons') : left === 0 ? 'Prêt à crier' : left === 1 ? 'Encore 1 numéro !' : `Encore ${left} numéros`;
-    return `<div class="seat${left !== null && left <= 1 ? ' close' : ''}" data-k="${k}" data-left="${left === null ? '' : left === 0 ? '!' : left}" title="${p.name} : ${line}"><img src="../lib/avatars/${p.id}.webp" alt="" style="background:${COLORS[p.id]}"><div class="who"><b>${p.name}</b><span>${line}</span></div></div>`;
+    const she = p.pronoun === 'elle', Pr = she ? 'Elle' : 'Il';
+    const line = left === null ? plural(p.cartons.length, 'carton', 'cartons') : left === 0 ? `${Pr} est prêt${she ? 'e' : ''} à crier !`
+      : left === 1 ? 'Plus qu’un numéro !' : `${Pr} attend ${left} numéros`;
+    return `<div class="seat${left !== null && left <= 1 ? ' close' : ''}" data-k="${k}" data-left="${left === null ? '' : left === 0 ? '!' : left === 1 ? '1 !' : left}" title="${p.name} : ${line}"><img src="../lib/avatars/${p.id}.webp" alt="" style="background:${COLORS[p.id]}"><div class="who"><b>${p.name}</b><span>${line}</span></div></div>`;
   }).join('');
   if ($('seats').dataset.html !== seatsHtml) {
     const bubbles = [...$('seats').querySelectorAll('.bubble')].map(b => [b.parentElement.dataset.k, b]);
     $('seats').innerHTML = seatsHtml; $('seats').dataset.html = seatsHtml;
     for (const [k, b] of bubbles) $('seats').querySelector(`.seat[data-k="${k}"]`)?.append(b);
   }
-  // The lots
-  const lotsHtml = S().lots.map(([id, words], p) => {
-    const w = G.winners[p];
-    const face = !w ? '' : w.who === -1 ? '<img class="face" src="../lib/avatars/vous.webp" alt="" style="background:#C9951A">'
-      : `<img class="face" src="../lib/avatars/${people()[w.who].id}.webp" alt="" style="background:${COLORS[people()[w.who].id]}">`;
-    const cls = ['lot', p === G.phase && 'now', w && 'gone', w && w.who === -1 && 'mine'].filter(Boolean).join(' ');
-    const label = `${['Quine', 'Double quine', 'Carton plein'][p]} : ${words}${w ? ', gagné par ' + (w.who === -1 ? 'vous' : people()[w.who].name) : ''}`;
-    return `<div class="${cls}" title="${words}" aria-label="${label}">${lotSvg(id)}<b>${['Quine', 'Double', 'Plein'][p]}</b>${face}</div>`;
-  }).join('');
-  if ($('lots').innerHTML !== lotsHtml) $('lots').innerHTML = lotsHtml;
   Kit.showWins(stats.won);
   $('undoBtn').disabled = !G.undo.length;
   $('undoBtn').dataset.why = G.phase > 2 ? 'La partie est finie : cliquez sur « Nouvelle partie ».' : 'Pas de jeton à reprendre : les numéros tirés restent sortis.';
   $('hintBtn').disabled = G.phase > 2;
   $('hintBtn').dataset.why = 'La partie est finie : cliquez sur « Nouvelle partie ».';
-  if (!laidOut) { laidOut = true; layout(); }
+  // The goal and the neighbours change height with the phase: the table lays out again then.
+  const shape = `${G.phase}|${G.winners.map(w => w.who).join()}`;
+  if (!laidOut || shape !== laidShape) { laidOut = true; laidShape = shape; layout(); }
 }
+let laidShape = '';
 let laidOut = false;
 function bubble(k, text) {
   const seat = $('seats').querySelector(`.seat[data-k="${k}"]`);
@@ -737,6 +815,51 @@ function bubble(k, text) {
   seat.insertAdjacentHTML('beforeend', `<div class="bubble">${text}</div>`);
   seat.classList.add('calls');
   later(() => { seat.isConnected && seat.querySelector('.bubble')?.remove(); $('seats').querySelector(`.seat[data-k="${k}"]`)?.classList.remove('calls'); }, 2700);
+}
+// Over the neighbours: what their numbers are for.
+function seatsHead() {
+  const compact = $('seatsBox').classList.contains('compact');
+  const head = G.phase > 2 ? 'Vos voisins de table' : compact ? `Il leur manque, pour ${PHASE_NAME[G.phase]}&nbsp;:` : `Vos voisins, pour ${PHASE_NAME[G.phase]}&nbsp;:`;
+  if ($('seatsHead').innerHTML !== head) $('seatsHead').innerHTML = head;
+}
+// The goal: the three steps of the partie, the one in play lit with its lot and what to do, the ones won ticked
+// with the winner's face and name.
+function renderGoal() {
+  const lots = S().lots;
+  const html = [0, 1, 2].map(p => {
+    const w = G.winners[p], now = p === G.phase;
+    const cls = ['step', now && 'now', w && 'done', !w && !now && 'later'].filter(Boolean).join(' ');
+    const lot = lots[p], short = LOT_SHORT[lot[0]];
+    let who = '', face = '';
+    if (w) {
+      const me = w.who === -1, n = me ? null : people()[w.who];
+      who = me ? '✓ Vous' : `✓ ${n.name}`;
+      face = me ? '<img src="../lib/avatars/vous.webp" alt="" style="background:#C9951A">' : `<img src="../lib/avatars/${n.id}.webp" alt="" style="background:${COLORS[n.id]}">`;
+    }
+    const label = `${STEP_NAME[p]}, ${PHASE_NAME[p]} : ${lot[1]}${w ? ', gagné par ' + (w.who === -1 ? 'vous' : people()[w.who].name) : now ? ', à gagner maintenant' : ''}`;
+    return `<li class="${cls}" aria-label="${label}">${miniSvg(p + 1)}<b>${STEP_NAME[p]}</b><span class="pic" title="${lot[1]}">${w ? face : lotSvg(lot[0])}</span>`
+      + `<span class="word">${STEP_WORD[p]}</span><span class="lot">${w ? who : lotSvg(lot[0]) + short}</span></li>`;
+  }).join('');
+  if ($('steps').innerHTML !== html) $('steps').innerHTML = html;
+  const line = G.phase > 2 ? '<strong>La partie est finie.</strong>' : `<strong>À gagner maintenant&nbsp;:</strong> ${GOAL_SAY[G.phase].charAt(0).toLowerCase() + GOAL_SAY[G.phase].slice(1)}`;
+  if ($('goalLine').innerHTML !== line) $('goalLine').innerHTML = line;
+}
+// At the end of each row, what is left to cover with his jetons. It counts his jetons only: a row of numbers
+// out that he has not covered still says what is missing, so the badge never finds a number for him.
+const fullRows = new Set();
+function renderBadges() {
+  const wide = $('cartons').classList.contains('wide');
+  S().mine.forEach((rows, c) => rows.forEach((row, r) => {
+    const el = $('cartons').querySelector(`.left[data-c="${c}"][data-r="${r}"]`);
+    if (!el) return;
+    const leftN = row.filter(n => n && !G.covered[c].includes(n)).length, key = c + '-' + r;
+    const text = leftN === 0 ? (wide ? 'pleine !' : '✓') : wide ? `encore ${leftN}` : String(leftN);
+    const cls = 'left' + (leftN === 0 ? ' full' : leftN === 1 ? ' one' : '') + (leftN === 0 && !fullRows.has(key) && G.drawn ? ' pop' : '');
+    if (leftN === 0) fullRows.add(key); else fullRows.delete(key);
+    if (el.className !== cls) el.className = cls;
+    if (el.firstChild.textContent !== text) el.firstChild.textContent = text;
+    el.setAttribute('aria-label', leftN === 0 ? 'Ligne pleine' : `Il reste ${leftN} numéro${leftN > 1 ? 's' : ''} à couvrir sur cette ligne`);
+  }));
 }
 function showPrize(phase, p) {
   const box = $('prize');
@@ -753,38 +876,57 @@ function layout() {
   if (innerWidth < 700) {
     const W = table.clientWidth - 16 - 8 - 16;
     root.setProperty('--k', '1'); root.setProperty('--left', 'auto');
-    root.setProperty('--cell', Math.floor(Math.min(44, W / 9.9)) + 'px');
+    const cell = Math.floor(Math.min(44, W / 10.7));
+    root.setProperty('--cell', cell + 'px');
+    root.setProperty('--badge', Math.round(cell * .85) + 'px');
+    $('cartons').classList.remove('wide');
+    $('wood').classList.remove('bare');
+    $('seatsBox').classList.remove('compact');
     root.setProperty('--bc', Math.floor(Math.min(34, (W - 18) / 10.3)) + 'px');
     $('cartons').style.gridTemplateColumns = '';
+    if (G) renderBadges();
     return;
   }
   const W = table.clientWidth, H = table.clientHeight;
   const k = Math.max(1, Math.min(1.35, W / 1366, H / 470));
   root.setProperty('--k', k.toFixed(3));
-  const left = Math.round(Math.min(330, Math.max(232, W * .2)) * (k > 1 ? k * .9 : 1));
+  const left = Math.round(Math.min(320, Math.max(282, W * .2)) * (k > 1 ? k * .92 : 1));
   root.setProperty('--left', left + 'px');
-  // The board: ten numbers a row, as large as the height allows, 27 to 40 px. A short side closes up.
-  const side = $('side');
-  side.classList.remove('tight');
-  let bc = Math.floor(Math.min(40 * k, (H - $('lots').offsetHeight - 12 * k - 56) / 9.25, (W * .26 - 22) / 10.25));
-  if (bc < 28) {
-    side.classList.add('tight');
-    bc = Math.floor(Math.max(27, Math.min(40, (H - $('lots').offsetHeight - 8 - 22) / 9.1)));
-  }
-  root.setProperty('--bc', bc + 'px');
-  // The neighbours close up when the caller's column does not fit the height.
-  table.classList.remove('low');
+  // The caller's column: the bag, « Tirer le numéro » and the goal. It closes up when it does not fit.
+  table.classList.remove('low'); $('goal').classList.remove('tight');
+  if ($('caller').scrollHeight > H + 1) $('goal').classList.add('tight');
   if ($('caller').scrollHeight > H + 1) table.classList.add('low');
-  const wood = $('wood'), midW = wood.clientWidth - 28, midH = wood.clientHeight - 28;
-  // One column of cartons, or two side by side: the arrangement with the largest boxes.
-  let best = { cell: 0, cols: 1 };
-  for (const cols of n > 1 ? [1, 2] : [1]) {
-    const rows = Math.ceil(n / cols);
-    const cell = Math.min(midW / (cols * 9.85 + (cols - 1) * .3), midH / (rows * 3.25 + (rows - 1) * .3));
-    if (cell > best.cell) best = { cell, cols };
+  // The side: the board, ten numbers a row, 27 to 40 px, then the neighbours, in full or as faces.
+  const side = $('side'), seats = $('seatsBox');
+  side.classList.remove('tight'); seats.classList.remove('compact');
+  const fit = bc => { root.setProperty('--bc', bc + 'px'); return side.scrollHeight <= H + 1; };
+  let bc = Math.max(27, Math.floor(Math.min(40 * k, (W * .22 - 22) / 10.3)));
+  while (bc > 27 && !fit(bc)) bc--;
+  if (!fit(bc)) { seats.classList.add('compact'); bc = Math.max(27, Math.floor(Math.min(40 * k, (W * .22 - 22) / 10.3))); while (bc > 27 && !fit(bc)) bc--; }
+  if (!fit(bc)) side.classList.add('tight');
+  if (bc < 29 && !seats.classList.contains('compact')) { seats.classList.add('compact'); bc = Math.max(27, Math.floor(Math.min(40 * k, (W * .22 - 22) / 10.3))); while (bc > 27 && !fit(bc)) bc--; }
+  // The cartons take the table, under the sentence of the goal. A table too short for both keeps the cartons.
+  const wood = $('wood'), cartons = $('cartons');
+  let best = null;
+  for (const bare of [false, true]) {
+    wood.classList.toggle('bare', bare);
+    const midW = wood.clientWidth - 24, midH = wood.clientHeight - 24 - (bare ? 0 : $('goalLine').offsetHeight + 12 * k);
+    for (const wide of [true, false]) for (const cols of n > 1 ? [1, 2] : [1]) {
+      const rows = Math.ceil(n / cols), per = (midW - (cols - 1) * 14) / cols;
+      const cell = Math.min(wide ? (per - 100) / 9.82 : per / 10.7, midH / (rows * 3.2 + (rows - 1) * .3));
+      if (wide && cell < 46) continue;
+      // The words « encore 2 » win over a slightly larger box, and the sentence is kept while the boxes stay 34 px.
+      const score = cell * (wide ? 1.15 : 1) - (bare && cell > 34 ? 100 : 0);
+      if (!best || score > best.score + .5) best = { cell, cols, bare, wide, score };
+    }
   }
-  root.setProperty('--cell', Math.floor(Math.max(28, Math.min(84 * k, best.cell))) + 'px');
-  $('cartons').style.gridTemplateColumns = `repeat(${best.cols}, auto)`;
+  wood.classList.toggle('bare', best.bare);
+  const cell = Math.floor(Math.max(28, Math.min(84 * k, best.cell)));
+  root.setProperty('--cell', cell + 'px');
+  root.setProperty('--badge', best.wide ? '96px' : Math.round(cell * .85) + 'px');
+  cartons.classList.toggle('wide', best.wide);
+  cartons.style.gridTemplateColumns = `repeat(${best.cols}, auto)`;
+  if (G) { renderBadges(); seatsHead(); }
 }
 
 /* ---------- Mouse, touch and keys ---------- */
@@ -826,15 +968,20 @@ addEventListener('resize', () => { layout(); });
 for (const e of document.querySelectorAll('#help [data-carton]')) {
   const rows = e.dataset.carton.split('|').map(r => r.split(',').map(Number));
   const on = (e.dataset.on || '').split(',').map(Number), here = +e.dataset.here, won = e.dataset.won === undefined ? -1 : +e.dataset.won;
-  let html = '<div class="carton c0"><div class="stub"><i>LOTO</i></div>';
-  rows.forEach((row, r) => row.forEach(n => {
-    if (!n) { html += '<div class="box blank"></div>'; return; }
-    html += `<div class="box num${n === here ? ' lit here' : ''}${r === won ? ' won' : ''}">${on.includes(n) ? '<span class="jeton"></span>' : ''}<b>${n}</b>${n === here ? Kit.icon('hand') : ''}</div>`;
-  }));
+  let html = `<div class="carton c0" style="--badge: 96px${e.dataset.cell ? '; --cell: ' + e.dataset.cell : ''}"><div class="stub"><i>LOTO</i></div>`;
+  rows.forEach((row, r) => {
+    row.forEach(n => {
+      if (!n) { html += '<div class="box blank"></div>'; return; }
+      html += `<div class="box num${n === here ? ' lit here' : ''}${r === won ? ' won' : ''}">${on.includes(n) ? '<span class="jeton"></span>' : ''}<b>${n}</b>${n === here ? Kit.icon('hand') : ''}</div>`;
+    });
+    const left = row.filter(n => n && !on.includes(n)).length;
+    html += `<div class="left${left === 0 ? ' full' : left === 1 ? ' one' : ''}"><span>${left === 0 ? 'pleine !' : 'encore ' + left}</span></div>`;
+  });
   e.outerHTML = html + '</div>';
 }
 for (const e of document.querySelectorAll('#help [data-token]')) e.innerHTML = tokenSvg(e.dataset.token);
-for (const e of document.querySelectorAll('#help [data-lot]')) e.insertAdjacentHTML('afterbegin', lotSvg(e.dataset.lot));
+for (const e of document.querySelectorAll('#help [data-steps]')) e.innerHTML = e.dataset.steps.split(',').map((id, p) =>
+  `<li class="step${p ? ' later' : ' now'}">${miniSvg(p + 1)}<b>${STEP_NAME[p]}</b><span class="word">${STEP_WORD[p]}</span><span class="lot">${lotSvg(id)}${LOT_SHORT[id]}</span></li>`).join('');
 for (const e of document.querySelectorAll('#help [data-draw]')) e.insertAdjacentHTML('afterbegin', DRAW_ICON);
 for (const e of document.querySelectorAll('#help .lg-call.here')) e.insertAdjacentHTML('beforeend', Kit.icon('hand'));
 for (const e of document.querySelectorAll('#help [data-draw].here')) e.insertAdjacentHTML('beforeend', Kit.icon('hand'));

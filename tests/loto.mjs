@@ -29,7 +29,16 @@ ok(await g(() => Kit.coaching() && document.getElementById('drawBtn').classList.
 ok(await g(() => document.getElementById('undoBtn').disabled && !!document.getElementById('undoBtn').dataset.why), 'the grey undo button says why');
 ok(await page.locator('#cartons .box.num').count() === 15 && await page.locator('#cartons .box.blank').count() === 12, 'his carton has 15 numbers and 12 empty boxes');
 ok(await page.locator('.seat').count() === 3, 'three neighbours sit at his table');
-ok(await page.locator('#lots .lot').count() === 3 && await page.locator('#lots .lot.now').count() === 1, 'the three lots are shown, the quine in play');
+// The goal: three steps beside the carton, each with a tiny carton, its plain name and its lot; the quine is lit.
+const steps = await g(() => [...document.querySelectorAll('#steps .step')].map(e => ({ now: e.classList.contains('now'), name: e.querySelector('b').textContent, word: e.querySelector('.word').textContent, mini: !!e.querySelector('svg.mini'), lot: e.querySelector('.lot').textContent })));
+ok(steps.length === 3 && steps.map(s => s.name).join() === '1 ligne,2 lignes,Carton plein' && steps.every(s => s.mini && s.lot), 'the goal shows three steps, each with a tiny carton, a plain name and a lot');
+ok(steps[0].now && steps[0].word === 'la quine' && steps.filter(s => s.now).length === 1, 'the quine is the step in play, with its old name under it');
+ok((await page.locator('#goalLine').textContent()).replace(/\u00a0/g, ' ') === 'À gagner maintenant : remplissez une ligne de 5 numéros, puis cliquez sur « Quine ! ».', 'one sentence says what to do: ' + await page.locator('#goalLine').textContent());
+ok(await page.locator('#callBtn b').textContent() === 'Quine !' && await page.locator('#callBtn span').textContent() === 'J’ai une ligne pleine', 'the call button says « Quine ! » and what it means');
+ok(await g(() => !document.getElementById('callBtn').classList.contains('ready') && !document.getElementById('callBtn').hasAttribute('data-nudge')), 'at Facile the call button stays calm while no row is full');
+ok(await page.locator('#cartons .left').count() === 3, 'each row of the carton ends with a count of what is left');
+ok(await g(() => /^(Il|Elle) attend \d+ numéros$/.test(document.querySelector('.seat span').textContent) || document.getElementById('seatsBox').classList.contains('compact')), 'a neighbour says how many numbers they wait for');
+ok(/pour la quine/.test(await page.locator('#seatsHead').textContent()), 'the heading over the neighbours names the phase: ' + await page.locator('#seatsHead').textContent());
 
 // 2. The rules guide: five pages that fit, and Fermer.
 await page.click('#helpBtn');
@@ -105,7 +114,12 @@ const lot = await g(() => Loto.setup(G).lots[0][1]);
 await click('#callBtn');
 ok(await g(() => G.phase === 1 && G.winners[0].who === -1), 'his quine is accepted');
 ok((await msg()).startsWith(`Quine ! Bravo, vous gagnez ${lot}. On joue la double quine`), 'the lot is named: ' + await msg());
-ok(await page.locator('#lots .lot.mine').count() === 1 && await page.locator('#callBtn').textContent() === 'Double quine !', 'his lot is marked on the shelf, and the button says « Double quine ! »');
+ok(await page.locator('#steps .step.done').count() === 1 && /✓ Vous/.test(await page.locator('#steps .step.done .lot').textContent())
+  && await page.locator('#steps .step.now b').textContent() === '2 lignes', 'the first step is ticked « ✓ Vous », and « 2 lignes » is in play');
+ok(await page.locator('#callBtn b').textContent() === 'Double quine !' && await page.locator('#callBtn span').textContent() === 'J’ai deux lignes pleines', 'the button now says « Double quine ! » and what it means');
+ok(/^À gagner maintenant : remplissez deux lignes du même carton/.test((await page.locator('#goalLine').textContent()).replace(/\u00a0/g, ' ')), 'the sentence follows the phase');
+ok(await g(() => ['caller', 'side', 'mid'].every(id => document.getElementById(id).scrollHeight <= document.getElementById('table').clientHeight + 1)),
+  'after a phase is won, the goal and the neighbours still fit the height');
 ok(await page.locator('#cartons .box.won').count() === 5, 'his winning row is underlined');
 ok(await g(() => G.undo.length === 0 && document.getElementById('undoBtn').disabled), 'a call cannot be undone');
 await page.screenshot({ path: `${OUT}/loto-quine.png` });
@@ -192,6 +206,31 @@ for (const [phase, words] of [[0, 'si une ligne est pleine'], [1, 'si deux ligne
   ok((await msg()).endsWith(`« ${['Quine !', 'Double quine !', 'Carton plein !'][phase]} » ${words}.`), `after a jeton in phase ${phase + 1}, the line says when to call: ` + await msg());
 }
 
+// 14c. The redesign: the row badges, the call button by level, the neighbours and the board.
+// A row full of jetons says « pleine ! » (or ✓ on a small carton), one short « encore 1 » in gold.
+await g(() => { G = Loto.newGame('facile', 5150); G = { ...G, drawn: 90 }; const row = Loto.setup(G).mine[0][0].filter(Boolean); for (const n of row) G = Loto.cover(G, 0, n).G; const r1 = Loto.setup(G).mine[0][1].filter(Boolean); for (const n of r1.slice(0, 4)) G = Loto.cover(G, 0, n).G; save(); render(); });
+const badges = await g(() => [...document.querySelectorAll('#cartons .left')].map(e => ({ text: e.textContent, cls: e.className })));
+ok(badges[0].cls.includes('full') && /^(pleine !|✓)$/.test(badges[0].text), 'a full row says « pleine ! »: ' + badges[0].text);
+ok(badges[1].cls.includes('one') && /^(encore 1|1)$/.test(badges[1].text), 'a row with one number left shows it in gold: ' + badges[1].text);
+ok(/^(encore 5|5)$/.test(badges[2].text), 'an empty row says what is left: ' + badges[2].text);
+ok(await g(() => document.getElementById('callBtn').classList.contains('ready') && document.getElementById('callBtn').hasAttribute('data-nudge')), 'at Facile a full row turns the call yellow and makes it breathe');
+// At Moyen the call looks the same whether a row is full or not: he must see it himself.
+const looks = () => g(() => { const b = document.getElementById('callBtn'), c = getComputedStyle(b); return [b.className, c.backgroundColor, c.borderColor, b.hasAttribute('data-nudge')].join('|'); });
+await g(() => { G = Loto.newGame('moyen', 5150); G = { ...G, drawn: 90 }; save(); render(); });
+const plain = await looks();
+await g(() => { const row = Loto.setup(G).mine[1][2].filter(Boolean); for (const n of row) G = Loto.cover(G, 1, n).G; save(); render(); });
+ok(await g(() => Loto.advice(G).kind === 'call') && await looks() === plain, 'at Moyen the call button looks the same when a row is full');
+// The neighbours: « Elle » for a woman, « Il » for a man, and « Plus qu’un numéro ! » when one is close.
+const seatWords = await g(() => { const hall = Loto.setup(G).hall; return [...document.querySelectorAll('.seat')].map((e, k) => ({ she: hall[k].pronoun === 'elle', text: e.querySelector('span').textContent })); });
+ok(seatWords.every(w => w.text.startsWith(w.she ? 'Elle ' : 'Il ') || w.text === 'Plus qu’un numéro !'), 'each neighbour line uses Elle or Il: ' + seatWords.map(w => w.text).join(' / '));
+await g(() => { let k = 0; for (;;) { const c = Loto.closeness(G); if (c.includes(1)) break; G = { ...Loto.newGame('moyen', 7000 + ++k), drawn: 0 }; for (let i = 0; i < 90 && !Loto.closeness(G).includes(1); i++) G = { ...G, drawn: G.drawn + 1 }; if (Loto.closeness(G).includes(1)) break; } save(); render(); });
+ok(await g(() => [...document.querySelectorAll('.seat.close')].some(e => e.querySelector('span').textContent === 'Plus qu’un numéro !')), 'a neighbour one number away says « Plus qu’un numéro ! » on a gold seat');
+// The board: the numbers out are bold on a wooden disc, the others light with no disc, and the last one red.
+const board = await g(() => { const out = document.querySelector('#board i.out:not(.last)'), not = document.querySelector('#board i:not(.out)'), last = document.querySelector('#board i.last');
+  const st = e => getComputedStyle(e); return { outW: +st(out).fontWeight, notW: +st(not).fontWeight, outBg: st(out).backgroundImage !== 'none', notBg: st(not).backgroundImage === 'none' && st(not).backgroundColor === 'rgba(0, 0, 0, 0)', last: last && +last.textContent === Loto.setup(G).order[G.drawn - 1] && st(last).color === 'rgb(255, 255, 255)' }; });
+ok(board.outW >= 700 && board.notW <= 500 && board.outBg && board.notBg, 'on the board, a number out is bold on a disc and one not out is light, with no disc');
+ok(board.last, 'the last number out is the red disc');
+
 // 15. Every window and size of docs/design.md: the table fits, the boxes and the board are large enough,
 // the text is 20 px or more, the buttons 44 px or more, the longest message fits, and the end dialog fits.
 const LONG = 'Jeton posé sur le 88. Cliquez sur « Tirer le numéro », ou sur « Double quine ! » si deux lignes d’un même carton sont pleines.';
@@ -213,7 +252,11 @@ for (const [w, h, z] of sizes) for (const lv of ['facile', 'fort']) {
     const t = document.getElementById('table');
     if (innerWidth >= 700 && t.scrollHeight > t.clientHeight + 1) bad.push(`the table overflows (${t.scrollHeight} > ${t.clientHeight})`);
     const inside = el => { const b = el.getBoundingClientRect(), Z = Zoom.z(); return b.left >= -1 && b.right / Z <= vw + 1 && b.top >= -1; };
-    for (const el of document.querySelectorAll('#cartons .carton, #boardBox, #lots, #drawBtn, #callBtn, .seat')) if (!inside(el)) bad.push((el.id || el.className) + ' outside');
+    for (const el of document.querySelectorAll('#cartons .carton, #boardBox, #goal, #drawBtn, #callBtn, .seat')) if (!inside(el)) bad.push((el.id || el.className) + ' outside');
+    // Each column fits its height, and no word of the goal or of a neighbour is cut.
+    if (innerWidth >= 700) for (const id of ['caller', 'side', 'mid']) { const e = document.getElementById(id); if (e.scrollHeight > t.clientHeight + 1) bad.push(id + ' overflows'); }
+    for (const el of document.querySelectorAll('.step b, .step .word, .step .lot, .seat b, .seat span, #callBtn b, #callBtn span, .left span'))
+      if (el.offsetParent && el.scrollWidth > el.clientWidth + 1) bad.push('cut: ' + el.textContent.trim().slice(0, 20));
     // Every carton lies whole on the wooden table, never cut by it.
     const wood = document.getElementById('wood').getBoundingClientRect();
     for (const el of document.querySelectorAll('#cartons .carton')) {
@@ -223,7 +266,7 @@ for (const [w, h, z] of sizes) for (const lv of ['facile', 'fort']) {
     // Text: 20 px or more, 13 on a phone (the numbers of the cartons and the board included).
     const minText = innerWidth < 700 ? 13 : 20;
     // The word LOTO printed on the stub of a carton is part of the card, like the indexes of a playing card.
-    for (const el of document.querySelectorAll('#table b, #table span, #table i, #drawBtn, #callBtn, #msg')) {
+    for (const el of document.querySelectorAll('#table b, #table span, #table i, #table p, #drawBtn, #callBtn, #msg')) {
       if (!el.offsetParent || !el.textContent.trim() || el.closest('.stub')) continue;
       const f = parseFloat(getComputedStyle(el).fontSize);
       if (f < minText - .1) bad.push(`text ${f}px: ${el.textContent.trim().slice(0, 20)}`);
@@ -236,8 +279,9 @@ for (const [w, h, z] of sizes) for (const lv of ['facile', 'fort']) {
     return { bad, cell: Math.round(cell), bc: Math.round(bc) };
   });
   ok(!r.bad.length, `${name}: the table fits, text and buttons large enough ${r.bad.slice(0, 4).join(', ')}`);
-  // At Facile the one carton has boxes of 44 px or more, 38 px on a page of 1100 px or less (a size key up).
-  const minCell = w < 700 ? 30 : lv === 'facile' ? (w / z < 1100 ? 38 : 44) : 28;
+  // At Facile the one carton has boxes of 44 px or more, 32 px on a page of 1100 px or less (a size key up),
+  // where the goal column beside it takes its share of the width.
+  const minCell = w < 700 ? 30 : lv === 'facile' ? (w / z < 1100 ? 32 : 44) : 28;
   ok(r.cell >= minCell && r.bc >= (w < 700 ? 28 : 27), `${name}: the boxes are ${r.cell} px, the board ${r.bc} px`);
   await p.screenshot({ path: `${OUT}/loto-${w}x${h}${z > 1 ? '-' + z : ''}-${lv}.png` });
   if (lv === 'facile' && h / z >= 620) {

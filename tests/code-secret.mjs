@@ -25,7 +25,11 @@ ok(await g(() => Kit.coaching() && document.querySelector('.pick.coach') !== nul
 ok(/Cliquez sur une couleur/.test(await msg()), 'the message line says what to click first');
 ok(await g(() => document.querySelector('#board .col.now .hole.target') !== null), 'the hole where the colour goes is framed before any click');
 ok(await g(() => { const b = document.getElementById('bar'); return b.scrollWidth <= b.clientWidth; }), 'the bar fits on his laptop');
-ok(await g(() => document.getElementById('okBtn').disabled && /Il manque encore 4\spions/.test(document.getElementById('okBtn').dataset.why)), '« Valider » is grey and says why');
+ok(await g(() => document.getElementById('okBtn').disabled && /Placez encore 4\scouleurs/.test(document.getElementById('okBtn').dataset.why)), '« Valider » waits and says why: « Placez encore 4 couleurs »');
+ok(await g(() => { const s = getComputedStyle(document.getElementById('okBtn')); return s.borderTopStyle === 'solid' && s.backgroundColor !== 'rgba(0, 0, 0, 0)'; }), 'while it waits, « Valider » is a plain key, not a dashed box');
+await wait(900);
+ok(await g(() => [...document.querySelectorAll('#board .col.future')].every(e => +getComputedStyle(e).opacity <= .5) && +getComputedStyle(document.querySelector('#board .col.now')).opacity === 1),
+  'the columns to come are faded, the column in play is not');
 ok(await g(() => !document.querySelector('#vault .peg')), 'the code is not in the page while the game goes on');
 await page.click('#helpBtn');
 const pages = await page.locator('#helpText .page').count();
@@ -60,6 +64,8 @@ ok(await g(() => G.cur[0] === -1 && sel === 0) && /Vous avez enlevé le rouge/.t
 await pick(3);
 ok(await g(() => JSON.stringify(G.cur) === '[3,1,4,-1]'), 'the next colour goes in the hole made empty');
 await pick(0);
+await wait(300);
+ok(await g(() => getComputedStyle(document.getElementById('okBtn')).backgroundColor === 'rgb(255, 200, 61)'), 'a full column makes « Valider » the yellow key');
 ok(await g(() => !document.getElementById('okBtn').disabled && 'nudge' in document.getElementById('okBtn').dataset) && /cliquez sur « Valider »/.test(await msg()),
   'a full row turns « Valider » yellow and says to click it');
 await pick(2);
@@ -74,7 +80,10 @@ ok(await g(() => document.querySelectorAll('#board .col[data-r="0"] .pin.b').len
 await wait(1200);
 ok(/^Essai 1 : 1 bien placée, 2 mal placées\./.test(await msg()) && /Encore 11 essais/.test(await msg()), `the line says the clue in words: ${(await msg()).replace('\n', ' ')}`);
 ok(/Essai 1.*1 bien placée.*2 mal placées/.test(await g(() => document.getElementById('note').textContent)), 'the card of the tray says it too');
-ok(await g(() => document.querySelector('#board .col[data-r="0"] .count').textContent === '12'), 'the counts under the pins read 1 and 2');
+ok(await g(() => { const c = document.querySelector('#board .col[data-r="0"] .count'), col = c.closest('.col').getBoundingClientRect();
+  return [...c.querySelectorAll('.w')].map(e => e.textContent).join(' · ') === '1 bien · 2 mal' && [...c.querySelectorAll('.n')].every(e => getComputedStyle(e).display === 'none') && parseFloat(getComputedStyle(c).fontSize) >= 20
+    && [...c.querySelectorAll('.w')].every(e => { const b = e.getBoundingClientRect(); return b.left >= col.left - 1 && b.right <= col.right + 1; }); }),
+  'under the pins the clue is in words, « 1 bien » and « 2 mal », 20 px, inside its column, with no small legend');
 await page.screenshot({ path: `${OUT}/code-secret-clue.png` });
 await page.locator('#board .col[data-r="0"]').click(); await page.mouse.move(5, 5);
 ok(/Essai 1 : vert, bleu, blanc et rouge\. 1 bien placée, 2 mal placées\./.test(await msg()), 'a click on an old row reads it again');
@@ -204,6 +213,7 @@ async function check(p, label) {
     }
     if (phone && (wrap.right > innerWidth + 1 || wrap.left < -1)) bad.push('the board frame is past the side');
     const now = document.querySelector('#board .col.now');
+    for (const e of document.querySelectorAll('#board .col.played .count span')) { if (!shown(e)) continue; const b = e.getBoundingClientRect(), c = e.closest('.col').getBoundingClientRect(); if (b.left < c.left - 1 || b.right > c.right + 1) bad.push('clue words wider than their column'); }
     if (phone && now) { const b = now.getBoundingClientRect(); if (b.left < wrap.left - 1 || b.right > wrap.right + 1) bad.push('the column in play is out of view'); }
     const m = document.getElementById('msg');
     if (m.scrollWidth > m.clientWidth + 1 || m.scrollHeight > m.clientHeight + 1) bad.push('message cut');
@@ -247,6 +257,8 @@ for (const [w, h, z] of WINDOWS) {
     const s = await p.evaluate(() => Math.round(document.querySelector('#board .hole').getBoundingClientRect().width / Zoom.z()));
     sizes[`${label} ${lv}`] = s;
     ok(s >= 26, `${label} ${lv}: holes of ${s} px`);
+    const inWords = await p.evaluate(() => !document.getElementById('board').classList.contains('short'));
+    if (['1366x680', '1920x1000', '390x760'].includes(label)) ok(inWords, `${label} ${lv}: the clue under each column is in words`);
     ok(await p.evaluate(() => [...document.getElementById('rail').children].every(e => e.matches('.credit, .zoom'))), `${label} ${lv}: nothing of the game in the bottom bar`);
     await p.screenshot({ path: `${OUT}/code-secret-${lv}-${w}x${h}${z !== 1 ? '-' + z : ''}.png` });
   }
