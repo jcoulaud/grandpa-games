@@ -88,6 +88,24 @@ export function createScene(canvas) {
     noise(g, s, 6000, 0.09, false);
     noise(g, s, 3000, 0.12, true);
   });
+  // Broken bands of reflected sky. The two waves tile on each edge of the pond.
+  const waterMap = canvasTexture(128, (g, size) => {
+    const img = g.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = 2 * Math.PI * x / size, v = 2 * Math.PI * y / size;
+        const wave = Math.cos(3 * v + Math.sin(2 * u)) * 0.6 + Math.cos(5 * v - u) * 0.4;
+        const crest = Math.max(0, wave) ** 6;
+        const i = 4 * (y * size + x);
+        img.data[i] = 41 + 91 * crest;
+        img.data[i + 1] = 139 + 63 * crest;
+        img.data[i + 2] = 167 + 45 * crest;
+        img.data[i + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+  waterMap.repeat.set(0.5, 0.5);
   const cupMap = canvasTexture(
     256,
     (g, s) => {
@@ -157,7 +175,7 @@ export function createScene(canvas) {
     plaster: std(0xf6efe0, { map: stoneMap }),
     wood: std(0xa86b39, { map: grain, roughness: 0.7, side: T.DoubleSide }),
     deck: std(0xc58d55, { map: grain, roughness: 0.7 }),
-    water: std(0x46a9d6, { roughness: 0.12, metalness: 0.1 }),
+    water: std(0xffffff, { map: waterMap, roughness: 0.2, metalness: 0.1 }),
     sand: std(0xe8cf92, { map: stoneMap, roughness: 1 }),
     rock: std(0xb4ab9c, { map: stoneMap, flatShading: true }),
     waterRim: std(0xa5dcef, { roughness: 0.4 }),
@@ -180,12 +198,25 @@ export function createScene(canvas) {
     ring: new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, side: T.DoubleSide }),
     halo: new T.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.95, side: T.DoubleSide, depthWrite: false })
   };
+  // The exposed bank has a sandstone base, a clay seam, and dark topsoil beneath the turf.
+  M.soil.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 bankPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nbankPoint = position;');
+    shader.fragmentShader = 'varying vec3 bankPoint;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      float fold = sin(bankPoint.x * 1.3 + bankPoint.z * 0.9) * 0.04 + sin(bankPoint.z * 3.0) * 0.015;
+      float depth = bankPoint.y + fold;
+      vec3 rock = mix(vec3(0.42,0.28,0.16), vec3(0.64,0.46,0.27), smoothstep(0.20,0.23,depth));
+      rock *= 0.90 + 0.10 * sin(depth * 49.0 + fold * 8.0);
+      diffuseColor.rgb = mix(rock, diffuseColor.rgb, smoothstep(0.76,0.80,depth));
+    `);
+  };
   const leafMats = new Map(),
     leaf = (c) => leafMats.get(c) || (leafMats.set(c, std(c, { flatShading: true, roughness: 0.9 })), leafMats.get(c));
 
   let h = null,
     course = null,
     ballMesh,
+    putter,
     halo,
     flag,
     flagBase,
@@ -743,6 +774,15 @@ export function createScene(canvas) {
     cloth.userData.rest = cloth.attributes.position.array.slice();
     flag = mesh(flagBase, cloth, flagMaterial(h.index + 1), 0, 1.15, 0);
     wave(0);
+    putter = new T.Group();
+    course.add(putter);
+    const clubSteel = std(0xbac5c6, { metalness: 0.38, roughness: 0.22 });
+    trash.push(clubSteel);
+    mesh(putter, new T.BoxGeometry(0.44, 0.12, 0.15), clubSteel, 0, 0.065, 0);
+    mesh(putter, new T.BoxGeometry(0.39, 0.08, 0.018), M.spar, 0, 0.062, 0.08);
+    mesh(putter, new T.CylinderGeometry(0.019, 0.023, 0.97, 10), clubSteel, -0.23, 0.57, 0).rotation.z = 0.22;
+    mesh(putter, new T.CylinderGeometry(0.036, 0.029, 0.32, 12), M.spar, -0.37, 1.18, 0).rotation.z = 0.22;
+    putter.visible = false;
     ballMesh = mesh(course, new T.SphereGeometry(radius, 32, 20), M.ball);
     halo = new T.Mesh(ringGeo(0.36, 0.06), M.halo);
     course.add(halo);
@@ -760,6 +800,12 @@ export function createScene(canvas) {
       (g, s) => {
         g.fillStyle = '#e23b2e';
         g.fillRect(0, 0, s, s);
+        g.fillStyle = '#922f32';
+        g.fillRect(0, 0, s, 0.09 * s);
+        g.fillRect(0, 0.91 * s, s, 0.09 * s);
+        g.fillStyle = '#ffe9b9';
+        g.fillRect(0, s * 0.1, s, 2);
+        g.fillRect(0, s * 0.88, s, 2);
         g.fillStyle = '#ffffff';
         g.font = '700 84px Lexend, "Segoe UI", sans-serif';
         g.textAlign = 'center';
@@ -877,6 +923,7 @@ export function createScene(canvas) {
     for (const task of [...tasks]) if (task(now) === false) tasks.delete(task);
     if (h && !reduced() && now < waveUntil) {
       wave(now / 1000);
+      waterMap.offset.set((now / 52000) % 1, (now / 31000) % 1);
       if (!tasks.size) draw();
     }
     renderer.render(scene, camera);
@@ -968,6 +1015,7 @@ export function createScene(canvas) {
     halo.visible = false;
     trace(null);
     if (reduced()) {
+      window.Sound?.play('hit');
       place(shot.end, shot.sunk);
       if (shot.sunk) setTimeout(() => window.Sound?.play('pocket'), 300);
       return Promise.resolve();
@@ -975,11 +1023,32 @@ export function createScene(canvas) {
     return new Promise((resolve) => {
       const start = performance.now(),
         n = shot.path.length - 1;
+      const origin = shot.path[0];
+      const launch = shot.path.find(p => Math.hypot(p.x - origin.x, p.z - origin.z) > 0.0001) ?? origin;
+      const heading = Math.atan2(launch.x - origin.x, launch.z - origin.z);
+      const strokeMs = 400;
+      putter.rotation.y = heading;
+      let struck = false;
       let sinkAt = 0,
         heard = 0,
         knock = -Infinity;
       tasks.add((now) => {
-        const f = Math.min(n, (Math.max(0, now - start) / 1000 / dt) * SPEED),
+        const elapsed = Math.max(0, now - start);
+        putter.visible = elapsed < strokeMs + 120;
+        if (putter.visible) {
+          const swing = Math.min(1.075, elapsed / strokeMs);
+          const back = swing < 0.72 ? Math.sin(swing / 0.72 * Math.PI / 2) : 1 - ((swing - 0.72) / 0.28) ** 2;
+          const gap = radius + 0.085 + 0.31 * back;
+          putter.rotation.order = 'YXZ';
+          putter.rotation.x = back * 0.26;
+          putter.position.set(origin.x - Math.sin(heading) * gap, yAt(origin.x, origin.z) + 0.045 * back * back, origin.z - Math.cos(heading) * gap);
+        }
+        if (elapsed < strokeMs) return true;
+        if (!struck) {
+          struck = true;
+          window.Sound?.play('hit');
+        }
+        const f = Math.min(n, ((elapsed - strokeMs) / 1000 / dt) * SPEED),
           i = Math.floor(f),
           a = shot.path[i],
           b = shot.path[Math.min(n, i + 1)],
@@ -1003,6 +1072,7 @@ export function createScene(canvas) {
           return true;
         }
         if (!shot.sunk) {
+          putter.visible = false;
           place(shot.end);
           settleMill(f * dt);
           resolve();

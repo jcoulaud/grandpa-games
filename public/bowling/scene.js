@@ -32,11 +32,11 @@ function texture(w, h, paint) {
 }
 function boards() {
   return texture(780, 2048, (c, w, h) => {
-    c.fillStyle = '#E2BC84';
+    c.fillStyle = '#c49663';
     c.fillRect(0, 0, w, h);
     for (let i = 0; i < 39; i++) {
       const x = i * 20;
-      c.fillStyle = 'rgba(112,63,27,' + (0.02 + 0.13 * (0.5 + 0.5 * Math.sin(i * 35))) + ')';
+      c.fillStyle = 'rgba(112,63,27,' + (0.05 + 0.25 * (0.5 + 0.5 * Math.sin(i * 35))) + ')';
       c.fillRect(x, 0, 20, h);
       c.fillStyle = '#b99463';
       c.fillRect(x, 0, 1, h);
@@ -73,28 +73,30 @@ function boards() {
 }
 function panel(n) {
   return texture(512, 160, (c, w, h) => {
-    c.fillStyle = '#252551';
+    const lacquer = c.createLinearGradient(0, 0, 0, h);
+    lacquer.addColorStop(0, '#154f59');
+    lacquer.addColorStop(0.55, '#12323d');
+    lacquer.addColorStop(1, '#091e2b');
+    c.fillStyle = lacquer;
     c.fillRect(0, 0, w, h);
-    for (const [x, y, r] of [
-      [68, 53, 19],
-      [127, 99, 10],
-      [363, 47, 12],
-      [434, 98, 22],
-      [460, 34, 7]
-    ]) {
-      c.fillStyle = '#ffe2a3';
-      c.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4,
-          d = i % 2 ? r * 0.18 : r;
-        c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    // Enamel wings and stepped brass trim on the masking unit.
+    for (const side of [-1, 1]) {
+      c.save();
+      c.translate(w / 2, h / 2);
+      c.scale(side, 1);
+      for (let i = 0; i < 5; i++) {
+        c.strokeStyle = i % 2 ? '#64b8ae' : '#e5b876';
+        c.lineWidth = i % 2 ? 3 : 5;
+        c.beginPath();
+        c.moveTo(95 + i * 9, 45);
+        c.lineTo(142 + i * 9, -22 + i * 7);
+        c.lineTo(w / 2, -22 + i * 7);
+        c.stroke();
       }
-      c.fill();
+      c.restore();
     }
-    c.fillStyle = '#ffc86d';
-    c.fillRect(0, 133, w, 4);
-    c.fillStyle = '#b84b55';
-    c.fillRect(0, 145, w, 7);
+    c.fillStyle = '#d49d62';
+    c.fillRect(0, h - 10, w, 3);
     c.fillStyle = '#fff1ca';
     c.textAlign = 'center';
     c.font = 'bold 108px Georgia';
@@ -103,6 +105,8 @@ function panel(n) {
 }
 export function createScene(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.9;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.025, 75);
@@ -156,12 +160,27 @@ export function createScene(canvas) {
   });
   const shadowMat = new T.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false });
   const neighbourPin = material('#68676a', { map: pinMap });
+  const polishedMaple = new T.MeshPhysicalMaterial({
+    color: '#bb8b58', map: wood, roughness: 0.52, clearcoat: 0.27, clearcoatRoughness: 0.24
+  });
   const pins = [];
+  const rackLamps = new Map();
+  const lens = new T.SphereGeometry(0.045, 12, 8);
+  const litLens = new T.MeshBasicMaterial({ color: '#ffe9a6' });
+  const darkLens = material('#294147');
+  box(0, 1.05, length - 0.57, 1.12, 0.46, 0.09, cap);
+  box(0, 1.05, length - 0.63, 1.08, 0.42, 0.04, dark);
+  for (const pin of rack(1)) {
+    const lamp = mesh(lens, litLens);
+    lamp.position.copy(v(pin.x * 0.98, 0.92 + (pin.z - length) * 0.34, length - 0.66));
+    lamp.scale.z = 0.45;
+    rackLamps.set(pin.id, lamp);
+  }
   for (let lane = -2; lane <= 2; lane++) {
     const x = lane * laneSpace;
     const surface = mesh(
       new T.PlaneGeometry(width, deckEnd + 3),
-      material(lane ? '#535463' : '#ffffff', { map: wood, roughness: lane ? 0.95 : 0.36 })
+      lane ? material('#91867d', { map: wood, roughness: 0.95 }) : polishedMaple
     );
     surface.rotation.x = -Math.PI / 2;
     surface.position.copy(v(x, 0, (deckEnd - 3) / 2));
@@ -326,6 +345,10 @@ export function createScene(canvas) {
   room.mapping = T.EquirectangularReflectionMapping;
   room.magFilter = room.minFilter = T.LinearFilter;
   room.needsUpdate = true;
+  for (const finish of [polishedMaple, chrome, pinMat]) {
+    finish.envMap = room;
+    finish.envMapIntensity = finish === polishedMaple ? 0.085 : 0.20;
+  }
   const ball = new T.Group();
   scene.add(ball);
   const shell = mesh(
@@ -787,12 +810,15 @@ export function createScene(canvas) {
     return target.set(-x, -y, z, w);
   }
   const axis = new T.Vector3();
-  function showPins(list, next = list, fraction = 0) {
+  function showPins(list, next = list, fraction = 0, standing = null) {
     for (const { pose, m, sh, id } of pins) {
       const p = list.find((p) => p.id === id);
       m.visible = !!p;
       sh.visible = !!p;
-      if (!p) continue;
+      if (!p) {
+        rackLamps.get(id).material = darkLens;
+        continue;
+      }
       const n = next.find((n) => n.id === id) || p;
       rotation(pose.quaternion, p).slerp(rotation(orientation, n), fraction);
       pose.position.set(
@@ -802,6 +828,8 @@ export function createScene(canvas) {
       );
       // The shadow follows the lowest point of the turned profile as the pin tips.
       axis.set(0, 1, 0).applyQuaternion(pose.quaternion);
+      const upright = standing ? standing.has(id) : axis.y > 0.8 && pose.position.y > 0;
+      rackLamps.get(id).material = upright ? litLens : darkLens;
       const lateral = Math.sqrt(axis.x * axis.x + axis.z * axis.z);
       let gap = Infinity, along = 0;
       for (const [r, h] of profile) {
@@ -860,6 +888,19 @@ export function createScene(canvas) {
     target.visible = false;
     pathLine.visible = false;
     const { path, frames, impact } = result;
+    // The cover skids on the oiled boards and grips the dry ones. Integrate the engine's
+    // contact slip in scene coordinates, so the veins follow the hook at every frame rate.
+    const rolls = [new T.Quaternion()];
+    const spinAxis = new T.Vector3();
+    for (let i = 1; i < path.length; i++) {
+      const p = path[i];
+      spinAxis.set(p.slipZ - p.vz, 0, p.slipX - p.vx);
+      const angle = spinAxis.length() * step / radius;
+      const delta = new T.Quaternion().setFromAxisAngle(spinAxis.normalize(), angle);
+      rolls.push(delta.multiply(rolls[i - 1]));
+    }
+    // Carry the visible cover orientation into the rigid-body deck simulation.
+    const coverOffset = rotation(new T.Quaternion(), frames[0].ball).invert().multiply(rolls.at(-1));
     const hold = impact + (frames.length - 1) * frameStep,
       clear = hold + 1.2,
       back = clear + 2.5,
@@ -882,7 +923,15 @@ export function createScene(canvas) {
         const frame = frames[Math.floor(u)],
           next = frames[Math.min(frames.length - 1, Math.floor(u) + 1)],
           f = u % 1;
-        const p = t < impact ? path[Math.min(path.length - 1, Math.floor(t / step))] : frame.ball;
+        let p = frame.ball;
+        if (t < impact) {
+          const sample = Math.min(t / step, path.length - 1);
+          const index = Math.floor(sample);
+          const nextIndex = Math.min(index + 1, path.length - 1);
+          const a = path[index], b = path[nextIndex];
+          shell.quaternion.copy(rolls[index]).slerp(rolls[nextIndex], sample - index);
+          p = { x: T.MathUtils.lerp(a.x, b.x, sample - index), z: T.MathUtils.lerp(a.z, b.z, sample - index), gutter: a.gutter };
+        }
         if (t < impact) setBall(p.x, p.z, p.gutter);
         else {
           setBall(
@@ -891,9 +940,8 @@ export function createScene(canvas) {
             p.gutter,
             T.MathUtils.lerp(p.y, next.ball.y, f)
           );
-          rotation(shell.quaternion, p).slerp(rotation(orientation, next.ball), f);
+          rotation(shell.quaternion, p).slerp(rotation(orientation, next.ball), f).multiply(coverOffset);
         }
-        if (t < impact) shell.rotation.set(-p.z / radius, 0, p.x / radius);
         if (t < impact) {
           // The camera follows behind the ball and settles at the deck as the ball nears the pins.
           // One steady glide from the aim view to the deck view over the whole roll, driven by the
@@ -914,7 +962,7 @@ export function createScene(canvas) {
           cameraAt(v(0, eyeY, eyeZ), v(0, eyeY - Math.tan(pitch) * 10, eyeZ + 10), k);
         } else cameraAt(deckEye, deckLook, 1);
         canvas.dataset.phase = t < impact ? 'roll' : t < hold ? 'impact' : 'hold';
-        if (t >= impact) showPins(frame.pins, next.pins, f);
+        if (t >= impact) showPins(frame.pins, next.pins, f, t >= hold ? keep : null);
         if (!knocked && u >= hit) {
           knocked = true;
           window.Sound?.play('pins');
