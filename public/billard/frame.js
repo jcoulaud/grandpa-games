@@ -5,7 +5,7 @@
 
 export const WOOD = 0.115, // the visible wood beyond the cushions
   CUSHION = 0.05; // the cushion rubber, from its nose to the wood
-export const CLOTH = [42, 116, 176];
+export const CLOTH = [28, 111, 143];
 const rgb = (c, a = 1) => `rgba(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(',')},${a})`;
 const shade = (c, d) => c.map((v) => v + d);
 
@@ -22,6 +22,22 @@ export function drawFrame(g, T, px) {
   lamp.addColorStop(1, rgb(shade(CLOTH, -14)));
   g.fillStyle = lamp;
   g.fillRect(-CUSHION, -CUSHION, L + 2 * CUSHION, W + 2 * CUSHION);
+  // Overlapping pools of light from three shaded pendants above the slate.
+  g.save();
+  g.beginPath();
+  g.rect(-CUSHION, -CUSHION, L + 2 * CUSHION, W + 2 * CUSHION);
+  g.clip();
+  g.scale(1, 0.78);
+  for (const x of [L * 0.20, L * 0.5, L * 0.80]) {
+    const y = W * 0.45 / 0.78;
+    const glow = g.createRadialGradient(x, y, 0, x, y, W * 0.69);
+    glow.addColorStop(0, 'rgba(255,237,186,.14)');
+    glow.addColorStop(0.65, 'rgba(231,244,222,.07)');
+    glow.addColorStop(1, 'rgba(231,244,222,0)');
+    g.fillStyle = glow;
+    g.fillRect(x - W, y - W, W * 2, W * 2);
+  }
+  g.restore();
   // A fine twill, so the cloth does not look like plastic.
   g.save();
   g.beginPath();
@@ -102,6 +118,14 @@ function wood(g, L, W, out, px) {
     }
     g.restore();
   });
+  // Twin brass stringing follows the walnut rail around all six pocket fittings.
+  for (const inset of [0.016, 0.023]) {
+    g.beginPath();
+    g.roundRect(-out + inset, -out + inset, L + 2 * (out - inset), W + 2 * (out - inset), 0.048);
+    g.strokeStyle = inset < 0.02 ? '#cba673' : '#a78150';
+    g.lineWidth = 0.0028;
+    g.stroke();
+  }
   // A bevel: light on the outer edge, then a darker step before the cushions.
   g.lineWidth = px(2);
   g.strokeStyle = 'rgba(255,222,184,.32)';
@@ -126,8 +150,12 @@ function plate(g, T, h, px) {
   const { L, W } = T,
     s = WOOD * 0.78 + CUSHION,
     grad = g.createRadialGradient(h.x, h.y, h.r, h.x, h.y, h.r + s);
-  grad.addColorStop(0, '#2E2E31');
-  grad.addColorStop(1, '#1A1A1C');
+  grad.addColorStop(0, '#35271d');
+  grad.addColorStop(0.42, '#75523b');
+  grad.addColorStop(0.67, '#4e342a');
+  grad.addColorStop(0.73, '#c7a06a');
+  grad.addColorStop(0.82, '#8d693f');
+  grad.addColorStop(1, '#493325');
   g.fillStyle = grad;
   const ext = s - CUSHION,
     box = (x0, x1, y0, y1, radius) => g.roundRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0), radius);

@@ -366,7 +366,7 @@ float dappleAt(vec3 p) {
   }
   // The geometry lies in x, y and is turned flat: its y is then the engine's z.
   const squareGeo = new T.PlaneGeometry(70, 70, 70, 70);
-  squareGeo.translate(0, -MIDDLE, 0);
+  squareGeo.translate(0, MIDDLE, 0);
   tint(squareGeo, (c, x, z) => c.setRGB(0.9, 0.84, 0.78).multiplyScalar(0.94 + 0.08 * n2(x * 0.3, z * 0.3)));
   const square = mesh(squareGeo, squareMat);
   square.rotation.x = -Math.PI / 2;
@@ -374,7 +374,7 @@ float dappleAt(vec3 p) {
   square.receiveShadow = true;
   const length = END - BACK;
   const terrainGeo = new T.PlaneGeometry(2 * HALF, length, 40, 160);
-  terrainGeo.translate(0, -(END + BACK) / 2, 0);
+  terrainGeo.translate(0, (END + BACK) / 2, 0);
   tint(terrainGeo, (c, x, z) => {
     const wear = Math.exp(-((x / 0.8) ** 2)) * 0.05 * (0.6 + n2(x * 2, z * 0.7));
     const board = Math.max(0, 1 - (HALF - Math.abs(x)) / 0.25) * 0.08;
@@ -383,6 +383,21 @@ float dappleAt(vec3 p) {
   const terrain = mesh(terrainGeo, gravelMat);
   terrain.rotation.x = -Math.PI / 2;
   terrain.receiveShadow = true;
+  // Angular chips accumulate against the edging. The middle stays rolled and clear for aiming.
+  const chips = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), mat('#e0cab0'), 760);
+  const pebble = new T.Object3D(), gravelRand = random(62);
+  for (let i = 0; i < chips.count; i++) {
+    const side = i % 2 ? 1 : -1;
+    const x = side * (HALF - 0.016 - gravelRand() ** 2 * 0.46);
+    const size = 0.007 + gravelRand() * 0.011;
+    pebble.position.copy(v(x, 0.003, BACK + gravelRand() * length));
+    pebble.rotation.set(0, gravelRand() * Math.PI, 0);
+    pebble.scale.set(size, size * 0.34, size * (0.5 + 0.5 * gravelRand()));
+    pebble.updateMatrix();
+    chips.setMatrixAt(i, pebble.matrix);
+    chips.setColorAt(i, new T.Color().setScalar(0.48 + gravelRand() * 0.5));
+  }
+  scene.add(chips);
 
   // ---------- The boards and the circle ----------
   const oakMat = mat('#ffffff', { roughness: 0.8 });
@@ -613,6 +628,44 @@ void main() {
   bench(-3.1, 4.2, -Math.PI / 2);
   bench(3.2, 11.2, Math.PI / 2);
 
+  // Two canvas parasols give the café terrace a silhouette beyond the playing area.
+  const parasols = [];
+  const canopy = new T.BufferGeometry();
+  const vertices = [], colours = [];
+  for (let sector = 0; sector < 12; sector++) {
+    const colour = new T.Color(sector % 2 ? '#fff0c8' : '#a44132');
+    const edge = (fraction, radius, y) => {
+      const angle = (sector + fraction) * Math.PI / 6;
+      return [Math.cos(angle) * radius, y, Math.sin(angle) * radius];
+    };
+    const triangle = (a, b, c) => {
+      vertices.push(...a, ...b, ...c);
+      for (let i = 0; i < 3; i++) colours.push(colour.r, colour.g, colour.b);
+    };
+    for (let half = 0; half < 2; half++) {
+      const a = half / 2, b = a + 0.5;
+      const hem = t => edge(t, 1.15, t === 0.5 ? -0.59 : -0.48);
+      const p = edge(a, 1.15, -0.42), q = edge(b, 1.15, -0.42);
+      const u = edge(a, 0.65, -0.13), w = edge(b, 0.65, -0.13);
+      triangle([0, 0, 0], w, u);
+      triangle(u, w, p);
+      triangle(p, w, q);
+      triangle(p, q, hem(a));
+      triangle(hem(a), q, hem(b));
+    }
+  }
+  canopy.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+  canopy.setAttribute('color', new T.Float32BufferAttribute(colours, 3));
+  canopy.computeVertexNormals();
+  const linen = mat('#ffffff', { vertexColors: true, side: T.DoubleSide });
+  const pole = new T.CylinderGeometry(0.025, 0.038, 2.6, 10);
+  for (const [x, z] of [[-4.6, 5.2], [4.8, 12.8]]) {
+    mesh(pole, oakMat).position.copy(v(x, 1.3, z));
+    const shade = mesh(canopy, linen);
+    shade.position.copy(v(x, 2.6, z));
+    parasols.push(shade);
+  }
+
   // ---------- The boules and the cochonnet ----------
   // The steel mirrors the square itself: a picture of the scene round the jeu, taken once the paintings
   // and the gravel have loaded.
@@ -638,9 +691,23 @@ void main() {
     }
   }
   const grooves = grooveNormals();
+  function bouleInlay(owner) {
+    return texture(512, 256, (c, w, h) => {
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, w, h);
+      // Enamel in the machined channels. Opposing sets also differ by stripe count.
+      c.fillStyle = owner === 'you' ? '#476990' : '#8f4730';
+      for (const offset of owner === 'you' ? [0] : [-5.5, 5.5]) {
+        c.fillRect(0, h / 2 + offset - 1.75, w, 3.5);
+      }
+      for (const x of [w / 4, 3 * w / 4]) {
+        c.fillRect(x - 1.5, h * 0.19, 3, h * 0.62);
+      }
+    });
+  }
   const steel = {
-    you: dapple(new T.MeshStandardMaterial({ color: '#dfe3ea', metalness: 1, roughness: 0.2, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.1 })),
-    cpu: dapple(new T.MeshStandardMaterial({ color: '#d0965a', metalness: 1, roughness: 0.27, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.0 }))
+    you: dapple(new T.MeshStandardMaterial({ color: '#dfe3ea', map: bouleInlay('you'), metalness: 1, roughness: 0.2, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.1 })),
+    cpu: dapple(new T.MeshStandardMaterial({ color: '#d0965a', map: bouleInlay('cpu'), metalness: 1, roughness: 0.27, normalMap: grooves, normalScale: new T.Vector2(1.4, 1.4), envMapIntensity: 1.0 }))
   };
   const redWood = dapple(
     new T.MeshPhysicalMaterial({
@@ -965,7 +1032,20 @@ void main() {
   }
 
   // ---------- Dust, grains and the marks of the landings ----------
-  const dustTex = soft(226, 202, 160, 0.95, 0.5);
+  const dustTex = texture(96, 96, (c, w, h) => {
+    const rnd = random(64);
+    // Layer translucent lobes into one sprite so the expanding plume breaks up at its edges.
+    for (let i = 0; i < 18; i++) {
+      const angle = rnd() * Math.PI * 2, distance = rnd() * 25;
+      const x = w / 2 + Math.cos(angle) * distance, y = h / 2 + Math.sin(angle) * distance;
+      const r = 12 + rnd() * 10;
+      const plume = c.createRadialGradient(x, y, 0, x, y, r);
+      plume.addColorStop(0, 'rgba(226,200,156,.68)');
+      plume.addColorStop(1, 'rgba(239,217,174,0)');
+      c.fillStyle = plume;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  });
   const dust = [];
   for (let i = 0; i < 40; i++) {
     const s = new T.Sprite(new T.SpriteMaterial({ map: dustTex, transparent: true, depthWrite: false, opacity: 0 }));
@@ -1005,6 +1085,7 @@ void main() {
         const sp = (0.12 + rnd() * 0.4) * (0.5 + strength);
         Object.assign(p, { t: 0, life: 0.6 + rnd() * 0.6, x, y: 0.02, z, vx: Math.cos(a) * sp + dir[0] * sp * 0.5, vz: Math.sin(a) * sp + dir[1] * sp * 0.5, vy: 0.12 + rnd() * 0.3 * strength, size: 0.04 + rnd() * 0.04 + strength * 0.06 });
       }
+      p.s.material.rotation = a;
       p.s.visible = true;
     }
   }
@@ -1026,14 +1107,18 @@ void main() {
         p.vy -= 9.81 * dt;
         if (p.y < 0.004) {
           p.y = 0.004;
-          p.vx = p.vz = p.vy = 0;
+          p.vy = Math.abs(p.vy) > 0.5 ? -p.vy * 0.23 : 0;
+          p.vx *= 0.44;
+          p.vz *= 0.44;
         }
         p.s.scale.setScalar(Math.max(p.size, 1.6 * pixels(p.s.position)));
         p.s.material.opacity = 0.9 * (1 - k * k);
       } else {
-        p.vx *= 0.94;
-        p.vz *= 0.94;
-        p.vy *= 0.9;
+        const drag = Math.exp(-3.7 * dt);
+        p.vx *= drag;
+        p.vz *= drag;
+        p.vy *= Math.exp(-6.3 * dt);
+        p.x += dt * k * 0.09;
         p.s.scale.setScalar(p.size * (1 + k * 2.4));
         p.s.material.opacity = 0.5 * (1 - k) * Math.min(1, p.t * 12);
       }
@@ -1541,6 +1626,7 @@ void main() {
     breezeTimer = setTimeout(stir, 1000 / BREEZE.fps);
   }
   function setWind(t) {
+    parasols.forEach((shade, i) => { shade.rotation.z = 0.018 * Math.sin(t * 1.6 + i); });
     shared.uTime.value = t % 1000;
     shared.uSway.value.set(Math.sin(t * 0.7) * BREEZE.shade, Math.cos(t * 0.5) * BREEZE.shade);
   }

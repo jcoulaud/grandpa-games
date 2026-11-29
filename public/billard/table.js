@@ -159,7 +159,10 @@ export function createTable(canvas, T) {
         }
         // Light: diffuse from the lamp, a little ambient from the cloth, a sharp highlight and a soft rim.
         const lam = Math.max(0, u * LIGHT[0] + v * LIGHT[1] + w * LIGHT[2]),
-          spec = Math.pow(Math.max(0, u * HALF[0] + v * HALF[1] + w * HALF[2]), 70),
+          // Paired lamp tubes reflected in the polished resin, fixed in screen space.
+          tube = Math.max(0, 1 - Math.abs(Math.abs(v + 0.45 + u * 0.21) - 0.075) * 19) *
+            Math.max(0, 1 - ((u + 0.20) / 0.43) ** 4),
+          spec = tube * 0.58 + Math.pow(Math.max(0, u * HALF[0] + v * HALF[1] + w * HALF[2]), 70),
           rim = Math.pow(1 - w, 3);
         const shade = 0.34 + 0.78 * lam - 0.18 * rim,
           k = (j * size + i) * 4;
@@ -237,6 +240,19 @@ export function createTable(canvas, T) {
     eb.addColorStop(1, '#0C0806');
     ctx.fillStyle = eb;
     ctx.fillRect(butt, -w1 * 2, len, w1 * 4);
+    // Wrapped leather grip and brass collars, clipped to the taper of the butt.
+    ctx.fillStyle = '#51372f';
+    ctx.fillRect(start + 1.02, -w1, 0.31, 2 * w1);
+    ctx.strokeStyle = '#30231f';
+    ctx.lineWidth = 0.002;
+    ctx.beginPath();
+    for (let x = start + 1.03; x < start + 1.32; x += 0.013) {
+      ctx.moveTo(x, -w1);
+      ctx.lineTo(x - 0.008, w1);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#c4a477';
+    for (const at of [1.014, 1.024, 1.329, 1.339]) ctx.fillRect(start + at, -w1, 0.004, 2 * w1);
     // Points of ebony into the maple, as on a real cue.
     ctx.beginPath();
     for (const side of [-1, 1]) {
@@ -402,12 +418,12 @@ export function createTable(canvas, T) {
     for (const d of state.drops) drawShadow(d, 1 - 0.3 * d.k, 1 - d.k);
     for (const b of state.balls) drawShadow(b);
     drawPreview(state.preview);
-    for (const d of state.drops) drawBall(d, 1 - 0.3 * d.k, Math.min(0.85, d.k * 1.1));
+    for (const d of state.drops) drawBall(d, 1 - 0.92 * d.k * d.k, Math.min(0.90, d.k * d.k));
     for (const b of state.balls) drawBall(b);
     drawMarks();
     drawRings();
     drawHand(state.hand);
-    drawCue(state.cue, state.balls.find((b) => b.id === 0) ?? state.hand);
+    drawCue(state.cue, state.cue?.origin ?? state.balls.find((b) => b.id === 0) ?? state.hand);
     drawLabel(state.hover);
   }
   let queued = false;
@@ -506,6 +522,7 @@ export function createTable(canvas, T) {
       return Promise.resolve();
     }
     const end = frames.at(-1).t + DROP;
+    const origin = frames[0].balls.find(ball => ball.id === 0);
     const last = new Map(); // the last place seen of each ball, where a falling ball starts
     // The knocks of the balls, in time order. A rattle of the same kind plays at most once per 80 ms.
     const knocks = (sim.events ?? []).filter((ev) => ev.type === 'pocket' || ev.speed > 0.05),
@@ -546,7 +563,11 @@ export function createTable(canvas, T) {
         // The cue follows through a few centimetres and fades.
         if (state.cue) {
           const c = Math.min(1, t / 0.35);
-          state.cue = c >= 1 ? null : { ...state.cue, pull: -0.025 * Math.sin(c * Math.PI / 2), alpha: 1 - c };
+          state.cue = c >= 1 ? null : {
+            ...state.cue, origin,
+            pull: -0.085 * Math.sin(c * Math.PI * 0.8),
+            alpha: 1 - c * c
+          };
         }
         state.drops = [];
         for (const d of drops) {
@@ -556,6 +577,8 @@ export function createTable(canvas, T) {
           const c = d.control,
             u = 1 - (1 - k2) * (1 - k2),
             m = 1 - u;
+          // The pocket takes over immediately, even between two physics frames.
+          state.balls = state.balls.filter(ball => ball.id !== d.id);
           state.drops.push({
             id: d.id,
             q: last.get(d.id)?.q,

@@ -359,7 +359,6 @@ async function shoot() {
   if (!target) return;
   busy = true;
   const shot = play(game, target);
-  window.Sound?.play('hit');
   target = null;
   aimed(false);
   $('shoot').disabled = true;
