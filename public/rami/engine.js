@@ -424,7 +424,9 @@
       const rest = hand.filter(d => d !== c);
       const wanted = g.took[opp].some(d => near(c, d, 2)) ? 1 : 0;
       const feeds = g.opened[opp] && canAddAny(g, c) ? 1 : 0;
-      const k = handEval(rest, live) - 12 * wanted - 25 * feeds + handValue(c) / 2;
+      // With only a few cards left, one useful discard can let the opponent go out.
+      const danger = g.hands[opp].length <= 3 ? 2 : 1;
+      const k = handEval(rest, live) - danger * (12 * wanted + 25 * feeds) + handValue(c) / 2;
       if (k > bestKey) { bestKey = k; best = c; }
     }
     return best;
@@ -473,7 +475,7 @@
         if (!groups.length || groups.reduce((a, x) => a + combo(x).pts, 0) < OPEN) groups = null;
       }
       const all = groups && groups.flat().length === g.hands[seat].length;
-      const wait = level === 'facile' ? 12 : level === 'moyen' ? 8 : 0;
+      const wait = level === 'facile' ? 12 : level === 'moyen' ? 10 : 0;
       if (groups && (g.turns[seat] >= wait || all)) { acts.push({ type: 'lay', groups }); layIn(g, groups); }
     }
     if (g.opened[seat] && g.phase === 'play') {

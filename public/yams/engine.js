@@ -201,6 +201,23 @@
     const B1 = best(expect(V0));
     return r === 1 ? B1 : best(expect(B1.map(x => x[1])));
   }
+  // With two boxes open, compare the points now and the expected value of a full turn
+  // aimed at the remaining box, including any upper-section bonus still within reach.
+  const finalValues = new Map();
+  function finalValue(box, missing) {
+    const need = box < 6 && missing > 0 && missing <= 5 * (box + 1) ? missing : 0;
+    const key = box * 32 + need;
+    if (!finalValues.has(key)) {
+      const rolls = plan(c => {
+        const points = pointsOf(box, c);
+        return points + (need && points >= need ? BONUS : 0);
+      }, 2);
+      const mean = KEEPS.get(0).outs.reduce((sum, [i, p]) => sum + rolls[i][1] * p, 0);
+      finalValues.set(key, mean);
+    }
+    return finalValues.get(key);
+  }
+
   // Turns a multiset to keep into five booleans, keeping the dice already kept first, so no die jumps.
   function keptFor(dice, kept, k) {
     const want = KEEPS.get(k).c.slice(), out = [false, false, false, false, false];
@@ -219,7 +236,19 @@
     // Difficile's last box, with the other sheet full: it plays to win the game, not for points. A win
     // is worth 1, a tie 0.5; the points, a billionth each, only break ties between equal chances.
     const other = G.sheets[1 - G.turn], last = open(sheet);
-    let worth = h => bestBox(h, sheet, careful)[1];
+    let chooseBox = h => bestBox(h, sheet, careful);
+    if (careful && last.length === 2) {
+      const missing = BONUS_AT - totals(sheet).top;
+      chooseBox = h => {
+        const options = last.map((box, i) => {
+          const points = pointsOf(box, h), rest = missing - (box < 6 ? points : 0);
+          const bonus = missing > 0 && rest <= 0 ? BONUS : 0;
+          return [box, points + bonus + finalValue(last[1 - i], rest)];
+        });
+        return options[0][1] >= options[1][1] ? options[0] : options[1];
+      };
+    }
+    let worth = h => chooseBox(h)[1];
     if (careful && last.length === 1 && other.every(v => v !== null)) {
       const need = totals(other).total;
       worth = h => { const after = sheet.slice(); after[last[0]] = pointsOf(last[0], h); const t = totals(after).total;
@@ -229,10 +258,10 @@
       const [k] = plan(worth, how === 'fort' ? left : 1)[INDEX.get(keyOf(c))];
       if (k !== keyOf(c)) return { kind: 'keep', kept: keptFor(G.dice, G.kept, k) };
     }
-    return { kind: 'write', box: bestBox(c, sheet, careful)[0] };
+    return { kind: 'write', box: chooseBox(c)[0] };
   }
   // Facile: keeps the face it has most of (the higher one on a tie), or four dice in a row. It writes
-  // in the box that scores most now, and one time in four in another box that scores.
+  // in the box that scores most now, and two times in five in another box that scores.
   function easy(G, sheet, c, left, random) {
     const boxes = open(sheet);
     const score = b => pointsOf(b, c);
@@ -252,7 +281,7 @@
     }
     const scored = boxes.filter(b => score(b) > 0).sort((a, b) => score(b) - score(a));
     if (!scored.length) return { kind: 'write', box: boxes.slice().sort((a, b) => COST[a] - COST[b])[0] };
-    const box = scored.length > 1 && random() < .25 ? scored[1 + Math.floor(random() * (scored.length - 1))] : scored[0];
+    const box = scored.length > 1 && random() < .4 ? scored[1 + Math.floor(random() * (scored.length - 1))] : scored[0];
     return { kind: 'write', box };
   }
 

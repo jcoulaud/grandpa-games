@@ -46,7 +46,19 @@
     const rnd = random(seed);
     const n = L.cols * L.rows / 2;
     const pics = shuffle(PICTURES.map((p, k) => k), rnd).slice(0, n);
-    const cards = shuffle([...pics, ...pics], rnd);
+    let cards = shuffle([...pics, ...pics], rnd);
+    // In reading order, nearby twins are easier to remember as the board fills.
+    const distance = deck => pics.reduce((sum, pic) => sum + deck.lastIndexOf(pic) - deck.indexOf(pic), 0);
+    if (level === 'facile' || level === 'fort') {
+      let score = distance(cards);
+      for (let i = 0; i < 7; i++) {
+        const candidate = shuffle([...pics, ...pics], rnd), next = distance(candidate);
+        if (level === 'facile' ? next < score : next > score) {
+          cards = candidate;
+          score = next;
+        }
+      }
+    }
     const zero = '0'.repeat(cards.length);
     return { level: LEVELS[level] ? level : 'facile', cols: L.cols, rows: L.rows, cards, found: zero, seen: zero, up: -1, turns: 0, result: '' };
   }

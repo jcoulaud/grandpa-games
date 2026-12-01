@@ -64,7 +64,11 @@
     let pool = all.filter(w => !seen.has(w.key));
     const fresh = pool.length > 0;
     if (!fresh) pool = all;
-    const w = pool[Math.floor(rnd() * pool.length)];
+    let w = pool[Math.floor(rnd() * pool.length)];
+    if (level !== 'moyen') {
+      const other = pool[Math.floor(rnd() * pool.length)];
+      if (level === 'facile' ? other.zipf > w.zipf : other.zipf < w.zipf) w = other;
+    }
     const given = LEVELS[level].first ? [w.key[0]] : [];
     return { level, word: w.word, theme: w.theme, tried: [...given], given, wrong: [], result: '', fresh };
   }

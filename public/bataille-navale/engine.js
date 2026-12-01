@@ -198,10 +198,18 @@
         const near = (g.length > 1 ? ends(g) : BESIDE[g[0]]).filter(i => v[i] === '.');
         if (near.length) return pick(near, rand);
       }
+      if (rand() < .35) return pick(open, rand);
       const even = open.filter(i => (Math.floor(i / N) + i) % 2 === 0);
       return pick(even.length ? even : open, rand);
     }
-    return best(density(v, afloat(G, 0)), open, rand);
+    const sizes = afloat(G, 0), score = density(v, sizes);
+    if (!v.includes('x')) {
+      // Every remaining ship crosses this diagonal stripe at least once.
+      const stride = Math.min(...sizes);
+      const stripe = open.filter(i => score[i] && (Math.floor(i / N) + i % N + G.seed) % stride === 0);
+      if (stripe.length) return best(score, stripe, rand);
+    }
+    return best(score, open, rand);
   }
 
   // The two squares that go on the line of a group of hits, one at each end.

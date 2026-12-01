@@ -339,11 +339,11 @@ for (const d of document.querySelectorAll('#help .dg')) {
   }
 }
 
-// The levels of the computer. Facile searches two plies and sometimes picks a weaker move, but never
+// The levels of the computer. Facile searches one ply and sometimes picks a weaker move, but never
 // one that loses much more. Moyen and Fort search deeper. The hint always plays its best.
 const LEVELS = {
-  facile: { time: 150, depth: 2, spread: 90, chance: 0.4 },
-  moyen: { time: 600, depth: 6 },
+  facile: { time: 150, depth: 1, spread: 140, chance: 0.6 },
+  moyen: { time: 450, depth: 5 },
   fort: { time: 1500 },
 };
 const HINT = { time: 1000 };

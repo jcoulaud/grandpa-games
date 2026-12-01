@@ -118,7 +118,7 @@ export const BOUNCE = { boule: 0.7, cochonnet: 0.55 };
 // that each hand scales. At 8 m in demi-portée the base misses by 33 cm in the middle case. Marius's hand
 // is 2.6 times the base at Facile, 1.4 at Moyen and 1.2 at Difficile.
 export const HAND = { angle: 1.4, speed: 0.022, tirAngle: 0.3, tirSpeed: 0.0065 };
-export const LEVEL_HAND = { facile: 2.6, moyen: 1.4, fort: 1.2 };
+export const LEVEL_HAND = { facile: 2.6, moyen: 1.4, fort: 0.95 };
 // His own hand. A save from before 2026-11-28 (no h: 2) keeps 1.3 at every level, so it replays the same.
 // Since then his hand is steadier at the easier levels: at Facile a demi-portée at 8 m lands within about
 // 6 cm across and 12 cm along of his target (one sigma), at Difficile within 25 and 45 cm. The page draws
@@ -429,7 +429,7 @@ export { gauss };
 // ---------- The rules ----------
 // A new game. He throws the cochonnet of the first mène.
 export function fresh(level = 'facile', wins = 0, seed = 1) {
-  return { v: 1, h: 2, p: 2, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
+  return { v: 1, h: 2, p: 2, opponent: 2, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
 }
 const levelOf = (g) => (GOAL[g.level] ? g.level : 'facile');
 // Distance from a boule to the cochonnet: from edge to edge, as a tape measures it.
@@ -514,8 +514,9 @@ export function onTerrain(m) {
 // The tests can give his side the hand of a level, to pit two levels of Marius against each other.
 // With the physics of p: 2 his hand at Moyen is 0.95 (GPT-6.2 Astra), so the levels keep their order.
 export const YOUR_HAND2 = { ...YOUR_HAND, moyen: 0.95 };
+const opponentHand = (g, level) => level === 'fort' && g.opponent !== 2 ? 1.2 : LEVEL_HAND[level];
 export const handOf = (g, who) =>
-  who === 'you' ? (g.you ? LEVEL_HAND[g.you] : g.h === 2 ? (g.p === 2 ? YOUR_HAND2 : YOUR_HAND)[levelOf(g)] : HIS_HAND) : LEVEL_HAND[levelOf(g)];
+  who === 'you' ? (g.you ? opponentHand(g, g.you) : g.h === 2 ? (g.p === 2 ? YOUR_HAND2 : YOUR_HAND)[levelOf(g)] : HIS_HAND) : opponentHand(g, levelOf(g));
 // How far his throw may stray from its target with his hand, one sigma, in metres: across the line of the
 // throw and along it, on empty gravel.
 export function spread(g, choice) {
@@ -621,6 +622,7 @@ export function restore(raw, seed) {
     const g = { ...fresh(level, wins, raw.seed), ack: Number.isInteger(raw.ack) ? raw.ack : 0, ...(raw.reported && { reported: true }) };
     // A save from before his hand followed the level replays with the old hand.
     if (raw.h !== 2) delete g.h;
+    if (raw.opponent !== 2) delete g.opponent;
     // A save from before the physics of 2026-11-28 replays with the old physics.
     if (raw.p !== 2) delete g.p;
     for (const a of raw.actions) {

@@ -4,7 +4,7 @@ import { gameUrl, launch } from './harness.mjs';
 
 const browser = await launch();
 try {
-  for (const game of ['solitaire', 'freecell', 'dames', 'dame-de-pique', 'demineur', 'yams', 'bataille-navale', 'paires', 'huit-americain', 'rami', 'belote', 'morpion', 'petits-chevaux', 'mots-meles', 'sudoku', 'dominos', 'loto']) {
+  for (const game of ['solitaire', 'freecell', 'dames', 'dame-de-pique', 'demineur', 'yams', 'bataille-navale', 'paires', 'huit-americain', 'rami', 'belote', 'morpion', 'petits-chevaux', 'mots-meles', 'sudoku', 'dominos', 'loto', 'pendu', 'code-secret', 'mots-fleches']) {
     const page = await browser.newPage({ reducedMotion: 'reduce' });
     await page.goto(gameUrl(game));
     // The first visit starts a game at Facile at once, with no guide and no dialog.
@@ -20,7 +20,7 @@ try {
       assert.ok([['Facile', 'Moyen', 'Difficile', back], [back, 'Facile', 'Moyen', 'Difficile']].some(o => o.join() === texts.join()), texts.join());
       if (await page.locator('#overText.warn').count()) assert.equal(await page.locator('#overBtns button.primary').textContent(), back);
       const choice = choices.getByText(label, { exact: true });
-      if (game === 'dames' || game === 'dame-de-pique' || game === 'demineur' || game === 'yams' || game === 'bataille-navale' || game === 'paires' || game === 'huit-americain' || game === 'rami' || game === 'belote' || game === 'morpion' || game === 'petits-chevaux' || game === 'mots-meles' || game === 'sudoku' || game === 'dominos' || game === 'loto') {
+      if (game !== 'solitaire' && game !== 'freecell') {
         await choice.click();
         // The sudoku makes its grid in a worker: the save comes after it.
         if (game === 'sudoku') await page.waitForFunction(() => G && !making);
@@ -32,6 +32,11 @@ try {
           return result.win && dealLevel(result.nodes) === level;
         });
         assert.ok(valid, game + ' ' + label);
+      }
+      if (game === 'belote') {
+        const seats = await page.evaluate(() => [levelOf(1), levelOf(2), levelOf(3)]);
+        const opponent = { Facile: 'facile', Moyen: 'moyen', Difficile: 'fort' }[label];
+        assert.deepEqual(seats, [opponent, label === 'Difficile' ? 'moyen' : 'fort', opponent]);
       }
       const levelText = 'Niveau ' + label.toLowerCase();
       assert.equal(await page.locator('#level').innerText(), levelText);

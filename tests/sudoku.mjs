@@ -224,7 +224,7 @@ ok(await g(() => G.level === 'moyen' && Sudoku.grade(G.givens).level === 2 && wo
 const m0 = (await emptyCells())[0];
 await cell(m0).click(); await key(await sol(m0)).click();
 await page.click('#newBtn');
-ok(/Attention/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
+ok(/La partie en cours sera effacée/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
 await start(page, 'Difficile');
 ok(await g(() => G.level === 'fort' && Sudoku.grade(G.givens).level === 3) && /Niveau difficile/.test(await g(() => document.getElementById('level').textContent)), 'Difficile needs the hardest reasoning, and the bar says the level');
 await page.screenshot({ path: `${OUT}/sudoku-difficile.png` });

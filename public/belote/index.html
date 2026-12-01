@@ -525,8 +525,8 @@ let stale = false;
 addEventListener('gg-stale', () => { stale = true; cancelAll(); render(); });
 
 const ptsText = n => n === 0 ? 'aucun point' : n === 1 ? '1 point' : `${n} points`;
-// The level of the computer player in a seat. His partner always plays well.
-const levelOf = seat => seat === 2 ? 'fort' : level;
+// André helps at the first two tables. At Difficile the player takes more responsibility for the team.
+const levelOf = seat => seat === 2 ? (level === 'fort' ? 'moyen' : 'fort') : level;
 const teamName = t => t === 0 ? US : THEM;
 
 /* ---------- Saves ---------- */

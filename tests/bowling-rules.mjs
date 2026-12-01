@@ -253,6 +253,6 @@ test('the same imperfect player reaches each higher goal less often', () => {
     wins.push(won);
   }
   console.log('Goals reached in 64 games:', wins);
-  assert.deepEqual(wins, [52, 25, 11]);
+  assert.ok(wins[0] >= 55 && wins[1] === 25 && wins[2] <= 8);
   assert.ok(wins[0] > wins[1] && wins[1] > wins[2] && wins[2] > 0);
 });

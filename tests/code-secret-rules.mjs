@@ -22,7 +22,7 @@ for (const [level, L] of Object.entries(C.LEVELS)) {
   ok(same(C.newGame(level, 77), C.newGame(level, 77)), `${level}: a seed always gives the same code`);
 }
 ok(same(C.LEVELS.facile, { holes: 4, colors: 6, repeat: false, rows: 12 }) && same(C.LEVELS.moyen, { holes: 4, colors: 6, repeat: true, rows: 10 })
-  && same(C.LEVELS.fort, { holes: 5, colors: 8, repeat: true, rows: 10 }), 'the levels: 4 of 6 without repeats in 12 rows, 4 of 6 in 10, 5 of 8 in 10');
+  && same(C.LEVELS.fort, { holes: 5, colors: 8, repeat: true, rows: 8 }), 'the levels: 4 of 6 without repeats in 12 rows, 4 of 6 in 10, 5 of 8 in 8');
 ok(C.COLORS.length === 8 && new Set(C.COLORS.map(c => c.sym)).size === 8 && new Set(C.COLORS.map(c => c.fill)).size === 8, 'eight colours, each with its own symbol');
 ok(C.allCodes('facile').length === 360 && C.allCodes('moyen').length === 1296 && C.allCodes('fort').length === 32768, 'the levels hide one code among 360, 1,296 and 32,768');
 
@@ -187,6 +187,12 @@ for (const [level, n] of [['facile', 200], ['moyen', 150], ['fort', 25]]) {
 
 // 10. A save read back is checked whole.
 {
+  let old = { ...C.newGame('fort', 8), rows: 10 };
+  const miss = old.code.map(c => (c + 1) % old.colors);
+  for (let k = 0; k < 9; k++) old = C.submit(fill(old, miss));
+  ok(C.valid(old) && !old.result, 'an older difficult game still has its tenth try');
+  old = C.submit(fill(old, miss));
+  ok(C.valid(old) && old.result === 'lost', 'the original limit still ends the older game');
   const G = C.submit(fill(C.newGame('moyen', 8), [0, 0, 1, 1]));
   ok(C.valid(G), 'a game in progress is valid');
   const t = G.tries[0];

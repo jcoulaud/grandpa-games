@@ -6,7 +6,7 @@ export const length = 18.29,
 export const step = 1 / 180,
   deckEnd = length + 1.06,
   radius = 0.109;
-export const goals = { facile: 145, moyen: 160, fort: 175 };
+export const goals = { facile: 130, moyen: 160, fort: 190 };
 export const defaults = () => ({ start: 20, aim: 20, speed: 6, curve: 0 });
 export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const boardAt = (x) => clamp(20 + x / board, -5, 45);

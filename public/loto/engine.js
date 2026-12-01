@@ -39,7 +39,7 @@
   const LEVELS = {
     facile: { cartons: 1, hall: 1, delay: [3, 6], light: true },
     moyen: { cartons: 2, hall: 2, delay: [1, 3], light: false },
-    fort: { cartons: 3, hall: 3, delay: [0, 1], light: false },
+    fort: { cartons: 3, hall: 4, delay: [0, 1], light: false },
   };
   // The neighbours who can sit at his table, with the word for « she » or « he ».
   const PEOPLE = [
@@ -104,7 +104,7 @@
   // Everything that comes from the seed, kept for the last seeds asked.
   const cache = new Map();
   function setup(G) {
-    const key = G.level + ':' + G.seed;
+    const key = G.v + ':' + G.level + ':' + G.seed;
     if (cache.has(key)) return cache.get(key);
     const L = LEVELS[G.level], r = rng(G.seed);
     const order = shuffle(Array.from({ length: 90 }, (_, i) => i + 1), r);
@@ -112,7 +112,7 @@
     const people = shuffle(PEOPLE, r).slice(0, 3);
     const hall = people.map(([id, name, pronoun]) => ({
       id, name, pronoun,
-      cartons: Array.from({ length: L.hall }, () => makeCarton(r)),
+      cartons: Array.from({ length: G.v === 1 && G.level === 'fort' ? 3 : L.hall }, () => makeCarton(r)),
       delay: [0, 1, 2].map(() => L.delay[0] + pick(r, L.delay[1] - L.delay[0] + 1)),
     }));
     const lots = LOTS.map(list => list[pick(r, list.length)]);
@@ -124,7 +124,7 @@
 
   function newGame(level, seed) {
     if (!LEVELS[level]) level = 'facile';
-    return { v: 1, level, seed: seed >>> 0, drawn: 0, covered: Array.from({ length: LEVELS[level].cartons }, () => []),
+    return { v: 2, level, seed: seed >>> 0, drawn: 0, covered: Array.from({ length: LEVELS[level].cartons }, () => []),
       phase: 0, starts: [0], winners: [], undo: [] };
   }
 
@@ -239,7 +239,7 @@
   // A save read back is checked whole.
   function valid(G) {
     const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-    if (!G || G.v !== 1 || !LEVELS[G.level] || !int(G.seed, 0, 2 ** 32 - 1) || !int(G.drawn, 0, 90) || !int(G.phase, 0, 3)) return false;
+    if (!G || ![1, 2].includes(G.v) || !LEVELS[G.level] || !int(G.seed, 0, 2 ** 32 - 1) || !int(G.drawn, 0, 90) || !int(G.phase, 0, 3)) return false;
     if (!Array.isArray(G.covered) || G.covered.length !== LEVELS[G.level].cartons) return false;
     if (!Array.isArray(G.starts) || G.starts.length !== G.phase + 1 || !Array.isArray(G.winners) || G.winners.length !== G.phase) return false;
     if (!Array.isArray(G.undo)) return false;

@@ -127,22 +127,25 @@
     return nums;
   }
 
-  // True if the reasoning clears the board from the first square.
-  function clears(level, layout, first) {
+  // Count deductions that need two clues. A negative result means the reasoning got stuck.
+  function gradeLayout(level, layout, first) {
     const { w, h, mines, pairs } = LEVELS[level];
     const nb = neighbours(w, h), nums = numbers(w, h, layout);
     const K = new Array(w * h).fill(UNKNOWN);
-    let open = reveal(K, first, nums, nb);
+    let open = reveal(K, first, nums, nb), pairSteps = 0;
     for (;;) {
-      if (open === w * h - mines) return true;
+      if (open === w * h - mines) return pairSteps;
       const s = step(K, w, h, mines, pairs);
-      if (!s) return false;
+      if (!s) return -1;
+      if (s.rule === 'two') pairSteps++;
       for (const j of s.cells) {
         if (s.kind === 'mine') K[j] = MINE;
         else open += reveal(K, j, nums, nb);
       }
     }
   }
+
+  const clears = (level, layout, first) => gradeLayout(level, layout, first) >= 0;
 
   // The mines of a board that the reasoning clears from the first square, the same for the same seed
   // and first square. After TRIES boards, the last one is kept: it still opens safely.
@@ -153,15 +156,20 @@
     const safe = new Set([first, ...nb[first]]);
     const spots = [];
     for (let i = 0; i < w * h; i++) if (!safe.has(i)) spots.push(i);
-    let layout = null;
+    let layout = null, fallback = null;
     for (let t = 0; t < TRIES; t++) {
       // The first squares of a shuffle of the free spots.
       const s = spots.slice();
       for (let k = 0; k < mines; k++) { const j = k + Math.floor(rnd() * (s.length - k)); [s[k], s[j]] = [s[j], s[k]]; }
       layout = s.slice(0, mines).sort((a, b) => a - b);
-      if (clears(level, layout, first)) return layout;
+      const pairs = gradeLayout(level, layout, first);
+      if (pairs >= 0) {
+        if (level !== 'fort' || pairs >= 2) return layout;
+        fallback ??= layout;
+      }
+      if (t >= 15 && fallback) return fallback;
     }
-    return layout;
+    return fallback || layout;
   }
 
   /* ---------- The game ---------- */

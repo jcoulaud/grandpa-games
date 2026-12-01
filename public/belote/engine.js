@@ -484,7 +484,11 @@
       for (const c of cards) {
         const g = playInPlace(clone(world), c);
         while (g.phase === 'play') playInPlace(g, heuristic(g, legal(g)));
-        total.set(c, total.get(c) + g.handPts[team(seat)] - g.handPts[1 - team(seat)]);
+        const me = team(seat);
+        const margin = g.handPts[me] - g.handPts[1 - me];
+        // Near 501, prefer a card that wins the match or keeps the other team below the target.
+        const match = g.phase === 'over' ? (g.result.winner === me ? G.target : -G.target) : 0;
+        total.set(c, total.get(c) + margin + match);
       }
     }
     let best = cards[0];
@@ -510,7 +514,7 @@
     if (cards.length === 1) return cards[0];
     if (level === 'facile') return easy(G, cards, rnd);
     if (level === 'moyen') return heuristic(G, cards);
-    return monteCarlo(G, cards, rnd, opts.trials || 30);
+    return monteCarlo(G, cards, rnd, opts.trials || 48);
   }
   function chooseBid(G, level, rnd = decisionRnd(G, 20 + G.turn)) {
     if (level === 'fort') return simBid(G, rnd);

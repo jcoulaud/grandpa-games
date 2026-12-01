@@ -357,6 +357,10 @@ test('his hand is steadier at the easier levels, the page shows the spread, and 
   assert.equal(back.h, undefined);
   assert.deepEqual(E.situation(back).mene.boules, E.situation(old).mene.boules);
   assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).h, 2);
+  const previous = E.fresh('fort', 0, 20);
+  delete previous.opponent;
+  assert.equal(E.handOf(E.restore(previous, 5), 'cpu'), 1.2);
+  assert.equal(E.handOf(E.fresh('fort'), 'cpu'), 0.95);
   // The cochonnet may go to a side, up to 1.2 m.
   const g = E.fresh('facile', 0, 4);
   E.play(g, { aim: { x: -0.8, z: 8 } });

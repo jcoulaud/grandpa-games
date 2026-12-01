@@ -210,18 +210,18 @@ function freshDeal(random = Math.random) {
 }
 // Leave gaps between the bands. Each fallback seed was solved within 2,500 nodes.
 const fallbackSeeds = {
-  facile: [100046, 100043, 100082, 100358, 100074, 100095, 100041, 100040, 100341, 100096, 100396, 100073, 100037, 100335, 100161, 100133],
-  moyen: [100196, 100122, 100344, 100106, 100116, 100022, 100035, 100295, 100395, 100159, 100302, 100135, 100055, 100093, 100212, 100139],
-  fort: [100321, 100006, 100383, 100015, 100126, 100333, 100288, 100353, 100085, 100076, 100191, 100062, 100328, 100008, 100054, 100181],
+  facile: [100002, 100018, 100024, 100028, 100029, 100037, 100039, 100040, 100041, 100043, 100047, 100052, 100061, 100074, 100078, 100079],
+  moyen: [100000, 100009, 100014, 100021, 100027, 100031, 100042, 100053, 100055, 100058, 100060, 100069, 100071, 100084, 100108, 100111],
+  fort: [100003, 100008, 100015, 100016, 100017, 100033, 100036, 100085, 100088, 100097, 100158, 100170, 100191, 100247, 100248, 100259],
 };
 function dealLevel(nodes) {
-  if (nodes <= 65) return 'facile';
-  if (nodes >= 120 && nodes <= 300) return 'moyen';
-  if (nodes >= 650 && nodes <= 2500) return 'fort';
+  if (nodes <= 55) return 'facile';
+  if (nodes >= 220 && nodes <= 500) return 'moyen';
+  if (nodes >= 1400 && nodes <= 2500) return 'fort';
   return null;
 }
 function winnableDeal() {
-  const budget = { facile: 65, moyen: 300, fort: 2500 }[level];
+  const budget = { facile: 55, moyen: 500, fort: 2500 }[level];
   for (let attempt = 0; attempt < 4; attempt++) {
     S = freshDeal();
     const result = solve(toSolver(), budget);

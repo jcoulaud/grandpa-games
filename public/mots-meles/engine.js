@@ -164,6 +164,7 @@
       const size = L.sizes.length > 1 && letters <= 30 ? L.sizes[0] : L.sizes[L.sizes.length - 1];
       for (let tries = 0; tries < 30; tries++) {
         const p = place(words, size, L.dirs, rnd);
+        if (p && level === 'fort' && p.words.filter(w => w.dc < 0 || (!w.dc && w.dr < 0)).length < 6) continue;
         const grid = p && fill(p.grid, p.words, size, rnd);
         if (grid) return { level, size, theme: theme.title, grid, words: p.words, found: [], result: '' };
       }

@@ -256,7 +256,7 @@ ok(await g(() => G.result === 'won' && !Kit.isOpen()) && /Bravo, vous avez trouv
 // 12. A new game starts and is counted, then a broken save starts again with the rules.
 await g(() => { GG.track = (game, kind) => window.sent(kind); });
 await page.click('#newBtn');
-ok(!/Attention/.test(await g(() => document.getElementById('overText').textContent)), 'a new game after a win does not warn');
+ok(!/La partie en cours sera effacée/.test(await g(() => document.getElementById('overText').textContent)), 'a new game after a win does not warn');
 await page.getByRole('button', { name: 'Facile', exact: true }).click();
 await wait(200);
 ok(sent.start === 1 && await g(() => !G.result && G.found.length === 0), 'a new grid starts and is counted');
@@ -312,7 +312,7 @@ ok(!/annulé/.test(undoAcross) && /Trouvez les 6 mots/.test(undoAcross), 'an und
 const [n0s, n0e] = await ends(0);
 await click(n0s); await click(n0e);
 await page.click('#newBtn');
-ok(/Attention/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
+ok(/La partie en cours sera effacée/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
 await page.keyboard.press('Escape');
 // The longest message fits in the line.
 await g(() => Kit.say("Cliquez sur la dernière lettre du mot que vous avez trouvé.\nPour annuler, cliquez encore sur le W."));

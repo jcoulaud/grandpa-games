@@ -342,7 +342,10 @@
   function start(level, n, grid) {
     const L = LEVELS[level], ws = words(L.cols, L.rows, grid);
     const given = [...grid].map(() => '0');
-    if (L.given) ws.forEach(w => { given[w.cells[0]] = '1'; });
+    if (L.given) for (const w of ws) {
+      given[w.cells[0]] = '1';
+      if (w.cells.length >= 5) given[w.cells.at(-1)] = '1';
+    }
     const typed = [...grid].map((x, i) => x === '#' ? '#' : given[i] === '1' ? x : ' ').join('');
     return { v: 1, level, n, cols: L.cols, rows: L.rows, grid, defs: ws.map(w => define(level, w.word)),
       typed, given: given.join(''), wrong: '0'.repeat(grid.length), result: '' };

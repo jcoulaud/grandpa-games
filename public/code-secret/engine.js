@@ -25,11 +25,11 @@
   // The key 'fort' shows as "Difficile" (lib/kit.js).
   // Facile: 4 holes, 6 colours, each colour once in the code and in a row, 12 rows.
   // Moyen: 4 holes, 6 colours, a colour may come back, 10 rows.
-  // Difficile: 5 holes, 8 colours, a colour may come back, 10 rows.
+  // Difficile: 5 holes, 8 colours, a colour may come back, 8 rows.
   const LEVELS = {
     facile: { holes: 4, colors: 6, repeat: false, rows: 12 },
     moyen: { holes: 4, colors: 6, repeat: true, rows: 10 },
-    fort: { holes: 5, colors: 8, repeat: true, rows: 10 },
+    fort: { holes: 5, colors: 8, repeat: true, rows: 8 },
   };
 
   // A small seeded random source (mulberry32), so a seed always gives the same code.
@@ -194,10 +194,10 @@
   // A save read back must be a game this file could have made.
   function valid(G) {
     const L = G && LEVELS[G.level];
-    if (!L || G.holes !== L.holes || G.colors !== L.colors || G.rows !== L.rows) return false;
+    if (!L || G.holes !== L.holes || G.colors !== L.colors || (G.rows !== L.rows && !(G.level === 'fort' && G.rows === 10))) return false;
     const row = r => Array.isArray(r) && r.length === L.holes && r.every(c => Number.isInteger(c) && c >= 0 && c < L.colors)
       && (L.repeat || new Set(r).size === L.holes);
-    if (!row(G.code) || !Array.isArray(G.tries) || G.tries.length > L.rows) return false;
+    if (!row(G.code) || !Array.isArray(G.tries) || G.tries.length > G.rows) return false;
     for (const t of G.tries) {
       if (!t || !row(t.guess)) return false;
       const [b, w] = score(G.code, t.guess);
@@ -209,7 +209,7 @@
     if (!Array.isArray(G.order) || G.order.length !== set.length || new Set(G.order).size !== G.order.length
       || !G.order.every(i => Number.isInteger(i) && G.cur[i] >= 0)) return false;
     const last = G.tries[G.tries.length - 1];
-    const result = last && last.black === L.holes ? 'won' : G.tries.length >= L.rows ? 'lost' : '';
+    const result = last && last.black === L.holes ? 'won' : G.tries.length >= G.rows ? 'lost' : '';
     if (G.result !== result) return false;
     // No game goes on after the code is found.
     if (G.tries.slice(0, -1).some(t => t.black === L.holes)) return false;

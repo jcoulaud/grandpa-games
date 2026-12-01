@@ -163,7 +163,7 @@
      Facile lays any domino that fits. Moyen gets rid of its doubles, keeps a domino for the next end and
      lays heavy dominoes, so it keeps few points in hand.
      Difficile counts the dominoes: it knows the line, its own hand, how many each player holds and the
-     numbers each one showed it has none of. For each move, it imagines 40 deals of the unseen dominoes
+     numbers each one showed it has none of. For each move, it imagines 52 deals of the unseen dominoes
      that agree with all this, plays each manche out as Moyen would, and keeps the move that marks the most
      points for it, or lets the others mark the fewest. */
   const seedOf = (G, salt) => (G.rs ^ Math.imul(G.line.length + 1, 0x9E3779B1) ^ Math.imul(G.stock.length + 7, 0x85EBCA77) ^ Math.imul(salt + 13, 0xC2B2AE3D)) >>> 0;
@@ -189,7 +189,7 @@
   // Plays a manche to its end from a world { hands, stock, l, r, turn }, every player as Moyen.
   // Returns the winner (or null) and the pips left in each hand.
   function rollout(w) {
-    const hands = w.hands.map(h => h.slice()), stock = w.stock.slice();
+    const hands = w.hands, stock = w.stock.slice();
     let l = w.l, r = w.r, turn = w.turn, passes = 0;
     for (let guard = 0; guard < 200; guard++) {
       const h = hands[turn];
@@ -232,7 +232,7 @@
     return null;
   }
 
-  function smart(G, moves, samples = 40) {
+  function smart(G, moves, samples = 52) {
     const p = G.turn;
     const uniq = [];
     for (const m of moves) {
@@ -254,8 +254,12 @@
         if (m.side === 'L') l = other(m.t, l); else r = other(m.t, r);
         const out = hands[p].length ? rollout({ hands, stock: w.stock, l, r, turn: (p + 1) % PLAYERS })
           : { winner: p, pips: hands.map(handPips) };
-        if (out.winner === p) total += out.pips.reduce((a, v, q) => a + (q === p ? 0 : v), 0);
-        else if (out.winner !== null) total -= out.pips.reduce((a, v, q) => a + (q === out.winner ? 0 : v), 0) * .6;
+        if (out.winner !== null) {
+          const points = out.pips.reduce((sum, value, q) => sum + (q === out.winner ? 0 : value), 0);
+          const endsMatch = G.scores[out.winner] + points >= TARGET;
+          const reward = points + (endsMatch ? TARGET : 0);
+          total += out.winner === p ? reward : -0.6 * reward;
+        }
         total -= out.pips[p] * .05;
       }
       const v = total + pips(m.t) * .01;

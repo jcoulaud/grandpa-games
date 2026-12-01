@@ -146,7 +146,7 @@ for (const [label, n, min] of [['Moyen', 20, 110], ['Difficile', 30, 110]]) {
 // The level of a game in progress is kept, and a new game asks first.
 await click(0);
 await page.click('#newBtn');
-ok(/Attention/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
+ok(/La partie en cours sera effacée/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
 await page.keyboard.press('Escape');
 
 // 11. A phone stands the grid up: every card is on the screen.

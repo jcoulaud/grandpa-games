@@ -475,7 +475,7 @@ export function simulate(h, start, target, record = true) {
 }
 // How much of the path the preview shows. The scene fades the dots out over the last FADE metres, so the
 // end reads as a choice, not a cut. Facile: all of it. Moyen: until 0.7 m after the first bounce, and never
-// less than Difficile. Difficile: the first 3 m.
+// less than Difficile. Difficile: the first 1.5 m.
 export const FADE = { facile: 0, moyen: 0.7, fort: 1 };
 export function reveal(level, shot) {
   const n = shot.path.length - 1;
@@ -489,7 +489,7 @@ export function reveal(level, shot) {
     }
     return Math.min(n, i);
   };
-  const first = upTo(0, 3);
+  const first = upTo(0, 1.5);
   return level === 'moyen' ? Math.max(first, upTo(shot.firstBounce ?? n, 0.7)) : first;
 }
 

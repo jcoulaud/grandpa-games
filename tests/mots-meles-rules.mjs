@@ -66,7 +66,9 @@ for (const [level, L] of Object.entries(M.LEVELS)) {
 {
   const backwards = level => { let n = 0; for (let s = 1; s <= 100; s++) for (const w of M.newGame(level, s).words) if (w.dc < 0 || (w.dc === 0 && w.dr < 0)) n++; return n; };
   ok(backwards('facile') === 0 && backwards('moyen') === 0, 'Facile and Moyen have no word written backwards');
-  ok(backwards('fort') > 200, `Difficile writes words backwards: ${backwards('fort')} in 100 grids`);
+  ok(Array.from({ length: 100 }, (_, i) => M.newGame('fort', i + 1)).every(G =>
+    G.words.filter(w => w.dc < 0 || (w.dc === 0 && w.dr < 0)).length >= 6),
+    'every difficult grid has at least six words written backwards');
   let diag = 0;
   for (let s = 1; s <= 100; s++) for (const w of M.newGame('facile', s).words) if (w.dr && w.dc) diag++;
   ok(diag === 0, 'Facile has no diagonal');

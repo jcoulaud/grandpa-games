@@ -420,7 +420,7 @@
 
   // The computer's move for the side to move. level: 'facile', 'moyen', 'fort', or 'parfait' (the
   // perfect player of the little morpion, for the hint and the tests).
-  const NODES = 1500, DEPTH = 5;
+  const NODES = 2400, DEPTH = 5;
   function think(G, level) {
     if (G.result) return null;
     const b = board(G), me = turn(G), rnd = rng(seedOf(G) ^ (level === 'moyen' ? 77 : 13));

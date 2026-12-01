@@ -383,7 +383,7 @@
     if (cards.length === 1) return cards[0];
     if (level === 'facile') return easy(G, cards, rnd);
     if (level === 'moyen') return heuristic(G, cards);
-    return monteCarlo(G, cards, rnd, opts.trials || 40);
+    return monteCarlo(G, cards, rnd, opts.trials || 64);
   }
 
   // The 3 cards to pass. Moyen and Difficile give away the cards most likely to take points: the high

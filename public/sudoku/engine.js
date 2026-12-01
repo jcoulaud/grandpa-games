@@ -324,7 +324,9 @@
   function make(level, seed) {
     const L = LEVELS[isLevel(level) ? level : 'facile'];
     const rnd = random(seed);
+    let fallback;
     for (let tries = 1; ; tries++) {
+      if (fallback && tries > fallback.tries + 12) return fallback;
       const solution = fullGrid(rnd);
       const g = solution.slice();
       const target = L.givens ? L.givens[0] + Math.floor(rnd() * (L.givens[1] - L.givens[0] + 1)) : 0;
@@ -353,7 +355,12 @@
       }
       // Facile: the digits given back must not take it past its most givens.
       if (L.givens && g.filter(Boolean).length > L.givens[1]) continue;
-      if (r.level === L.level && r.steps[L.level] >= (L.steps || 0)) return { givens: toString(g), solution: toString(solution), tries };
+      if (r.level === L.level && r.steps[L.level] >= (L.steps || 0)) {
+        const puzzle = { givens: toString(g), solution: toString(solution), tries };
+        if (L.level < 3 || r.steps[3] >= 3) return puzzle;
+        // Keep this verified puzzle while looking for one with another advanced deduction.
+        fallback ??= puzzle;
+      }
     }
   }
 

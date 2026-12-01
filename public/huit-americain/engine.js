@@ -276,7 +276,7 @@
         let v = -Infinity;
         for (let s = 0; s < 4; s++) if (value(s, c) > v) { v = value(s, c); named = s; }
         // The 8 waits, unless the next player is about to go out: then its 50 points go.
-        k = v - (danger <= 1 ? 0 : 100);
+        k = danger <= 1 ? v + points(c) : v - 100;
       } else {
         // Big cards first, and faster when a player is about to go out.
         k = value(suit(c), c) + points(c) * (danger <= 2 ? 1 : .5);

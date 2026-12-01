@@ -648,7 +648,13 @@ function pick(lv) {
   if (done.size >= total) { played[lv] = []; done.clear(); }
   const free = [];
   for (let k = 0; k < total; k++) if (!done.has(k)) free.push(k);
-  return free[crypto.getRandomValues(new Uint32Array(1))[0] % free.length];
+  const draws = crypto.getRandomValues(new Uint32Array(2));
+  const first = free[draws[0] % free.length];
+  if (lv !== 'fort') return first;
+  const second = free[draws[1] % free.length];
+  // Prefer the grid with more wordplay among two unseen grids.
+  const harderClues = n => M.weight(M.newGame(lv, n)).hard;
+  return harderClues(second) > harderClues(first) ? second : first;
 }
 function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame); }
 async function newGame(lv) {

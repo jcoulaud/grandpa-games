@@ -1414,7 +1414,7 @@ function hardSafety(g, who, fallbacks) {
 }
 
 const execution = {
-  facile: { angle: 1.6, power: 0.15 }, moyen: { angle: 0.5, power: 0.07 }, fort: { angle: 0.15, power: 0.03 }
+  facile: { angle: 1.6, power: 0.15 }, moyen: { angle: 0.5, power: 0.07 }, fort: { angle: 0.08, power: 0.018 }
 };
 
 export function cpuShot(g) {

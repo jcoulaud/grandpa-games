@@ -306,7 +306,19 @@
     }
     if (level === 'moyen') return best(list, m => moyenScore(G, m)).horse;
     const weigh = G.horses[G.turn].length === 2 ? value2 : value;
-    return best(list, m => weigh(after(G, m), G.turn)).horse;
+    if (G.die !== 6 || list.length === 1) return best(list, m => weigh(after(G, m), G.turn)).horse;
+    // A six gives another turn. Consider each possible throw before choosing which horse to move.
+    return best(list, m => {
+      const horses = after(G, m);
+      if (horses[G.turn].every(x => x === ARRIVED)) return Number.MAX_SAFE_INTEGER;
+      let total = 0;
+      for (let die = 1; die <= 6; die++) {
+        const next = { ...G, horses, die };
+        const options = moves(next);
+        total += options.length ? Math.max(...options.map(o => weigh(after(next, o), G.turn))) : weigh(horses, G.turn);
+      }
+      return total;
+    }).horse;
   }
   // The hint: Difficile's move, and the main reason for it.
   function advice(G) {
