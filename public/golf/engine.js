@@ -673,13 +673,19 @@ function search(h, start) {
   const shot = (a, d) => {
     const r = run(a, d);
     if (r.sunk) {
-      const slipRes = slips(a, d).map(([sa, sd]) => run(sa, sd));
-      if (slipRes.every((sr) => sr.sunk)) return aim(a, d);
-      const s = slipRes.reduce((acc, sr) => acc + (sr.sunk ? 0 : geo(sr.end.x, sr.end.z) + (sr.water ? 5 : 0)), 0) / 4;
-      if (s < cleanScore && s < 0.75) {
-        cleanScore = s;
-        cleanSink = aim(a, d);
+      let all = true, s = 0;
+      const lim = Math.min(cleanScore, 0.75) * 4;
+      for (const [sa, sd] of slips(a, d)) {
+        const sr = run(sa, sd);
+        if (!sr.sunk) {
+          all = false;
+          s += geo(sr.end.x, sr.end.z) + (sr.water ? 5 : 0);
+          if (s >= lim) return null;
+        }
       }
+      if (all) return aim(a, d);
+      cleanScore = s / 4;
+      cleanSink = aim(a, d);
       return null;
     }
     seen.push([geo(r.end.x, r.end.z) + (r.water ? 5 : 0), a, d]);
@@ -687,14 +693,16 @@ function search(h, start) {
   };
   const ac = Math.atan2(h.cup.z - start.z, h.cup.x - start.x),
     D = Math.hypot(h.cup.z - start.z, h.cup.x - start.x);
-  for (const k of [0, -1, 1, -2, 2, -3, 3])
-    for (const extra of [0.06, 0.18, 0.35, 0.65, 1.1, 1.8, 2.8]) {
+  for (const k of [0, -1, 1, -2, 2])
+    for (const extra of [0.08, 0.25, 0.55, 1.0, 1.8, 2.8]) {
       const t = shot(ac + k * 0.025, D + extra);
       if (t) return t;
     }
-  for (let i = 0; i < 36; i++)
+  if (cleanSink && cleanScore < 0.25) return cleanSink;
+  const nAng = h.level === 'fort' ? 36 : 28;
+  for (let i = 0; i < nAng; i++)
     for (const d of [1.3, 2.2, 3.3, 4.6, 6.2, 8, 10.2, 13]) {
-      const t = shot(ac + (i * Math.PI * 2) / 36, d);
+      const t = shot(ac + (i * Math.PI * 2) / nAng, d);
       if (t) return t;
     }
   if (cleanSink) return cleanSink;
@@ -753,7 +761,7 @@ function parOf(h) {
   }
   if (h.level === 'moyen') {
     if (Math.max(p1, p2) > 4) return null;
-    return clamp(Math.max(hinted, Math.min(p1, p2)), 2, 4);
+    return clamp(Math.max(hinted, Math.ceil((p1 + p2) / 2)), 2, 4);
   }
   if (Math.min(p1, p2) > 5) return null;
   return clamp(hinted, 2, 4);

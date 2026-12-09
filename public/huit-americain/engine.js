@@ -693,7 +693,7 @@
   function choose(G, level, rnd = decisionRnd(G), opts = {}) {
     const cards = legal(G);
     if (G.phase === 'play' && !cards.length) return { type: 'draw' };
-    if (level === 'fort') return hard(G, cards, rnd, opts.trials || 64);
+    if (level === 'fort') return hard(G, cards, rnd, opts.trials || 36);
     if (level === 'facile') return easy(G, cards, rnd);
     return medium(G, cards);
   }

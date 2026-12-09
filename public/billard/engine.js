@@ -1268,7 +1268,7 @@ function hardPot(g, who, fallbacks) {
     const risk = currentRisk(g, who, shot, nominalLeave);
     let score = value + risk * 1.25;
     if (shot.target !== 8 && score < bestScore + 0.8) {
-      score += followingPot(after, who, (endgame && examined <= 5) || examined <= 2 ? 2 : 1);
+      score += followingPot(after, who, endgame && examined <= 4 ? 2 : 1);
     }
     if (score < bestScore) {
       bestScore = score;

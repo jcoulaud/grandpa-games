@@ -727,9 +727,8 @@ function pointing(m, lengths = [0], terrain = null, p = 3, extras = null) {
   for (const style of ['roulette', 'demi', 'plombee']) {
     const comp = -driftOf(style, dist, slope, p);
     for (const dl of lengths) list.push({ style, aim: fit(c.x + ux * dl + comp, c.z + uz * dl) });
-    if (extras && m.boules.length) {
+    if (extras && m.boules.length && style === 'demi') {
       for (const side of [-0.3, 0.3]) {
-        if (style === 'plombee') continue;
         list.push({ style, aim: fit(c.x + comp + px * side, c.z + pz * side) });
       }
     }
@@ -768,12 +767,12 @@ function judge(g, m, who, choice, samples, salt) {
 }
 // The best throw for a player, by trying each choice with his own hand. Used by Difficile and the hint.
 // shoot: whether a tir is among the choices. Marius may always shoot; his panel has no « Tir » at Facile.
-function best(g, who, samples = 6, shoot = true) {
+function best(g, who, samples = 5, shoot = true) {
   const m = situation(g).mene;
   const salt = mix(g.seed ^ 0xbee5, g.actions.length);
   const pt = point(m);
   const defend = pt.holder === who && m.left[other(who)] > 0;
-  const choices = [...pointing(m, [0, -0.22, 0.22], terrainOf(g), physicsOf(g), { defend }), ...(shoot ? targets(m, who) : [])];
+  const choices = [...pointing(m, [0, -0.22], terrainOf(g), physicsOf(g), { defend }), ...(shoot ? targets(m, who) : [])];
   let top = null;
   for (const [i, c] of choices.entries()) {
     const v = judge(g, m, who, c, samples, mix(salt, i));
@@ -801,7 +800,7 @@ export function choiceFor(g, who, level) {
     }
     let top = null;
     for (const [i, c] of choices.entries()) {
-      const v = judge(g, m, who, c, 3, mix(salt, i));
+      const v = judge(g, m, who, c, 2, mix(salt, i));
       if (!top || v > top.value + 1e-9) top = { ...c, value: v };
     }
     return top;
