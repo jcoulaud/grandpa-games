@@ -234,10 +234,11 @@
   // Otherwise the last level played is yellow, or Facile the first time.
   const meter = n => '<svg class="lvl" viewBox="0 0 30 24" aria-hidden="true">'
     + [0, 1, 2].map(i => `<rect x="${i * 10 + 1}" y="${15 - i * 7}" width="8" height="${8 + i * 7}" rx="2"${i < n ? ' class="on"' : ''}/>`).join('') + '</svg>';
-  function chooseLevel(level, playing, start) {
+  function chooseLevel(level, playing, start, notes) {
     const keys = Object.keys(levelNames);
+    const desc = notes ? { ...levelNotes, ...notes } : levelNotes;
     const levels = keys.map(key =>
-      [levelNames[key], () => start(key), !playing && key === (level || 'facile'), levelNotes[key]]);
+      [levelNames[key], () => start(key), !playing && key === (level || 'facile'), desc[key]]);
     const buttons = playing ? [...levels, ['Continuer la partie', null, true]]
       : [...levels, level ? ['Continuer la partie', null] : ['Retour aux jeux', home]]; // shown as "Fermer le jeu"
     dialog(playing ? 'Commencer une nouvelle partie\u00a0?' : 'Nouvelle partie',

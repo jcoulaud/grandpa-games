@@ -342,6 +342,23 @@ const sorted = s => s.split(' ').sort().join(' ');
     for (let i = 0; i < 200 && kept; i++) kept = B.sampleDeal(A, 0, B.seeded(i)).hands[1].includes(card('KH'));
     ok(kept, 'after "Belote !", the king stays with the player who said it');
   }
+  // 7b. Tactical checks: protect master plain Aces, load 10/A on partner's master trump, 2nd-seat play.
+  {
+    // Void in spades; partner (seat 2) wins safely with AS; seat 0 holds master AD + non-master 10C + 7C (AC unseen).
+    const Gace = midGame(['AD 10C 7C', 'AC 8C 9C', '7D 8D 9D', '10D JD QD'], H, { turn: 0, leader: 2, taker: 2, trick: cards('AS 7S') });
+    ok(B.choosePlay(Gace, 'moyen') === card('10C'), 'Moyen protects master plain Ace and loads non-master 10 onto partner');
+    ok(B.choosePlay(Gace, 'fort') === card('10C'), 'Difficile protects master plain Ace and loads non-master 10 onto partner');
+
+    // Partner (seat 2) plays master JH on trump lead; seat 0 holds 10H and 8H with 9H still unseen: load 10H!
+    const Gtr = midGame(['10H 8H 7S', '9H 8S 9S', '7D 8D', '9D 10D'], H, { turn: 0, leader: 2, taker: 2, trick: cards('JH 7H') });
+    ok(B.choosePlay(Gtr, 'moyen') === card('10H'), 'Moyen loads 10 of trumps onto partner master trump');
+    ok(B.choosePlay(Gtr, 'fort') === card('10H'), 'Difficile loads 10 of trumps onto partner master trump');
+
+    // 2nd seat: opponent (seat 3) leads 10S, seat 0 holds AS 7S: take with AS instead of ducking.
+    const G2nd = midGame(['AS 7S 8D', 'QS 8S 9D', 'KS 9S 10D', 'JS 7D'], H, { turn: 0, leader: 3, taker: 1, trick: cards('10S') });
+    ok(B.choosePlay(G2nd, 'moyen') === card('AS'), 'Moyen takes 10 lead in 2nd seat with master Ace');
+    ok(B.choosePlay(G2nd, 'fort') === card('AS'), 'Difficile takes 10 lead in 2nd seat with master Ace');
+  }
 }
 
 // 8. Each level beats the one below. Each deal is played twice, the teams swapped, so the cards are fair.

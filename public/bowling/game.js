@@ -9,7 +9,10 @@ import {
   hint,
   clamp,
   trajectory,
-  arrival
+  arrival,
+  laneFor,
+  goals,
+  length
 } from './engine.js';
 import { createScene } from './scene.js';
 const $ = (id) => document.getElementById(id),
@@ -76,11 +79,16 @@ function preview(choice = shot) {
   $('startMark').style.left = ((onLane(start) - 0.5) / 39) * 100 + '%';
   $('startLabel').textContent =
     from === 0 ? 'Au milieu' : Math.abs(from) + (from < 0 ? ' à gauche' : ' à droite');
+  const lane = laneFor(game);
   $('aimLabel').textContent =
-    arrival(trajectory(choice, game.level)) === null ? 'Dans la rigole' : off === 0 ? 'Au milieu' : Math.abs(off) + (off < 0 ? ' à gauche' : ' à droite');
+    game.level !== 'fort' && arrival(trajectory(choice, game.level, length, true, null, lane)) === null
+      ? 'Dans la rigole'
+      : off === 0
+        ? 'Au milieu'
+        : Math.abs(off) + (off < 0 ? ' à gauche' : ' à droite');
   $('curveLabel').textContent = curve === 0 ? 'Tout droit' :
     ['', 'Un peu vers', 'Vers', 'Fort vers'][Math.abs(curve)] + (curve < 0 ? ' la gauche' : ' la droite');
-  view.aim(pinsFor(game), choice, game.level);
+  view.aim(pinsFor(game), choice, game.level, lane);
 }
 // The aim stays on the 39 boards of the lane, so each press of ◀ or ▶ moves the mark he sees.
 // Only a curve that carries the ball off the boards sends it into the gutter.
@@ -92,7 +100,9 @@ function spoken(board, middle, before = '') {
 }
 // The ball would leave the boards before the pins with this start, aim and curve.
 const gutterWarning = () =>
-  arrival(trajectory(shot, game.level)) === null ? 'Ainsi, la boule tombe dans la rigole avant les quilles : changez le départ ou la courbe.' : null;
+  game.level !== 'fort' && arrival(trajectory(shot, game.level, length, true, null, laneFor(game))) === null
+    ? 'Ainsi, la boule tombe dans la rigole avant les quilles : changez le départ ou la courbe.'
+    : null;
 function pinPlan(pins) {
   for (const pin of $('pins').querySelectorAll('.pin'))
     pin.classList.toggle('down', !pins.some((p) => p.id === +pin.dataset.pin));
@@ -165,11 +175,22 @@ function render(msg, previous) {
   why(OVER);
   delete $('shoot').dataset.nudge;
   delete $('hintBtn').dataset.auto;
+  const lane = laneFor(game);
+  const badge = $('oilBadge');
+  badge.hidden = !lane.label;
+  if (lane.label) badge.textContent = lane.label;
   Kit.showLevel(game.level);
   Kit.showWins(game.wins);
   Kit.gameOver(s.done);
   preview();
-  Kit.say(msg || (s.done ? OVER : game.throws.length ? next(s) : 'Réglez votre lancer à droite, puis ' + THROW));
+  const intro = lane.id === 'court'
+    ? 'Huilage court : la boule tourne tôt. Réglez votre lancer à droite, puis ' + THROW
+    : lane.id === 'long'
+      ? 'Huilage long : la boule glisse loin. Réglez votre lancer à droite, puis ' + THROW
+      : lane.id === 'moyen'
+        ? 'Huilage moyen. Réglez votre lancer à droite, puis ' + THROW
+        : 'Réglez votre lancer à droite, puis ' + THROW;
+  Kit.say(msg || (s.done ? OVER : game.throws.length ? next(s) : intro));
   fitLayout();
   // The coach of his first game: the throw as it is set is a fine first try.
   if (!s.done) Kit.point($('shoot'));
@@ -267,7 +288,12 @@ async function start(level) {
   busy = false;
 }
 function choose() {
-  if (!busy && !stale) Kit.chooseLevel(game.level, !sheet(game).done, start);
+  if (!busy && !stale)
+    Kit.chooseLevel(game.level, !sheet(game).done, start, {
+      facile: `Trace complète · ${goals.facile} points`,
+      moyen: `Courbe libre · ${goals.moyen} points`,
+      fort: `Sans cible · ${goals.fort} points`
+    });
 }
 async function back() {
   if (busy || stale || Kit.isOpen() || !undo(game)) return;

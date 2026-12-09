@@ -10,11 +10,17 @@
   'use strict';
   const CX = 150, CY = 116, R0 = 21, L = 68;
   // Each next petal falls far from the one before, so the flower never looks bald on one side.
-  const ORDER = { 10: [0, 5, 3, 8, 1, 6, 4, 9, 2, 7], 8: [0, 4, 2, 6, 1, 5, 3, 7], 6: [0, 3, 1, 4, 2, 5] };
+  const ORDER = {
+    10: [0, 5, 3, 8, 1, 6, 4, 9, 2, 7],
+    8: [0, 4, 2, 6, 1, 5, 3, 7],
+    7: [0, 3, 6, 2, 5, 1, 4],
+    6: [0, 3, 1, 4, 2, 5],
+    5: [0, 2, 4, 1, 3],
+  };
   const order = n => ORDER[n] || [...Array(n).keys()];
   // Petal i points this way, in degrees from straight up; petal 0 points right.
   const angle = (n, i) => 90 + i * 360 / n;
-  const width = n => n >= 10 ? 14 : n >= 8 ? 17 : 21;
+  const width = n => n >= 10 ? 14 : n >= 7 ? 18 : 22;
   // A petal drawn around its own middle, its tip up.
   const petalPath = w => `M0 ${L / 2}C${-w} ${L * .22} ${-w * 1.05} ${-L * .3} 0 ${-L / 2}C${w * 1.05} ${-L * .3} ${w} ${L * .22} 0 ${L / 2}Z`;
   function petalAt(n, i) {

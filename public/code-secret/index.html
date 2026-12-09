@@ -294,7 +294,7 @@
       <div class="board"><div class="surface" data-col="0,1,2,3" data-clue="4,0" data-vault="0,1,2,3"></div></div>
     </div>
     <p class="guide-lead">Quatre fiches noires : vous avez trouvé le code !</p>
-    <p class="guide-more">Le couvercle s’ouvre. Facile donne 12 essais, Moyen et Difficile 10.</p>
+    <p class="guide-more">Le couvercle s’ouvre. Facile : 10 essais, Moyen : 8, Difficile : 7.</p>
   </section>
   <section class="page">
     <h3>Demander de l’aide</h3>
@@ -479,7 +479,7 @@ function undo() {
   if (Kit.isOpen() || !G || busy) return;
   const back = G.order.length ? G.cur[G.order[G.order.length - 1]] : -1;
   const g = C.undo(G);
-  if (!g) return;
+  if (!g) { if ($('undoBtn').dataset.why) Kit.tell($('undoBtn').dataset.why); return; }
   const row = !G.order.length;
   G = g;
   sel = Math.max(0, firstEmpty());
@@ -535,7 +535,12 @@ function showHint() {
   say(why);
   coach();
 }
-function askNewGame() { stopAll(); busy = false; if (holdLid && G.result) finish(false); render(); Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: '4 pions, 6 couleurs, 10 essais',
+  moyen: '4 pions, doublons, 8 essais',
+  fort: '5 pions, 7 essais, 1 répétition',
+};
+function askNewGame() { stopAll(); busy = false; if (holdLid && G.result) finish(false); render(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   stopAll(); busy = false;
   if (lv) level = lv;
@@ -683,8 +688,11 @@ function render() {
     : `<b>Les indices</b><span>${icon('disc')}bien placée</span><span>${icon('ring')}mal placée</span>`;
   // The bar.
   const undoBtn = $('undoBtn'), hintBtn = $('hintBtn');
-  undoBtn.disabled = !!G.result || (!G.order.length && !n);
-  undoBtn.dataset.why = fr(G.result ? 'La partie est finie : le code est dévoilé. Cliquez sur « Nouvelle partie ».' : 'Il n’y a encore rien à annuler : cliquez sur une couleur.');
+  const canUndoTry = G.level === 'facile' && n > 0;
+  undoBtn.disabled = !!G.result || (!G.order.length && !canUndoTry);
+  undoBtn.dataset.why = fr(G.result ? 'La partie est finie : le code est dévoilé. Cliquez sur « Nouvelle partie ».'
+    : !G.order.length && n ? 'Un essai déjà validé ne s’annule pas à ce niveau : posez une couleur.'
+    : 'Il n’y a encore rien à annuler : cliquez sur une couleur.');
   hintBtn.disabled = !!G.result;
   hintBtn.dataset.why = fr('La partie est finie : cliquez sur « Nouvelle partie » pour en commencer une autre.');
   // The automatic hint of Facile never replaces pegs he put himself.

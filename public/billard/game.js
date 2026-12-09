@@ -88,9 +88,9 @@ function panels() {
 
 // ---------- The preview of his shot ----------
 // The path stops sooner at each level: Facile shows where the ball goes, Difficile only the line to the contact.
-const SHOW = { facile: { object: 9, cue: 0.6, gold: true }, moyen: { object: 0.45, cue: 0.2, gold: true }, fort: { object: 0.12, cue: 0, gold: false } };
+const SHOW = { facile: { object: 9, cue: 0.6, gold: true }, moyen: { object: 0.45, cue: 0.2, gold: true }, fort: { object: 0, cue: 0, gold: false } };
 function cut(pts, metres) {
-  if (!pts?.length) return [];
+  if (!pts?.length || metres <= 0) return [];
   const out = [pts[0]];
   let left = metres;
   for (let i = 1; i < pts.length && left > 0; i++) {
@@ -117,16 +117,16 @@ function preview() {
   }
   const show = SHOW[game.level] ?? SHOW.facile,
     line = E.aimLine(s.balls, aim.angle),
-    path = E.previewPath(s.balls, shotOf()),
+    path = show.object > 0 || show.cue > 0 || show.gold ? E.previewPath(s.balls, shotOf()) : null,
     contact = line.contact;
   s.cue = { angle: aim.angle, pull: 0.02 + aim.power * 0.006, alpha: 1 };
   aimScale();
   s.preview = {
     aim: [cue, contact],
     ghost: line.hit != null ? contact : null,
-    object: line.hit != null ? cut(path.object, show.object) : [],
-    cue: line.hit != null ? cut(afterContact(path.cue, contact), show.cue) : [],
-    gold: show.gold && path.potted
+    object: path && line.hit != null ? cut(path.object, show.object) : [],
+    cue: path && line.hit != null ? cut(afterContact(path.cue, contact), show.cue) : [],
+    gold: !!(path && show.gold && path.potted)
   };
   view.draw();
 }
@@ -357,7 +357,9 @@ function report(res, who) {
         ? 'la blanche est tombée dans un trou.'
         : res.foul === 'miss'
           ? 'la blanche n’a touché aucune bille.'
-          : 'la blanche a d’abord touché ' + ballName(first) + (first === 8 ? '.' : me ? ', une bille de ' + OPPONENT + '.' : ', une de vos billes.');
+          : res.foul === 'norail'
+            ? 'aucune bille n’a touché une bande.'
+            : 'la blanche a d’abord touché ' + ballName(first) + (first === 8 ? '.' : me ? ', une bille de ' + OPPONENT + '.' : ', une de vos billes.');
     return (me ? 'Faute : ' : 'Faute de ' + OPPONENT + ' : ') + why + next;
   }
   const parts = [];
@@ -513,11 +515,24 @@ function confetti() {
 }
 
 // ---------- Games ----------
+const LEVEL_NOTES = {
+  facile: 'Tracé complet, René joue doux',
+  moyen: 'Visée courte et René précis',
+  fort: 'Sans tracé, bande obligatoire'
+};
 async function start(level) {
   if (stale || busy) return;
   clearTimeout(endTimer);
-  game = E.fresh(level, game?.wins || 0, newSeed());
+  const starter = level === 'fort' && game?.level === 'fort' && game?.breaker !== 'cpu' ? 'cpu' : 'player';
+  game = E.fresh(level, game?.wins || 0, newSeed(), starter);
   lastCpuAngle = Math.PI;
+  if (game.turn === 'cpu') {
+    render(OPPONENT + ' casse la partie.');
+    if (await save()) GG.track('billard', 'start');
+    await pause(PACE.read);
+    opponent();
+    return;
+  }
   newTurn(BREAK);
   if (await save()) GG.track('billard', 'start');
 }
@@ -526,7 +541,7 @@ function choose() {
     Kit.say(OPPONENT + ' joue. Attendez la fin de son coup.');
     return;
   }
-  if (!busy && !stale) Kit.chooseLevel(game?.level, !over(), start);
+  if (!busy && !stale) Kit.chooseLevel(game?.level, !over(), start, LEVEL_NOTES);
 }
 async function back() {
   if (!game || busy || stale || Kit.isOpen() || !E.undo(game)) return;

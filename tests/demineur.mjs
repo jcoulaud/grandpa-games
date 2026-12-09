@@ -74,7 +74,7 @@ const closed = async () => (await cells()).indexOf('.');
 let c = await closed();
 await click(c, 'right');
 ok((await cells())[c] === 'f', 'the right button puts a flag');
-ok(await g(() => /Drapeaux\s*1 sur 22/.test(document.getElementById('flags').textContent) && !!document.getElementById('flags').closest('#table')), 'the sign by the board counts the flag');
+ok(await g(() => /Drapeaux\s*1 sur 24/.test(document.getElementById('flags').textContent) && !!document.getElementById('flags').closest('#table')), 'the sign by the board counts the flag');
 await click(c);
 ok((await cells())[c] === '.' && /Drapeau retiré/.test(await msg()), 'a left click on a flag takes it off and does not open the square');
 await page.click('#flagBtn');
@@ -176,13 +176,42 @@ await click(30);
 ok(await g(() => JSON.stringify(G.layout)) === layout, 'the same first square opens the same board again');
 
 // 11. The levels: their sizes, and squares large enough on his laptop and with the text at 125 %.
-for (const [level, w, h, n] of [['moyen', 14, 10, 22], ['fort', 20, 10, 36]]) {
+for (const [level, w, h, n] of [['moyen', 14, 10, 24], ['fort', 20, 10, 43]]) {
   await start(level);
   ok(await g(() => [G.w, G.h, G.mines].join()) === [w, h, n].join(), `${level}: ${w} by ${h} with ${n} mines`);
   const S = await g(() => S);
   ok(S >= 40, `${level}: squares are ${S} px at 1366x680`);
 }
 await page.screenshot({ path: `${OUT}/demineur-fort.png` });
+// 11b. In Difficile: Undo works during normal play, but hitting a mine ends the game without post-boom Undo.
+{
+  await g(() => { G = Demineur.newGame('fort', 777); undo = []; save(); render(); });
+  await click(40);
+  const firstClosed = await g(() => G.cells.indexOf('.'));
+  await click(firstClosed, 'right');
+  ok(await g(i => G.cells[i] === 'f' && !document.getElementById('undoBtn').disabled, firstClosed), 'Difficile: Undo is enabled during normal play');
+  await page.click('#undoBtn');
+  ok(await g(i => G.cells[i] === '.', firstClosed), 'Difficile: Undo works during normal play');
+  const fortMine = await g(() => G.layout.find(i => G.cells[i] === '.'));
+  await cell(fortMine).click();
+  await page.waitForFunction(() => Kit.isOpen());
+  const btns = await g(() => [...document.querySelectorAll('#overBtns button')].map(b => b.textContent));
+  ok(await g(() => G.result === 'lost' && document.getElementById('undoBtn').disabled && /difficile/.test(document.getElementById('undoBtn').dataset.why))
+    && btns[0] === 'Nouvelle partie' && !btns.some(t => /Annuler/.test(t)),
+    'Difficile: hitting a mine disables post-boom Undo and offers Nouvelle partie: ' + btns.join(', '));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  ok(await g(() => G.result === 'lost'), 'Difficile: Ctrl+Z cannot undo after hitting a mine');
+}
+// 11c. Backward compatibility: an old saved 20x10 / 36 Difficile game loads and plays cleanly.
+{
+  const loaded = await g(() => {
+    const oldG = { level: 'fort', w: 20, h: 10, mines: 36, seed: 1, first: 0,
+      layout: Array.from({ length: 36 }, (_, k) => 164 + k), cells: 'o' + '.'.repeat(199), boom: -1, result: null };
+    return valid(oldG);
+  });
+  ok(loaded, 'old saved 20x10 / 36 Difficile boards remain valid');
+}
 await page.setViewportSize({ width: 1093, height: 530 });
 await wait(200);
 const small = await g(() => S);

@@ -252,6 +252,44 @@ try {
   await page.waitForFunction(() => true);
   assert.ok(stats.includes('won'));
 
+  // ---------- Difficile: alternating break and rail-after-contact foul message ----------
+  await page.evaluate(async () => {
+    const E = await import('/billard/engine.js');
+    const g = E.fresh('fort', 0, 9);
+    g.broken = true;
+    g.shots = 4;
+    g.groups = { player: 'pleines' };
+    const q = [1, 0, 0, 0];
+    g.balls = [
+      { id: 0, x: 0.7, y: 0.5, q },
+      { id: 1, x: 0.9, y: 0.5, q },
+      { id: 12, x: 1.5, y: 0.25, q },
+      { id: 8, x: 1.5, y: 0.75, q }
+    ];
+    await GG.save('billard', g, { summary: '' });
+  });
+  await page.reload();
+  await page.waitForSelector('#you .tray .mb');
+  // Set minimum power (1) aimed straight at the 1 ball so no ball reaches a cushion.
+  for (let i = 0; i < 5; i++) {
+    if (!(await page.locator('#weaker').isDisabled())) await page.click('#weaker');
+  }
+  await page.click('#shoot');
+  await page.waitForFunction(() => /touche|bande/i.test(document.querySelector('#msg').textContent), null, { timeout: 20000 });
+  assert.match(await page.textContent('#msg'), /aucune bille n’a touché une bande/);
+  // Starting consecutive Difficile games alternates between player break and René break.
+  await page.evaluate(async () => {
+    const E = await import('/billard/engine.js');
+    const g = E.fresh('fort', 0, 15);
+    g.over = { winner: 'player', reason: 'win' };
+    await GG.save('billard', g, { summary: '' });
+  });
+  await page.reload();
+  await page.waitForSelector('#you .tray');
+  await page.click('#newBtn');
+  await page.locator('#overBtns button', { hasText: 'Difficile' }).click();
+  await page.waitForFunction(() => GG.load('billard')?.breaker === 'cpu', null, { timeout: 20000 });
+
   // ---------- With the animations on: the break and René's reply play to the end ----------
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(async () => {

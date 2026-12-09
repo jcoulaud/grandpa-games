@@ -37,7 +37,7 @@ const setGame = (hands, opts = {}) => g(([hands, opts]) => {
   const used = new Set([...hs.flat(), ...st, ...pl, ...ms.flatMap(m => m.slots.map(x => x[0]))]);
   const rest = [...Array(54).keys()].filter(c => !used.has(c));
   G = { v: 1, hands: hs, stock: [...rest, ...st], pile: pl, melds: ms, opened: [ms.some(m => m.owner === 0), ms.some(m => m.owner === 1)],
-    turn: 0, phase: 'draw', taken: null, took: [[], []], turns: [0, 0], rs: 7, seed: 9, n: 0, last: { kind: 'deal', seat: null }, result: null, ...(opts.extra || {}) };
+    turn: 0, phase: 'draw', taken: null, took: [[], []], threw: [[], []], turns: [0, 0], rs: 7, seed: 9, n: 0, last: { kind: 'deal', seat: null }, result: null, ...(opts.extra || {}) };
   if (!RA.valid(JSON.parse(JSON.stringify(G)))) throw new Error('impossible game: ' + hands.join(' | '));
   undo = []; hint = null; sel = new Set(); started = true;
   clearCards(); save(); say(turnMessage()); render();
@@ -343,11 +343,19 @@ await setGame(['8H 2C 3S 9S', '4D 5D 6D 7D'], { melds: [[0, 'KS KH KC'], [1, '5H
 ok(await g(c => [...document.querySelectorAll('.card.hand.can')].map(e => +e.dataset.c).join() === String(c), card('8H')), 'at Facile, the card that goes on a combination glows');
 await g(() => { level = 'moyen'; });
 
-// 14. The levels: "Nouvelle partie" asks, the level is kept.
+// 14. The levels: "Nouvelle partie" asks, the level is kept, and Difficile turns off auto-grouping bars
+// while keeping the 51-point opening gauge.
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Difficile', exact: true }).click();
 await wait(300);
 ok(await g(() => level === 'fort' && document.getElementById('level').textContent.startsWith('Niveau difficile') && stats.won === 2 && G.hands[0].length === 13), 'Difficile is chosen, the wins stay');
+await setGame(['KS KH KC QD JD 10D 2C 3S 9S', '4D 5D 6D 7D'], { extra: { phase: 'play' } });
+ok(await g(() => document.querySelectorAll('.gbar').length === 0 && document.querySelectorAll('.card.hand.grp').length === 0), 'in Difficile, combinations are not auto-grouped with gold bars');
+for (const n of ['KS', 'KH', 'KC']) await clickCard(n);
+ok((await gauge()) === 'Ouverture : 30 / 51 points', 'in Difficile, the opening gauge still counts chosen combinations: ' + await gauge());
+await g(() => { level = 'moyen'; render(); });
+ok(await g(() => document.querySelectorAll('.gbar').length === 2), 'in Moyen, combinations are auto-grouped with gold bars');
+await g(() => { level = 'fort'; render(); });
 
 // 15. A broken save starts a new game; an old save without a level loads at Facile.
 await g(() => { localStorage.setItem('gg:save:rami', JSON.stringify({ updatedAt: 1, summary: '', data: { v: 1, level: 'moyen', stats: { won: 4 }, G: { v: 1, hands: [[1, 2]] } } })); });

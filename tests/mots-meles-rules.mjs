@@ -69,6 +69,13 @@ for (const [level, L] of Object.entries(M.LEVELS)) {
   ok(Array.from({ length: 100 }, (_, i) => M.newGame('fort', i + 1)).every(G =>
     G.words.filter(w => w.dc < 0 || (w.dc === 0 && w.dr < 0)).length >= 6),
     'every difficult grid has at least six words written backwards');
+  ok(Array.from({ length: 100 }, (_, i) => M.newGame('fort', i + 1)).every(G => {
+    const diag = G.words.filter(w => w.dr !== 0 && w.dc !== 0).length;
+    const revDiag = G.words.filter(w => w.dr !== 0 && w.dc < 0).length;
+    const seen = new Set(); let shared = 0;
+    for (let k = 0; k < G.words.length; k++) for (const c of M.cells(G, k)) { if (seen.has(c)) shared++; else seen.add(c); }
+    return diag >= 4 && revDiag >= 2 && shared >= 4;
+  }), 'every difficult grid has at least four diagonals (two backwards) and four crossings');
   let diag = 0;
   for (let s = 1; s <= 100; s++) for (const w of M.newGame('facile', s).words) if (w.dr && w.dc) diag++;
   ok(diag === 0, 'Facile has no diagonal');
@@ -185,16 +192,19 @@ for (const [level, L] of Object.entries(M.LEVELS)) {
   ok(copy && !M.valid(copy), 'a save with a second copy of a word is refused');
 }
 
-// A Difficile grid of 13 by 13, the size before the change to 11 by 11, still loads.
+// Old Difficile grids (13 by 13 and 11 by 11 with 12 words) still load; new ones are 12 by 12 with 14 words.
 {
-  const F = M.LEVELS.fort, sizes = F.sizes;
-  F.sizes = [13];
-  const old = M.newGame('fort', 31);
-  F.sizes = sizes;
-  ok(old.size === 13 && M.valid(old), 'an old 13 by 13 Difficile grid still loads');
-  const { level, ...noLevel } = old;
-  ok(M.withLevel(noLevel).level === 'fort', 'an old 13 by 13 grid without its level is a Difficile grid');
-  ok(M.newGame('fort', 31).size === 11, 'a new Difficile grid is 11 by 11');
+  const F = M.LEVELS.fort, sizes = F.sizes, words = F.words;
+  for (const oldSize of [13, 11]) {
+    F.sizes = [oldSize]; F.words = 12;
+    const old = M.newGame('fort', 31);
+    F.sizes = sizes; F.words = words;
+    ok(old.size === oldSize && old.words.length === 12 && M.valid(old), `an old ${oldSize} by ${oldSize} Difficile grid still loads`);
+    const { level, ...noLevel } = old;
+    ok(M.withLevel(noLevel).level === 'fort', `an old ${oldSize} by ${oldSize} grid without its level is a Difficile grid`);
+  }
+  const fresh = M.newGame('fort', 31);
+  ok(fresh.size === 12 && fresh.words.length === 14, 'a new Difficile grid is 12 by 12 with 14 words');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

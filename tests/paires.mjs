@@ -135,8 +135,8 @@ ok(await g(() => G.up === -1 && G.turns === 1), 'a double-click on the second ca
 await page.mouse.click(5, 300);
 ok(!/up/.test(await cls(0)), 'a click beside the cards turns the miss back');
 
-// 10. The levels: 20 and 30 cards, still large enough.
-for (const [label, n, min] of [['Moyen', 20, 110], ['Difficile', 30, 110]]) {
+// 10. The levels: 20 and 36 cards, still large enough.
+for (const [label, n, min] of [['Moyen', 20, 110], ['Difficile', 36, 95]]) {
   await page.click('#newBtn');
   await page.locator('#overBtns button', { hasText: label }).click();
   const box = await card(0).boundingBox();
@@ -155,7 +155,7 @@ await phone.goto(URL);
 await phone.click('#newBtn');
 await phone.getByRole('button', { name: 'Difficile', exact: true }).click();
 const fits = await phone.evaluate(() => [...document.querySelectorAll('.card')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width >= 50; }));
-ok(fits && await phone.evaluate(() => cols === 5), 'on a phone the grid stands up, 5 by 6, and every card fits');
+ok(fits && await phone.evaluate(() => cols === 6 || cols === 4), 'on a phone the grid stands up and every card fits');
 await phone.screenshot({ path: `${OUT}/paires-phone.png` });
 
 ok(!errors.length, 'no page error' + (errors.length ? ': ' + errors.join(' | ') : ''));

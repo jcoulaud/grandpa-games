@@ -19,8 +19,8 @@ const hole = i => page.locator(`#board .col.now .hole[data-i="${i}"]`);
 // 1. The first visit: a game at Facile starts at once, with the coach on a colour of the tray.
 await page.goto(URL);
 await wait(400);
-ok(!(await g(() => Kit.isOpen())) && await g(() => G.level === 'facile' && G.rows === 12) && await page.locator('#board .col').count() === 12,
-  'the first visit starts a game at Facile at once, with 12 columns');
+ok(!(await g(() => Kit.isOpen())) && await g(() => G.level === 'facile' && G.rows === 10) && await page.locator('#board .col').count() === 10,
+  'the first visit starts a game at Facile at once, with 10 columns');
 ok(await g(() => Kit.coaching() && document.querySelector('.pick.coach') !== null && !document.getElementById('coachHand').hidden), 'the coach rings a colour and points the hand at it');
 ok(/Cliquez sur une couleur/.test(await msg()), 'the message line says what to click first');
 ok(await g(() => document.querySelector('#board .col.now .hole.target') !== null), 'the hole where the colour goes is framed before any click');
@@ -78,7 +78,7 @@ ok(await g(() => G.tries.length === 1 && G.tries[0].black === 1 && G.tries[0].wh
 ok(await g(() => document.querySelectorAll('#board .col[data-r="0"] .pin.b').length === 1 && document.querySelectorAll('#board .col[data-r="0"] .pin.w').length === 2),
   'one black pin and two white rings show on the column');
 await wait(1200);
-ok(/^Essai 1 : 1 bien placée, 2 mal placées\./.test(await msg()) && /Encore 11 essais/.test(await msg()), `the line says the clue in words: ${(await msg()).replace('\n', ' ')}`);
+ok(/^Essai 1 : 1 bien placée, 2 mal placées\./.test(await msg()) && /Encore 9 essais/.test(await msg()), `the line says the clue in words: ${(await msg()).replace('\n', ' ')}`);
 ok(/Essai 1.*1 bien placée.*2 mal placées/.test(await g(() => document.getElementById('note').textContent)), 'the card of the tray says it too');
 ok(await g(() => { const c = document.querySelector('#board .col[data-r="0"] .count'), col = c.closest('.col').getBoundingClientRect();
   return [...c.querySelectorAll('.w')].map(e => e.textContent).join(' · ') === '1 bien · 2 mal' && [...c.querySelectorAll('.n')].every(e => getComputedStyle(e).display === 'none') && parseFloat(getComputedStyle(c).fontSize) >= 20
@@ -142,17 +142,18 @@ await wait(400);
 ok(await g(() => G.result === 'won' && !Kit.isOpen() && document.getElementById('vault').classList.contains('open')) && /Bravo, vous avez trouvé le code en 2\sessais/.test(await msg()),
   'a reload after the win shows it open, without the sheet');
 
-// 8. The loss, at Moyen: ten rows without the code.
+// 8. The loss, at Moyen: eight rows without the code, and validated rows cannot be undone.
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Moyen', exact: true }).click();
-ok(await g(() => G.level === 'moyen' && G.rows === 10) && await page.locator('#board .col').count() === 10, 'Moyen has 10 columns');
+ok(await g(() => G.level === 'moyen' && G.rows === 8) && await page.locator('#board .col').count() === 8, 'Moyen has 8 columns');
 await g(() => {
   G = { ...CodeSecret.newGame('moyen', 2), code: [5, 5, 5, 5] };
-  for (let k = 0; k < 9; k++) { [0, 1, 2, 3].forEach(i => { G = CodeSecret.place(G, i, k % 2); }); G = CodeSecret.submit(G); }
+  for (let k = 0; k < 7; k++) { [0, 1, 2, 3].forEach(i => { G = CodeSecret.place(G, i, k % 2); }); G = CodeSecret.submit(G); }
   sel = 0; save(); render();
 });
+ok(await g(() => document.getElementById('undoBtn').disabled && /ne s’annule pas/.test(document.getElementById('undoBtn').dataset.why)), 'at Moyen, undo is disabled on an empty row after validated tries and explains why');
 await pick(0); await pick(0);
-ok(await g(() => G.cur[1] === 0), 'at Moyen, a colour can come back in the row');
+ok(await g(() => G.cur[1] === 0 && !document.getElementById('undoBtn').disabled), 'at Moyen, a colour can come back in the row and current-row undo works');
 await pick(1); await pick(1);
 await page.click('#okBtn');
 await page.waitForSelector('#over.on', { timeout: 5000 });
@@ -178,11 +179,12 @@ await page.keyboard.press('Enter');
 ok(await g(() => G.tries.length === 1), 'Entrée validates a full row');
 await wait(1500);
 
-// 11. Difficile: 5 holes, 8 colours and 10 rows, with a hint that comes quickly.
+// 11. Difficile: 5 holes, 8 colours, forced repeat and 7 rows, with a hint that comes quickly.
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Difficile', exact: true }).click();
-ok(await g(() => G.holes === 5 && G.colors === 8) && await page.locator('.pick').count() === 8 && await page.locator('#board .col.now .hole').count() === 5, 'Difficile has 5 holes and 8 colours');
+ok(await g(() => G.holes === 5 && G.colors === 8 && G.rows === 7 && new Set(G.code).size < 5) && await page.locator('.pick').count() === 8 && await page.locator('#board .col').count() === 7 && await page.locator('#board .col.now .hole').count() === 5, 'Difficile has 5 holes, 8 colours, 7 columns and a repeated colour');
 await page.click('#hintBtn'); await page.click('#okBtn'); await wait(1800);
+ok(await g(() => document.getElementById('undoBtn').disabled), 'at Difficile, undo is disabled after validating a try');
 const t0 = Date.now();
 await page.click('#hintBtn');
 ok(Date.now() - t0 < 1500 && await g(() => G.cur.every(c => c >= 0)), `the second hint of Difficile comes in ${Date.now() - t0} ms`);

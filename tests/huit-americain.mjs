@@ -41,7 +41,7 @@ const setRound = (hands, topName, stock = '', extra = {}) => g(([hands, topName,
   const under = [...Array(52).keys()].filter(c => !used.has(c));
   G = Object.assign({ v: 1, round: 0, scores: [0, 0, 0, 0], result: null, hands: hs, stock: st, pile: [...under, t], suit: (t / 13) | 0,
     dir: 1, turn: 0, phase: 'play', drawn: null, rs: 7, seed: 9, n: 0, last: { kind: 'deal', seat: null, card: t },
-    voids: [0, 1, 2, 3].map(() => [false, false, false, false]), roundPts: null, out: null }, extra);
+    voids: [0, 1, 2, 3].map(() => [false, false, false, false]), noEight: [false, false, false, false], rankVoid: [0, 0, 0, 0], roundPts: null, out: null }, extra);
   // A deal that holds a card twice would be refused on a reload: the test would not be a real game.
   if (!HA.valid(JSON.parse(JSON.stringify(G)))) throw new Error('impossible deal: ' + hands.join(' | ') + ' on ' + topName + ', pioche ' + stock);
   undo = []; hint = null; started = true;

@@ -57,6 +57,23 @@
   const clone = G => JSON.parse(JSON.stringify(G));
   const LAST_TRICK = 10, LAST_CAPOT = 100, BELOTE = 20, CAPOT = 252, TOTAL = 162, TARGET = 501;
 
+  // Compact 32-bit bitmask tables per trump suit: bit = suit * 8 + order(card, trump).
+  const CARD_BIT = [0, 1, 2, 3].map(T => {
+    const a = new Int8Array(52).fill(-1);
+    for (const c of DECK) a[c] = suit(c) * 8 + order(c, T);
+    return a;
+  });
+  const BIT_CARD = [0, 1, 2, 3].map(T => {
+    const a = new Int8Array(32);
+    for (const c of DECK) a[suit(c) * 8 + order(c, T)] = c;
+    return a;
+  });
+  const BIT_PTS = [0, 1, 2, 3].map(T => {
+    const a = new Int8Array(32);
+    for (const c of DECK) a[suit(c) * 8 + order(c, T)] = points(c, T);
+    return a;
+  });
+
   // A hand as it is held: the trumps first, then the other suits in turn red and black, the strongest
   // card on the left of each suit.
   function sortHand(h, trump = null) {
@@ -293,34 +310,78 @@
     for (const s of bidOptions(G)) if (s !== 'pass') { const v = strength(cards, s); if (v >= top) { top = v; best = s; } }
     return best;
   }
-  // Difficile and his partner try each suit on 36 deals of the unseen cards, played to the end, and
-  // take when the hand gives their team more than the other.
-  function simBid(G, rnd, trials = 36) {
-    const seat = G.turn, mine = G.hands[seat];
+  // Difficile and his partner try each suit on 72 common-random-number deals weighted by prior passes,
+  // played to the end with match-score awareness near 501.
+  function simBid(G, rnd, trials = 72) {
+    const seat = G.turn, mine = G.hands[seat], me = team(seat);
     const rest = DECK.filter(c => !mine.includes(c) && c !== G.turnup);
     const options = bidOptions(G).filter(b => b !== 'pass');
-    let best = 'pass', top = 8;
-    for (const b of options) {
-      const trump = b === 'take' ? suit(G.turnup) : b;
-      // A quick count first: a hand far too weak is not worth the trials.
-      if (strength(mine.concat(G.turnup), trump) < 4.2) continue;
-      let sum = 0;
+    const turnupSuit = suit(G.turnup);
+    // Candidates worth simulating.
+    const cands = options.filter(b => strength(mine.concat(G.turnup), b === 'take' ? turnupSuit : b) >= 4.2);
+    if (!cands.length) return 'pass';
+
+    // Prior passes from other seats inform which unseen hands are plausible.
+    const passed1 = new Set(), passed2 = new Set();
+    for (const [s, b] of G.bids) {
+      if (s === seat || b !== 'pass') continue;
+      if (passed1.has(s)) passed2.add(s); else passed1.add(s);
+    }
+
+    // Generate common random pools ONCE across all candidate suits, weighted by prior passes.
+    const pools = [];
+    for (let t = 0; t < trials; t++) {
+      const pool = shuffle(rest.slice(), rnd);
+      let w = 1, k = 0;
+      for (let s = 0; s < 4; s++) {
+        if (s === seat) continue;
+        const h5 = pool.slice(k, k + 5); k += 5;
+        if (passed1.has(s)) {
+          const st1 = strength(h5.concat(G.turnup), turnupSuit);
+          w *= 0.12 + 0.88 / (1 + Math.exp((st1 - 6.3) / 0.9));
+        }
+        if (passed2.has(s)) {
+          let maxSt = 0;
+          for (let su = 0; su < 4; su++) if (su !== turnupSuit) {
+            const st2 = strength(h5.concat(G.turnup), su);
+            if (st2 > maxSt) maxSt = st2;
+          }
+          w *= 0.12 + 0.88 / (1 + Math.exp((maxSt - 6.5) / 0.9));
+        }
+      }
+      pools.push([pool, w]);
+    }
+
+    // Match-score-aware threshold near 501.
+    const myScore = G.scores[me], oppScore = G.scores[1 - me];
+    let top = 8;
+    if (oppScore >= G.target - 110 && oppScore > myScore) top = 2;
+    else if (myScore >= G.target - 90 && myScore > oppScore) top = 10;
+
+    let best = 'pass';
+    for (const b of cands) {
+      const trump = b === 'take' ? turnupSuit : b;
+      let sum = 0, wSum = 0;
       for (let t = 0; t < trials; t++) {
-        const g = clone(G), pool = shuffle(rest.slice(), rnd);
-        // The other hands, then the stock: what the deal gives each seat once someone takes.
+        const [pool, weight] = pools[t];
+        const g = fastClone(G);
         let k = 0;
         for (let s = 0; s < 4; s++) if (s !== seat) { g.hands[s] = pool.slice(k, k + 5); k += 5; }
         g.stock = pool.slice(k);
         const w = take(g, seat, trump);
         while (w.phase === 'play') playInPlace(w, heuristic(w, legal(w)));
-        sum += w.handPts[team(seat)] - w.handPts[1 - team(seat)];
+        let val = w.handPts[me] - w.handPts[1 - me];
+        if (w.phase === 'over') val += (w.result.winner === me ? G.target : -G.target) * 0.45;
+        sum += val * weight;
+        wSum += weight;
       }
-      if (sum / trials > top) { top = sum / trials; best = b; }
+      const ev = wSum > 0 ? sum / wSum : 0;
+      if (ev > top) { top = ev; best = b; }
     }
     return best;
   }
 
-  // The heuristic player, used by Moyen, and by Difficile for the rest of each trial deal.
+  // The heuristic player, used by Moyen, by simBid, and as a fast rollout/eval helper.
   function heuristic(G, cards) {
     if (cards.length === 1) return cards[0];
     const seat = G.turn, T = G.trump, hand = G.hands[seat], me = team(seat);
@@ -330,7 +391,7 @@
     const master = c => !out.some(o => suit(o) === suit(c) && order(o, T) > order(c, T));
     const opp = s => team(s) !== me;
     // A card's cost when it is given away: its points, a trump costs more, and a master card is worth keeping.
-    const cost = c => points(c, T) * 2 + order(c, T) * .3 + (suit(c) === T ? 12 : 0) + (master(c) && suit(c) !== T ? 6 : 0);
+    const cost = c => points(c, T) * 2 + order(c, T) * .3 + (suit(c) === T ? 12 : 0) + (master(c) && suit(c) !== T ? 10 : 0);
     const cheapest = list => list.reduce((a, b) => cost(b) < cost(a) ? b : a);
     const dearest = list => list.reduce((a, b) => points(b, T) > points(a, T) || (points(b, T) === points(a, T) && order(b, T) < order(a, T)) ? b : a);
     // Opponents who may still trump a suit: known void in it, and not known void in trumps.
@@ -340,19 +401,25 @@
       const trumps = cards.filter(c => suit(c) === T);
       const plain = cards.filter(c => suit(c) !== T);
       const takers = team(G.taker) === me;
-      // The taking team draws the trumps: a master trump, or a low one to bring them out.
+      // The taking team draws trumps smartly: cash master trump, or flush trumps without suiciding 2 weak trumps into J+9.
       if (takers && outTrumps > 0 && trumps.length) {
         const top = trumps.find(master);
         if (top !== undefined) return top;
-        if (G.taker === seat && trumps.length >= 2) return trumps.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
-        if (G.taker !== seat && G.tricks < 2) return trumps.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+        const myBestTr = trumps.reduce((a, b) => order(b, T) > order(a, T) ? b : a);
+        const higherTrOut = out.filter(c => suit(c) === T && order(c, T) > order(myBestTr, T)).length;
+        const lowTr = trumps.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+        if (G.taker === seat && ((trumps.length >= 3 && higherTrOut <= 1) || trumps.length >= 4 || (trumps.length >= 2 && higherTrOut === 1 && outTrumps <= 3))) {
+          return lowTr;
+        }
+        if (G.taker !== seat && G.tricks < 2 && points(lowTr, T) <= 4 && (trumps.length >= 2 || !plain.some(c => master(c) && !oppCuts(suit(c))))) {
+          return lowTr;
+        }
       }
-      // A master card that nobody can trump.
+      // Cash a sure master plain card (defenders pushing for dedans at 82 or takers running side aces).
       const sure = plain.filter(c => master(c) && !oppCuts(suit(c)));
       if (sure.length) return dearest(sure);
       if (!plain.length) return trumps.find(master) ?? trumps.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
-      // Otherwise a small card, best in a suit his partner can trump and the others cannot, and not
-      // from a suit where it leaves a 10 without its ace.
+      // Otherwise lead a small card: favor partner ruff, defender short-suit ruff setup, avoid breaking unprotected 10s.
       const partner = (seat + 2) % 4;
       let pick = null, key = Infinity;
       for (const c of plain) {
@@ -360,7 +427,11 @@
         let k = points(c, T) * 2 + order(c, T) * .4;
         if (oppCuts(s)) k += 14;
         if (G.voids[partner][s] && !G.voids[partner][T] && outTrumps > 0) k -= 6;
-        if (hand.some(x => suit(x) === s && rank(x) === 10) && !hand.some(x => suit(x) === s && rank(x) === 1) && rank(c) !== 10 && n <= 2) k += 6;
+        if (!takers && n === 1 && !master(c) && trumps.length > 0 && points(c, T) <= 4) k -= 3;
+        if (hand.some(x => suit(x) === s && rank(x) === 10) && !hand.some(x => suit(x) === s && rank(x) === 1)) {
+          if (rank(c) === 10) k += 8;
+          else if (n <= 2) k += 6;
+        }
         if (k < key) { key = k; pick = c; }
       }
       return pick;
@@ -385,21 +456,54 @@
     const beats = c => bestOf(G.trick.concat(c), T) === G.trick.length;
 
     if (!opp(winSeat)) {
-      // His partner wins the trick. Sure of it: give points. Not sure: give little.
-      if (!beaten(top) && led !== T) {
+      // Partner wins the trick. If partner's card is safe, load points while protecting master plain Aces
+      // and allowing "charger à l'atout" (loading non-master 10/A of trumps onto partner's master trump).
+      if (!beaten(top)) {
+        if (led === T && suit(cards[0]) === T) {
+          const loadTr = cards.filter(c => !master(c) && points(c, T) >= 10);
+          if (loadTr.length) return dearest(loadTr);
+          const loadMid = cards.filter(c => !master(c) && points(c, T) >= 3 && outTrumps > 0);
+          if (loadMid.length) return dearest(loadMid);
+          return cheapest(cards);
+        }
         const plain = cards.filter(c => suit(c) !== T);
-        return dearest(plain.length ? plain : cards);
+        if (plain.length) {
+          // Never throw away a safe master plain Ace/card when a non-master plain card exists.
+          const loadable = plain.filter(c => !master(c) || oppCuts(suit(c)));
+          if (loadable.length) {
+            return loadable.reduce((a, b) => {
+              const sa = points(a, T) * 3 + (rank(a) === 10 && !master(a) ? 4 : 0) - order(a, T) * .1;
+              const sb = points(b, T) * 3 + (rank(b) === 10 && !master(b) ? 4 : 0) - order(b, T) * .1;
+              return sb > sa ? b : a;
+            });
+          }
+          return cheapest(plain);
+        }
       }
       return cheapest(cards);
     }
     const winners = cards.filter(beats);
     if (winners.length) {
       const safe = winners.filter(c => !beaten(c));
-      // The cheapest card that wins for sure. Otherwise a cut is worth trying, and a high card on a trick with points.
+      // The cheapest card that wins for sure (prefer non-trump over trump).
       if (safe.length) return safe.reduce((a, b) => (suit(a) === T) !== (suit(b) === T) ? (suit(a) === T ? b : a) : order(b, T) < order(a, T) ? b : a);
       const cut = winners.filter(c => suit(c) === T && led !== T);
       if (cut.length) return cut.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
-      if (trickPts >= 10 && G.trick.length === 2) return winners.reduce((a, b) => order(b, T) > order(a, T) ? b : a);
+      // 2nd seat: take with master or cheap winner instead of blindly ducking; take 10+ point leads.
+      if (G.trick.length === 1) {
+        const masterWin = winners.find(c => suit(c) === led && master(c));
+        if (masterWin !== undefined && (trickPts >= 10 || !oppCuts(led))) return masterWin;
+        if (trickPts >= 10) return winners.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+        const cheapWin = winners.filter(c => points(c, T) <= 4);
+        if (cheapWin.length && trickPts >= 3) return cheapWin.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+      }
+      // 3rd seat: win over opponent's card when points are at stake or with a low-risk winner.
+      if (G.trick.length === 2) {
+        if (trickPts >= 10) return winners.reduce((a, b) => order(b, T) > order(a, T) ? b : a);
+        const cheapWin = winners.filter(c => points(c, T) <= 4);
+        if (cheapWin.length) return cheapWin.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+        if (trickPts >= 4) return winners.reduce((a, b) => order(b, T) < order(a, T) ? b : a);
+      }
     }
     return cheapest(cards);
   }
@@ -473,22 +577,508 @@
   }
   const sampleDeal = (G, seat, rnd) => { const d = dealer(G, seat); return d ? d(rnd) : null; };
 
-  // Difficile: each legal card tried on many deals that fit what it knows, each played to the end
-  // with the heuristic; it keeps the card that gives its team the most points.
+  // Bid-informed likelihood weight P(bids | world) for importance sampling (strictly from public info).
+  // Calibrated for reconstructed 8-card hands (which average ~2 strength points higher than 6-card bid hands).
+  function bidWeight(G, world, seat) {
+    const turnupSuit = suit(G.turnup);
+    const passed1 = new Set(), passed2 = new Set();
+    for (const [s, b] of G.bids) {
+      if (s === seat || b !== 'pass') continue;
+      if (passed1.has(s)) passed2.add(s); else passed1.add(s);
+    }
+    const full = [0, 1, 2, 3].map(s => world.hands[s].slice());
+    for (const [s, c] of G.log) full[s].push(c);
+    let w = 1;
+    if (G.taker !== seat) {
+      const hT = full[G.taker];
+      const stT = strength(hT, G.trump);
+      const trCnt = hT.filter(c => suit(c) === G.trump).length;
+      // Taker very rarely takes with < 2 trumps or very low trump strength.
+      w *= (trCnt < 2 ? 0.15 : 1) * (0.08 + 0.92 / (1 + Math.exp(-(stT - 8.2) / 1.3)));
+    }
+    for (const s of passed1) {
+      // A seat that passed bid1 rarely holds monster turnupSuit trumps (e.g. J+9+trump).
+      const hS = full[s];
+      const st1 = strength(hS, turnupSuit);
+      w *= 0.15 + 0.85 / (1 + Math.exp((st1 - 9.2) / 1.2));
+    }
+    for (const s of passed2) {
+      let maxSt = 0;
+      for (let su = 0; su < 4; su++) if (su !== turnupSuit) {
+        const st2 = strength(full[s], su);
+        if (st2 > maxSt) maxSt = st2;
+      }
+      w *= 0.18 + 0.82 / (1 + Math.exp((maxSt - 9.8) / 1.2));
+    }
+    return w;
+  }
+
+  // Fast bitmask double-dummy alpha-beta solver for Belote:
+  // - Tricks 3..7: exact double-dummy minimax to trick 8 (with equivalent-card pruning, move ordering, TT,
+  //   dix de der, dedans threshold, capot, and 501 match-win bonus).
+  // - Tricks 0..2: depth-limited 2-trick alpha-beta with fast bitmask leaf evaluation.
+  function solveWorld(world, rootSeat, rootCards) {
+    const T = world.trump, me = team(rootSeat), takerTeam = team(world.taker);
+    const c2b = CARD_BIT[T], b2c = BIT_CARD[T], bPts = BIT_PTS[T];
+    const bel0 = world.belote !== null && team(world.belote) === 0 ? BELOTE : 0;
+    const bel1 = world.belote !== null && team(world.belote) === 1 ? BELOTE : 0;
+    const baseS0 = world.scores[0], baseS1 = world.scores[1], target = world.target;
+
+    const h = [0, 0, 0, 0];
+    for (let s = 0; s < 4; s++) {
+      let m = 0;
+      for (const c of world.hands[s]) m |= 1 << c2b[c];
+      h[s] = m;
+    }
+
+    // Score a completed 8-trick hand from me's perspective.
+    function termEval(won0, tricks0) {
+      let p0, p1;
+      if (tricks0 === 8) { p0 = CAPOT + bel0; p1 = bel1; }
+      else if (tricks0 === 0) { p0 = bel0; p1 = CAPOT + bel1; }
+      else {
+        const t0 = won0 + bel0, t1 = (TOTAL - won0) + bel1;
+        if (takerTeam === 0) {
+          if (t0 > t1) { p0 = t0; p1 = t1; } else { p0 = bel0; p1 = TOTAL + bel1; }
+        } else {
+          if (t1 > t0) { p0 = t0; p1 = t1; } else { p0 = TOTAL + bel0; p1 = bel1; }
+        }
+      }
+      const s0 = baseS0 + p0, s1 = baseS1 + p1;
+      let match = 0;
+      if (Math.max(s0, s1) >= target && s0 !== s1) match = (s0 > s1) === (me === 0) ? target : -target;
+      return (me === 0 ? p0 - p1 : p1 - p0) + match;
+    }
+
+    // Fast zero-allocation bitmask rollout from a trick boundary to trick 8, returning exact termEval.
+    function rolloutFrom(leader, won0, tricks0, tricksDone) {
+      let h0 = h[0], h1 = h[1], h2 = h[2], h3 = h[3];
+      const rh = [h0, h1, h2, h3];
+      const tShift = T * 8;
+      let ld = leader, w0 = won0, t0 = tricks0;
+      for (let tr = tricksDone; tr < 8; tr++) {
+        let led = 0, winS = ld, topS = 0, topO = -1, pts = 0;
+        for (let k = 0; k < 4; k++) {
+          const seat = (ld + k) & 3;
+          const hand = rh[seat];
+          const oppMask = rh[(seat + 1) & 3] | rh[(seat + 3) & 3];
+          const allOther = oppMask | rh[(seat + 2) & 3];
+          let mask;
+          if (k === 0) {
+            mask = hand;
+          } else {
+            const ledBits = hand & (0xFF << (led * 8));
+            if (ledBits) {
+              if (led === T) {
+                const hiMask = topO < 7 ? (((0xFF << (topO + 1)) & 0xFF) << tShift) : 0;
+                mask = (ledBits & hiMask) || ledBits;
+              } else mask = ledBits;
+            } else {
+              const trBits = hand & (0xFF << tShift);
+              if ((winS & 1) === (seat & 1) || !trBits) mask = hand;
+              else if (topS === T) {
+                const hiMask = topO < 7 ? (((0xFF << (topO + 1)) & 0xFF) << tShift) : 0;
+                mask = (trBits & hiMask) || trBits;
+              } else mask = trBits;
+            }
+          }
+          let b;
+          if ((mask & (mask - 1)) === 0) {
+            b = 31 - Math.clz32(mask);
+          } else if (k === 0) {
+            // Lead policy: draw master trump as taker, cash master plain cards, else play lowest-cost card.
+            const trM = (mask >>> tShift) & 0xFF;
+            const oppTr = (oppMask >>> tShift) & 0xFF;
+            const allTr = (allOther >>> tShift) & 0xFF;
+            b = -1;
+            if ((seat & 1) === takerTeam && allTr && trM) {
+              const myHi = 31 - Math.clz32(trM);
+              const outHi = 31 - Math.clz32(allTr);
+              if (myHi > outHi) b = tShift + myHi;
+              else if (seat === world.taker && (trM & (trM - 1)) && myHi >= outHi - 1) b = tShift + 31 - Math.clz32(trM & -trM);
+            }
+            if (b < 0) {
+              // Cash sure master plain card (not cuttable by opps).
+              let bestP = -1;
+              for (let s = 0; s < 4; s++) {
+                if (s === T) continue;
+                const sh = s * 8, sm = (mask >>> sh) & 0xFF;
+                if (!sm) continue;
+                const myHi = 31 - Math.clz32(sm);
+                const otherS = (allOther >>> sh) & 0xFF;
+                if (!otherS || myHi > 31 - Math.clz32(otherS)) {
+                  // Check if either opp is void in s and holds trump.
+                  const o1 = (seat + 1) & 3, o2 = (seat + 3) & 3;
+                  const cut1 = !((rh[o1] >>> sh) & 0xFF) && ((rh[o1] >>> tShift) & 0xFF);
+                  const cut2 = !((rh[o2] >>> sh) & 0xFF) && ((rh[o2] >>> tShift) & 0xFF);
+                  if (!cut1 && !cut2) {
+                    const p = bPts[sh + myHi];
+                    if (p > bestP) { bestP = p; b = sh + myHi; }
+                  }
+                }
+              }
+            }
+            if (b < 0) {
+              // Cheapest non-trump, else lowest trump.
+              const plainM = mask & ~(0xFF << tShift);
+              const src = plainM || mask;
+              let bestK = 1e9;
+              for (let x = src; x; x &= x - 1) {
+                const bit = 31 - Math.clz32(x & -x);
+                const s = bit >> 3, o = bit & 7;
+                let sc = bPts[bit] * 2 + o * 0.4;
+                if (s === T) sc += 20;
+                const o1 = (seat + 1) & 3, o2 = (seat + 3) & 3;
+                if (s !== T && oppTr && ((!((rh[o1] >>> (s * 8)) & 0xFF) && ((rh[o1] >>> tShift) & 0xFF)) || (!((rh[o2] >>> (s * 8)) & 0xFF) && ((rh[o2] >>> tShift) & 0xFF)))) sc += 12;
+                if (sc < bestK) { bestK = sc; b = bit; }
+              }
+            }
+          } else {
+            // Follow / discard / trump policy.
+            const partnerWins = (winS & 1) === (seat & 1);
+            // Check if any remaining opponent can beat topS/topO.
+            let topBeaten = false;
+            for (let j = k + 1; j < 4; j++) {
+              const os = (ld + j) & 3;
+              if ((os & 1) === (seat & 1)) continue;
+              const oh = rh[os], oLed = (oh >>> (led * 8)) & 0xFF, oTr = (oh >>> tShift) & 0xFF;
+              if (topS === T) {
+                if ((led === T || !oLed) && oTr && 31 - Math.clz32(oTr) > topO) { topBeaten = true; break; }
+              } else {
+                if (oLed) { if (31 - Math.clz32(oLed) > topO) { topBeaten = true; break; } }
+                else if (oTr) { topBeaten = true; break; }
+              }
+            }
+            if (partnerWins && !topBeaten) {
+              // Load points onto partner's sure trick while protecting master plain cards.
+              let bestV = -1e9;
+              for (let x = mask; x; x &= x - 1) {
+                const bit = 31 - Math.clz32(x & -x);
+                const s = bit >> 3, o = bit & 7, sh = s * 8;
+                const otherS = (allOther >>> sh) & 0xFF;
+                const isMaster = !otherS || o > 31 - Math.clz32(otherS);
+                let v;
+                if (s === T) {
+                  v = led === T ? (!isMaster && bPts[bit] >= 10 ? 40 + bPts[bit] : -5 - o) : -50 - bPts[bit];
+                } else {
+                  v = isMaster ? -15 - bPts[bit] : bPts[bit] * 3 + (bPts[bit] === 10 ? 4 : 0) - o * 0.1;
+                }
+                if (v > bestV) { bestV = v; b = bit; }
+              }
+            } else if (!partnerWins) {
+              // Find winning cards; prefer cheapest safe winner, else cheap cut or tactical win, else cheapest card.
+              let bestWin = -1, bestWinSc = 1e9, bestLose = -1, bestLoseSc = 1e9;
+              for (let x = mask; x; x &= x - 1) {
+                const bit = 31 - Math.clz32(x & -x);
+                const s = bit >> 3, o = bit & 7, sh = s * 8;
+                const wins = s === topS ? o > topO : s === T;
+                if (wins) {
+                  let beaten = false;
+                  for (let j = k + 1; j < 4; j++) {
+                    const os = (ld + j) & 3;
+                    if ((os & 1) === (seat & 1)) continue;
+                    const oh = rh[os], oLed = (oh >>> (led * 8)) & 0xFF, oTr = (oh >>> tShift) & 0xFF;
+                    if (s === T) {
+                      if ((led === T || !oLed) && oTr && 31 - Math.clz32(oTr) > o) { beaten = true; break; }
+                    } else {
+                      if (oLed) { if (31 - Math.clz32(oLed) > o) { beaten = true; break; } }
+                      else if (oTr) { beaten = true; break; }
+                    }
+                  }
+                  if (!beaten) {
+                    const sc = (s === T ? 20 : 0) + o;
+                    if (sc < bestWinSc) { bestWinSc = sc; bestWin = bit; }
+                  } else if (bestWinSc > 100) {
+                    if (s === T && led !== T) {
+                      const sc = 100 + o;
+                      if (sc < bestWinSc) { bestWinSc = sc; bestWin = bit; }
+                    } else if (pts >= 10 || (k === 2 && bPts[bit] <= 4)) {
+                      const sc = 200 + (pts >= 10 && k === 2 ? -o : o);
+                      if (sc < bestWinSc) { bestWinSc = sc; bestWin = bit; }
+                    }
+                  }
+                }
+                const otherS = (allOther >>> sh) & 0xFF;
+                const isMaster = !otherS || o > 31 - Math.clz32(otherS);
+                const lsc = bPts[bit] * 2 + o * 0.3 + (s === T ? 14 : 0) + (isMaster && s !== T ? 10 : 0);
+                if (lsc < bestLoseSc) { bestLoseSc = lsc; bestLose = bit; }
+              }
+              b = bestWin >= 0 ? bestWin : bestLose;
+            } else {
+              // Partner winning but may be beaten: play cheapest card.
+              let bestLose = -1, bestLoseSc = 1e9;
+              for (let x = mask; x; x &= x - 1) {
+                const bit = 31 - Math.clz32(x & -x);
+                const s = bit >> 3, o = bit & 7, sh = s * 8;
+                const otherS = (allOther >>> sh) & 0xFF;
+                const isMaster = !otherS || o > 31 - Math.clz32(otherS);
+                const lsc = bPts[bit] * 2 + o * 0.3 + (s === T ? 14 : 0) + (isMaster && s !== T ? 10 : 0);
+                if (lsc < bestLoseSc) { bestLoseSc = lsc; bestLose = bit; }
+              }
+              b = bestLose;
+            }
+          }
+          rh[seat] ^= 1 << b;
+          const cs = b >> 3, co = b & 7;
+          pts += bPts[b];
+          if (k === 0) { led = cs; winS = seat; topS = cs; topO = co; }
+          else if (cs === topS ? co > topO : cs === T) { winS = seat; topS = cs; topO = co; }
+        }
+        const wt = winS & 1;
+        if (tr === 7) pts += (wt === 0 ? t0 === 7 : t0 === 0) ? LAST_CAPOT : LAST_TRICK;
+        if (wt === 0) { w0 += pts; t0++; }
+        ld = winS;
+      }
+      return termEval(w0, t0);
+    }
+
+    // Legal bitmask for seat given current trick state.
+    function legalMaskOf(seat, trickLen, led, winSeat, topSuit, topOrd) {
+      const hand = h[seat];
+      if (!trickLen) return hand;
+      const ledBits = hand & (0xFF << (led * 8));
+      if (ledBits) {
+        if (led === T) {
+          const hiMask = topOrd < 7 ? (((0xFF << (topOrd + 1)) & 0xFF) << (T * 8)) : 0;
+          const hi = ledBits & hiMask;
+          return hi || ledBits;
+        }
+        return ledBits;
+      }
+      const trBits = hand & (0xFF << (T * 8));
+      if ((winSeat & 1) === (seat & 1) || !trBits) return hand;
+      if (topSuit === T) {
+        const hiMask = topOrd < 7 ? (((0xFF << (topOrd + 1)) & 0xFF) << (T * 8)) : 0;
+        const hi = trBits & hiMask;
+        return hi || trBits;
+      }
+      return trBits;
+    }
+
+    // Exact equivalent-card pruning: drop redundant 0-pt adjacent cards (7/8/9 plain, 7/8 trump).
+    function pruneEquiv(mask, occ) {
+      let out = mask;
+      for (let s = 0; s < 4; s++) {
+        const sh = s * 8;
+        const m = (out >>> sh) & 0xFF;
+        if (!(m & (m - 1))) continue;
+        const o = (occ >>> sh) & 0xFF;
+        let drop = 0;
+        if (s === T) {
+          if ((m & 3) === 3) drop |= 2; // 7 & 8 of trumps both 0 pts
+        } else {
+          if ((m & 3) === 3) drop |= 2;
+          if ((m & 6) === 6) drop |= 4;
+          else if ((m & 5) === 5 && !(o & 2)) drop |= 4;
+        }
+        if (drop) out &= ~(drop << sh);
+      }
+      return out;
+    }
+
+    const exact = world.tricks >= 3;
+    // Tricks 3..7: exact double-dummy alpha-beta to trick 8.
+    const maxTricks = exact ? 8 : world.tricks + 1;
+    const nodeLimit = exact ? (world.tricks === 3 ? 7500 : 60000) : 4000;
+    const tt = exact ? new Map() : null;
+    let nodes = 0;
+
+    // Order moves into a small preallocated array at each ply (no GC pressure).
+    const moveBuf = Array.from({ length: 36 }, () => new Int8Array(8));
+
+    function ab(ply, seat, leader, trickLen, led, winSeat, topSuit, topOrd, trickPts, trickMask, won0, tricks0, tricksDone, alpha, beta) {
+      if (tricksDone === 8) return termEval(won0, tricks0);
+      if (trickLen === 0 && (tricksDone === maxTricks || nodes > nodeLimit)) return rolloutFrom(leader, won0, tricks0, tricksDone);
+      nodes++;
+
+      const alpha0 = alpha, beta0 = beta;
+      let ttKey = null;
+      if (tt && trickLen === 0 && tricksDone >= 4 && tricksDone <= 6) {
+        ttKey = `${leader}|${h[0]}|${h[1]}|${h[2]}|${h[3]}|${won0}|${tricks0}`;
+        const hit = tt.get(ttKey);
+        if (hit !== undefined) {
+          const [v, flag] = hit;
+          if (flag === 0) return v;
+          if (flag === 1 && v >= beta) return v;
+          if (flag === 2 && v <= alpha) return v;
+          if (flag === 1 && v > alpha) alpha = v;
+          if (flag === 2 && v < beta) beta = v;
+        }
+      }
+
+      const raw = legalMaskOf(seat, trickLen, led, winSeat, topSuit, topOrd);
+      const mask = pruneEquiv(raw, h[0] | h[1] | h[2] | h[3] | trickMask);
+      const maximizing = (seat & 1) === me;
+
+      // Extract & order moves: trumps first, then high-to-low (good alpha-beta cutoffs).
+      const buf = moveBuf[ply];
+      let cnt = 0;
+      const tShift = T * 8;
+      let tm = (mask >>> tShift) & 0xFF;
+      while (tm) {
+        const hi = 31 - Math.clz32(tm);
+        buf[cnt++] = tShift + hi;
+        tm ^= 1 << hi;
+      }
+      let pm = mask & ~(0xFF << tShift);
+      while (pm) {
+        const hi = 31 - Math.clz32(pm);
+        buf[cnt++] = hi;
+        pm ^= 1 << hi;
+      }
+
+      let best = maximizing ? -1e9 : 1e9;
+      for (let i = 0; i < cnt; i++) {
+        const b = buf[i];
+        const bit = 1 << b;
+        const cs = b >> 3, co = b & 7;
+        h[seat] ^= bit;
+
+        let nLed = led, nWin = winSeat, nTopS = topSuit, nTopO = topOrd;
+        if (trickLen === 0) {
+          nLed = cs; nWin = seat; nTopS = cs; nTopO = co;
+        } else if (cs === topSuit ? co > topOrd : cs === T) {
+          nWin = seat; nTopS = cs; nTopO = co;
+        }
+        const nPts = trickPts + bPts[b];
+        let val;
+        if (trickLen < 3) {
+          val = ab(ply + 1, (seat + 1) & 3, leader, trickLen + 1, nLed, nWin, nTopS, nTopO, nPts, trickMask | bit, won0, tricks0, tricksDone, alpha, beta);
+        } else {
+          const nDone = tricksDone + 1;
+          let add = nPts;
+          const wt = nWin & 1;
+          const nTricks0 = tricks0 + (wt === 0 ? 1 : 0);
+          if (nDone === 8) add += (wt === 0 ? tricks0 === 7 : tricks0 === 0) ? LAST_CAPOT : LAST_TRICK;
+          const nWon0 = won0 + (wt === 0 ? add : 0);
+          val = ab(ply + 1, nWin, nWin, 0, 0, 0, 0, 0, 0, 0, nWon0, nTricks0, nDone, alpha, beta);
+        }
+
+        h[seat] ^= bit;
+        if (maximizing) {
+          if (val > best) best = val;
+          if (best > alpha) alpha = best;
+        } else {
+          if (val < best) best = val;
+          if (best < beta) beta = best;
+        }
+        if (alpha >= beta) break;
+      }
+
+      if (ttKey !== null && nodes <= nodeLimit && tt.size < 8192) {
+        const flag = best <= alpha0 ? 2 : best >= beta0 ? 1 : 0;
+        tt.set(ttKey, [best, flag]);
+      }
+      return best;
+    }
+
+    // Set up current trick state before rootSeat plays.
+    const trickLen = world.trick.length;
+    let led = 0, winSeat = world.leader, topSuit = 0, topOrd = -1, trickPts = 0, trickMask = 0;
+    for (let i = 0; i < trickLen; i++) {
+      const c = world.trick[i], b = c2b[c], cs = b >> 3, co = b & 7;
+      trickMask |= 1 << b;
+      trickPts += bPts[b];
+      if (i === 0) { led = cs; winSeat = world.leader; topSuit = cs; topOrd = co; }
+      else if (cs === topSuit ? co > topOrd : cs === T) { winSeat = (world.leader + i) & 3; topSuit = cs; topOrd = co; }
+    }
+
+    // Score each legal root card in this world.
+    const scores = new Map();
+    const occ0 = h[0] | h[1] | h[2] | h[3] | trickMask;
+    // Deduplicate equivalent root cards so we don't search identical 7/8/9 twice.
+    const evalDone = new Map();
+    for (const c of rootCards) {
+      const b = c2b[c], cs = b >> 3, co = b & 7;
+      // Check if an equivalent lower card was already evaluated.
+      let equiv = null;
+      if (bPts[b] === 0 && co > 0) {
+        for (const prev of rootCards) {
+          if (prev === c) break;
+          const pb = c2b[prev];
+          if ((pb >> 3) === cs && bPts[pb] === 0) {
+            const lo = Math.min(pb, b), hi = Math.max(pb, b);
+            const between = hi - lo > 1 ? ((occ0 >>> (lo + 1)) & ((1 << (hi - lo - 1)) - 1)) : 0;
+            if (!between) { equiv = prev; break; }
+          }
+        }
+      }
+      if (equiv !== null) { scores.set(c, scores.get(equiv)); continue; }
+      nodes = 0;
+      const bit = 1 << b;
+      h[rootSeat] ^= bit;
+      let nLed = led, nWin = winSeat, nTopS = topSuit, nTopO = topOrd;
+      if (trickLen === 0) { nLed = cs; nWin = rootSeat; nTopS = cs; nTopO = co; }
+      else if (cs === topSuit ? co > topOrd : cs === T) { nWin = rootSeat; nTopS = cs; nTopO = co; }
+      const nPts = trickPts + bPts[b];
+      let val;
+      if (trickLen < 3) {
+        val = ab(1, (rootSeat + 1) & 3, world.leader, trickLen + 1, nLed, nWin, nTopS, nTopO, nPts, trickMask | bit, world.won[0], world.tricksWon[0], world.tricks, -1e9, 1e9);
+      } else {
+        const nDone = world.tricks + 1;
+        let add = nPts;
+        const wt = nWin & 1;
+        const nTricks0 = world.tricksWon[0] + (wt === 0 ? 1 : 0);
+        if (nDone === 8) add += (wt === 0 ? world.tricksWon[0] === 7 : world.tricksWon[0] === 0) ? LAST_CAPOT : LAST_TRICK;
+        const nWon0 = world.won[0] + (wt === 0 ? add : 0);
+        val = ab(1, nWin, nWin, 0, 0, 0, 0, 0, 0, 0, nWon0, nTricks0, nDone, -1e9, 1e9);
+      }
+      h[rootSeat] ^= bit;
+      evalDone.set(c, val);
+      scores.set(c, val);
+    }
+    return scores;
+  }
+
+  // Lightweight state copy for fast rollouts (avoids JSON.parse/stringify overhead).
+  function fastClone(g) {
+    return {
+      target: g.target, scores: [g.scores[0], g.scores[1]], dealer: g.dealer, phase: g.phase,
+      hands: [g.hands[0].slice(), g.hands[1].slice(), g.hands[2].slice(), g.hands[3].slice()],
+      turnup: g.turnup, stock: [], bids: g.bids, turn: g.turn, leader: g.leader,
+      taker: g.taker, trump: g.trump, trick: g.trick.slice(), tricks: g.tricks,
+      won: [g.won[0], g.won[1]], tricksWon: [g.tricksWon[0], g.tricksWon[1]],
+      belote: g.belote, said: g.said, log: g.log.slice(),
+      voids: [g.voids[0].slice(), g.voids[1].slice(), g.voids[2].slice(), g.voids[3].slice()],
+      caps: g.caps.slice(), last: null, handPts: null, outcome: null, capot: null, result: null,
+    };
+  }
+
+  // Difficile: bid-weighted sampling WITHOUT replacement over consistent worlds.
+  // - Tricks 3..7: exact double-dummy alpha-beta solver (dix de der, dedans, capot, 501).
+  // - Tricks 0..2: fast imperfect-information heuristic rollouts (avoids early double-dummy strategy fusion).
   function monteCarlo(G, cards, rnd, trials) {
-    const seat = G.turn, total = new Map(cards.map(c => [c, 0]));
+    const seat = G.turn, me = team(seat), total = new Map(cards.map(c => [c, 0]));
     const deal = dealer(G, seat);
     if (!deal) return heuristic(G, cards);
-    for (let t = 0; t < trials; t++) {
+    const exactDD = G.tricks >= 3;
+    const nWorlds = Math.min(trials, exactDD ? (G.tricks === 3 ? 22 : 32) : 48);
+    // Efraimidis-Spirakis weighted sampling WITHOUT replacement from 2.5x cheap worlds:
+    // every evaluated world is 100% distinct and follows the bid-informed posterior.
+    const poolSize = Math.round(nWorlds * 2.5);
+    const cands = [];
+    for (let i = 0; i < poolSize; i++) {
       const world = deal(rnd);
-      for (const c of cards) {
-        const g = playInPlace(clone(world), c);
-        while (g.phase === 'play') playInPlace(g, heuristic(g, legal(g)));
-        const me = team(seat);
-        const margin = g.handPts[me] - g.handPts[1 - me];
-        // Near 501, prefer a card that wins the match or keeps the other team below the target.
-        const match = g.phase === 'over' ? (g.result.winner === me ? G.target : -G.target) : 0;
-        total.set(c, total.get(c) + margin + match);
+      const w = Math.max(1e-4, bidWeight(G, world, seat));
+      const u = Math.max(1e-9, rnd());
+      cands.push([Math.log(u) / w, world]);
+    }
+    cands.sort((a, b) => b[0] - a[0]);
+    if (exactDD) {
+      for (let t = 0; t < nWorlds; t++) {
+        const scores = solveWorld(cands[t][1], seat, cards);
+        for (const c of cards) total.set(c, total.get(c) + scores.get(c));
+      }
+    } else {
+      for (let t = 0; t < nWorlds; t++) {
+        const world = cands[t][1];
+        for (const c of cards) {
+          const g = playInPlace(fastClone(world), c);
+          while (g.phase === 'play') playInPlace(g, heuristic(g, legal(g)));
+          const margin = g.handPts[me] - g.handPts[1 - me];
+          const match = g.phase === 'over' ? (g.result.winner === me ? G.target : -G.target) : 0;
+          total.set(c, total.get(c) + margin + match);
+        }
       }
     }
     let best = cards[0];

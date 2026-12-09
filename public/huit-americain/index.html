@@ -786,10 +786,21 @@ function doUndo() {
   render();
 }
 
+const LEVEL_NOTES = {
+  facile: 'Pour commencer en douceur',
+  moyen: 'Adversaires plus prudents',
+  fort: 'Adversaires rusés et précis',
+};
 function showHint() {
   if (!myTurn() || Kit.isOpen() || choosing !== null) return;
   if (canDraw(G)) { hint = { draw: true }; say('Aucune carte ne va : cliquez sur « Piocher ».'); render(); return; }
   const a = HA.choose(G, 'fort');
+  if (a.type === 'pass') {
+    hint = { pass: true };
+    say('Gardez cette carte : cliquez sur « Passer mon tour ».');
+    render();
+    return;
+  }
   hint = { card: a.card, suit: a.suit };
   say(G.phase === 'drawn' ? `Posez la carte piochée, ${cardName(a.card)} : elle est entourée de jaune.`
     : rank(a.card) === 8 && a.suit !== undefined && G.hands[0].length > 1 ? `Posez ${cardName(a.card)}, puis choisissez le ${SUIT_NAMES[a.suit]}.`
@@ -798,7 +809,7 @@ function showHint() {
 }
 
 function askNewGame() {
-  Kit.chooseLevel(level, started && G.phase !== 'over', newGame);
+  Kit.chooseLevel(level, started && G.phase !== 'over', newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   cancelAll();
@@ -916,15 +927,15 @@ function render(moving = false) {
   stock.querySelector('.count .n').textContent = G.stock.length;
   stock.classList.toggle('empty', !G.stock.length);
   stock.classList.toggle('slim', w < 92);
+  const drawn = G.phase === 'drawn' && G.turn === 0;
   stock.classList.toggle('can', mine && canDraw(G));
-  stock.classList.toggle('hint', !!(hint && hint.draw));
+  stock.classList.toggle('hint', !!(hint && hint.draw && !drawn));
   stock.setAttribute('aria-label', `La pioche : ${plural(G.stock.length, 'carte', 'cartes')}`);
   stock.tabIndex = mine ? 0 : -1;
   const btn = $('drawBtn');
-  const drawn = G.phase === 'drawn' && G.turn === 0;
   btn.hidden = !(mine && (canDraw(G) || drawn));
   btn.className = drawn ? '' : 'primary';
-  btn.classList.toggle('hint', !!(hint && hint.draw));
+  btn.classList.toggle('hint', !!(hint && (hint.draw || hint.pass)));
   btn.innerHTML = drawn ? 'Passer mon tour' : ICON_DRAW + 'Piocher';
   // "Piocher" is the one thing he can do, so the kit pulses it when he waits.
   btn.toggleAttribute('data-nudge', !drawn);

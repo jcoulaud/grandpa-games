@@ -127,6 +127,14 @@ ok(M.LEVELS.moyen.n === 11 && M.LEVELS.moyen.k === 5 && M.LEVELS.fort.n === 11 &
   const v = M.vcf(b, N, X, 10, { nodes: 1000 });
   ok(v && v.length === 3, 'the threat search finds a win by fours', JSON.stringify(v));
   ok(!M.vcf(B([at(6, 4), at(6, 5)], []), N, X, 10, { nodes: 1000 }), 'and finds none where there is none');
+  // VCT finds a four -> open-three combo (closed four that forces a block, enabling an unstoppable open-three/4-3).
+  const bCombo = B([at(5, 3), at(5, 4), at(5, 5), at(6, 6), at(7, 6)], [at(5, 2)]);
+  const vt = M.vct(bCombo, N, X, 3, { nodes: 2000 });
+  ok(vt && vt[0] === at(5, 6), 'VCT finds a closed-four + open-three winning combo', JSON.stringify(vt));
+  // Defensive VCT: Difficile blocks an opponent 4-3 setup rather than playing passively.
+  const bDef = game('fort', [at(5, 3), at(5, 2), at(5, 4), at(0, 0), at(5, 5), at(0, 10), at(6, 6), at(10, 0), at(7, 6)]);
+  const defMove = M.think(bDef, 'fort').cell;
+  ok([at(5, 6), at(5, 7), at(4, 6), at(8, 6)].includes(defMove), 'Difficile blocks opponent four-three VCT setup: ' + defMove);
 }
 
 // 6. The computer always plays a free square, takes a five and blocks one.
@@ -203,9 +211,9 @@ const level = name => G => M.think(G, name).cell;
   const vsGreedy = match(level('moyen'), greedyPlayer, 20);
   ok(vsGreedy.a >= 18, `Moyen beats a greedy player that never blocks: ${JSON.stringify(vsGreedy)}`);
   const t0 = Date.now();
-  const strong = match(level('fort'), level('moyen'), 16);
-  ok(strong.a >= 10 && strong.a >= 3 * strong.b, `Difficile beats Moyen most of the time: ${JSON.stringify(strong)}`);
-  console.log(`  (16 games in ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  const strong = match(level('fort'), level('moyen'), 20);
+  ok(strong.a >= 18 && strong.b === 0, `Difficile crushes Moyen (>=90% wins, 0 losses): ${JSON.stringify(strong)}`);
+  console.log(`  (20 games in ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
 
 // 8. The hint and the warnings.

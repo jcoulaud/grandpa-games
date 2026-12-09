@@ -76,6 +76,7 @@ ok(await g(() => { const p = document.querySelector('#helpText .page'); return p
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Moyen', exact: true }).click();
 ok(!(await g(() => Kit.isOpen())) && await g(() => level === 'moyen'), 'a new game takes the level chosen');
+ok(await g(() => ['facile', 'moyen', 'fort'].every(lv => { const prev = level; level = lv; const r = levelOf(2) === 'fort' && levelOf(1) === lv && levelOf(3) === lv; level = prev; return r; })), 'André stays a strong partner at every level, including Difficile');
 ok(await g(() => [1, 2, 3].every(s => document.querySelector(`#seat${s} img.ava`).src.endsWith(`/lib/avatars/${['', 'henri', 'andre', 'simone'][s]}.webp`))), 'Henri, André and Simone show their faces');
 
 // 2. The bids. Simone deals, so he speaks first.

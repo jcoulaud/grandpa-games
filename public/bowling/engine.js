@@ -7,6 +7,24 @@ export const step = 1 / 180,
   deckEnd = length + 1.06,
   radius = 0.109;
 export const goals = { facile: 130, moyen: 160, fort: 190 };
+export const launchZ = (length * 2) / 3;
+export const spreadFor = { facile: 0.45, moyen: 0.75, fort: 1.0 };
+const sportPatterns = [
+  { id: 'court', oil: 9.5, dry: 0.24, label: 'Huilage court' },
+  { id: 'moyen', oil: 10.8, dry: 0.235, label: 'Huilage moyen' },
+  { id: 'long', oil: 12.2, dry: 0.23, label: 'Huilage long' }
+];
+export function laneCondition(level, seed = 0, frame = 0) {
+  if (level === 'facile') return { kind: 'house', oil: 10.4, dry: 0.19, label: null };
+  if (level === 'fort') {
+    const idx = seed ? (Math.imul(seed >>> 0, 2654435761) >>> 0) % sportPatterns.length : 1;
+    const base = sportPatterns[idx];
+    const carry = clamp(frame, 0, 9) * 0.09;
+    return { kind: 'sport', id: base.id, oil: base.oil + carry, baseOil: base.oil, dry: base.dry, label: base.label };
+  }
+  return { kind: 'standard', oil: 10.4, dry: 0.19, label: null };
+}
+export const laneFor = (g) => laneCondition(g.level, g.seed, sheet(g).next);
 export const defaults = () => ({ start: 20, aim: 20, speed: 6, curve: 0 });
 export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const boardAt = (x) => clamp(20 + x / board, -5, 45);
@@ -35,46 +53,81 @@ export function rack(seed) {
 
 // Integrate the slip at the contact patch in launch coordinates. Friction
 // changes translation and spin together. The oiled boards offer little side grip.
-export function trajectory(shot, level, through = length, edges = true, error = null) {
+// In Facile, `shot.aim` is the arrival board at the head pin on a forgiving house shot.
+// In Moyen and Difficile, `shot.aim` sets the straight launch line through `launchZ` (no hook back-solving),
+// so curve, speed and oil genuinely bend the ball away from the launch line.
+export function trajectory(shot, level, through = length, edges = true, error = null, lane = null) {
+  const cond = lane ?? laneCondition(level);
   const initial = 5.5 + ((shot.speed - 1) * 4) / 9 + (error?.speed ?? 0);
-  let vz = initial,
-    vx = 0,
-    x = 0,
-    z = 0;
-  let slipZ = initial * 0.43,
-    slipX = -shot.curve * (1.16 + 0.045 * Math.abs(shot.curve)) * (1 + 0.08 * (shot.speed - 6));
-  // Extra side spin changes the entry direction. The launch line below
-  // compensates for its displacement, preserving the sampled board error.
-  slipX -= (error?.angle ?? 0) * initial * 4.4;
-  const path = [{ x, z, vx, vz, slipX, slipZ, t: 0 }];
-  let target = 0;
-  for (let i = 1; z <= deckEnd; i++) {
-    const dry = clamp((z - (level === 'fort' ? 11 : 10.4)) / 1.0, 0, 1);
-    const friction = 0.003 + dry * (level === 'fort' ? 0.235 : 0.19);
-    const slip = Math.sqrt(slipX * slipX + slipZ * slipZ);
-    if (slip > 1e-6) {
-      const impulse = Math.min(1 / 3.5, (friction * 9.81 * step) / slip);
-      const dx = -slipX * impulse,
-        dz = -slipZ * impulse;
-      vx += dx;
-      vz += dz;
-      slipX += 3.5 * dx;
-      slipZ += 3.5 * dz;
-    }
-    x += vx * step;
-    const last = z;
-    z += vz * step;
-    if (last < through && z >= through) target = x - (vx * (z - through)) / vz;
-    path.push({ x, z, vx, vz, slipX, slipZ, t: i * step });
-  }
-  // The start spot depends only on the curve: the middle for a straight ball, then 5 boards
-  // towards the side of the hook for each step. So the ball moves only when he changes the curve,
-  // and the widest hooks stay on the boards. A faster ball carries more spin, so each step bends
-  // about as much at every force.
-  const centreSlope = (boardX(shot.aim) - target) / through;
-  // The ball leaves from the board he chose on the foul line.
   const release = error?.release ?? boardX(shot.start ?? defaultStart(shot.curve));
-  const slope = centreSlope - release / through + (error?.offset ?? 0) / length;
+  const baseSlipX = -shot.curve * (1.16 + 0.045 * Math.abs(shot.curve)) * (1 + 0.08 * (shot.speed - 6));
+
+  function integrate(slope, withError) {
+    let vz = initial,
+      vx = 0,
+      x = 0,
+      z = 0;
+    let slipZ = initial * 0.43,
+      slipX = baseSlipX - (withError ? (error?.angle ?? 0) * initial * 4.4 : 0);
+    const path = [{ x, z, vx, vz, slipX, slipZ, t: 0 }];
+    let atThrough = 0;
+    for (let i = 1; z <= deckEnd; i++) {
+      let oilLen = cond.oil,
+        dryMu = cond.dry;
+      if (cond.kind === 'house') {
+        const dist = Math.abs(release + slope * z + x) / board;
+        const outside = clamp((dist - 9.5) / 3.5, 0, 1);
+        const inside = clamp((7 - dist) / 4, 0, 1);
+        oilLen = cond.oil - 2.4 * outside + 0.4 * inside;
+        dryMu = cond.dry * (1 + 0.25 * outside);
+      }
+      const dry = clamp((z - oilLen) / 1.0, 0, 1);
+      const friction = 0.003 + dry * dryMu;
+      const slip = Math.sqrt(slipX * slipX + slipZ * slipZ);
+      if (slip > 1e-6) {
+        const impulse = Math.min(1 / 3.5, (friction * 9.81 * step) / slip);
+        const dx = -slipX * impulse,
+          dz = -slipZ * impulse;
+        vx += dx;
+        vz += dz;
+        slipX += 3.5 * dx;
+        slipZ += 3.5 * dz;
+      }
+      x += vx * step;
+      const last = z;
+      z += vz * step;
+      if (last < through && z >= through) atThrough = x - (vx * (z - through)) / vz;
+      path.push({ x, z, vx, vz, slipX, slipZ, t: i * step });
+    }
+    return { path, atThrough };
+  }
+
+  let slope;
+  let result;
+  if (level === 'facile') {
+    if (error?.slope !== undefined) {
+      slope = error.slope + (error.offset ?? 0) / length;
+      result = integrate(slope, true);
+    } else {
+      slope = (boardX(shot.aim) - release) / through;
+      for (let iter = 0; iter < 5; iter++) {
+        result = integrate(slope, false);
+        const worldAt = release + slope * through + result.atThrough;
+        const diff = boardX(shot.aim) - worldAt;
+        if (Math.abs(diff) < 1e-8) break;
+        slope += diff / through;
+      }
+      if (error) {
+        slope += (error.offset ?? 0) / length;
+        result = integrate(slope, true);
+      }
+    }
+  } else {
+    slope = (boardX(shot.aim) - release) / launchZ + (error?.offset ?? 0) / length;
+    result = integrate(slope, true);
+  }
+
+  const path = result.path;
   let gutter = 0;
   for (const p of path) {
     p.vx += slope * p.vz;
@@ -374,7 +427,7 @@ function pose(b) {
     heading: stable(Math.atan2(b.ux, b.uz))
   };
 }
-export function simulate(pins, shot, level, record = false, hz = 480, audit = null) {
+export function simulate(pins, shot, level, record = false, hz = 480, audit = null, lane = null) {
   let state = shot.seed ?? Math.round((pins[0]?.x ?? 0) * 1e9) >>> 0;
   const normal = () => {
     let n = -3;
@@ -384,9 +437,16 @@ export function simulate(pins, shot, level, record = false, hz = 480, audit = nu
     }
     return n * Math.SQRT2;
   };
-  const error = { offset: normal() * board * 0.6, speed: normal() * 0.12, angle: normal() * 0.00524 };
-  error.release = trajectory(shot, level)[0].x;
-  const path = trajectory(shot, level, length, true, error),
+  const spread = spreadFor[level] ?? 1.0;
+  const error = {
+    offset: normal() * board * 0.6 * spread,
+    speed: normal() * 0.12 * spread,
+    angle: normal() * 0.0012 * spread
+  };
+  const nominal = trajectory(shot, level, length, true, null, lane);
+  error.release = nominal[0].x;
+  if (level === 'facile') error.slope = nominal[0].vx / nominal[0].vz;
+  const path = trajectory(shot, level, length, true, error, lane),
     front = Math.min(length, ...pins.map((p) => p.z));
   const start = path.findIndex((p) => p.z >= front - 0.28),
     entry = path[start];
@@ -890,7 +950,8 @@ export function play(g, shot, record = false) {
   if (sheet(g).done) return null;
   const { start, aim, speed, curve } = shot;
   const seed = throwSeed(g);
-  const result = simulate(pinsFor(g), { ...shot, seed }, g.level, record);
+  const lane = laneFor(g);
+  const result = simulate(pinsFor(g), { ...shot, seed }, g.level, record, 480, null, lane);
   g.throws.push({ start: start ?? defaultStart(curve), aim, speed, curve, seed, count: result.count, standing: result.standing });
   const s = sheet(g);
   if (s.done && s.total >= g.goal) g.wins++;
@@ -969,21 +1030,37 @@ export function restore(raw, seed) {
   if (sheet(g).done && sheet(g).total >= g.goal && !g.wins) return reset;
   return g;
 }
+// Find the launch `aim` board (1..39) that delivers `(start, speed, curve)` near `targetBoard` at the pins.
+export function aimForArrival(targetBoard, start, speed, curve, level, lane = null) {
+  if (level === 'facile') return clamp(targetBoard, 1, 39);
+  const probe = trajectory({ start, aim: start, speed, curve }, level, length, false, null, lane);
+  const hookBoards = (arrival(probe) - boardX(start)) / board;
+  const needed = start + (targetBoard - hookBoards - start) * (launchZ / length);
+  return clamp(Math.round(needed), 1, 39);
+}
 export function hint(g) {
   const pins = pinsFor(g),
-    full = pins.length === 10;
+    full = pins.length === 10,
+    lane = laneFor(g);
   let best = null,
     most = -1;
   const targets = full
     ? [22.5, 22.25, 22, 23, 21.875, 17.5, 18]
     : pins.flatMap((p) => [boardAt((p.x * length) / p.z), boardAt((p.x * length) / p.z + 0.04)]);
   let attempts = 0;
+  const seen = new Set();
   search: for (const speed of [7, 6, 9]) {
     for (const strength of full ? [2, 1, 3, 0, -1] : [0, 1, -1, 2, -2]) {
-      for (const aim of targets) {
-        const curve = strength * (aim > 20 ? -1 : 1),
-          start = defaultStart(curve);
-        const count = simulate(pins, { start, aim, speed, curve, seed: throwSeed(g) }, g.level).count;
+      for (const targetBoard of targets) {
+        const curve = strength * (targetBoard > 20 ? -1 : 1),
+          start = clamp(defaultStart(curve), 1, 39),
+          aim = aimForArrival(targetBoard, start, speed, curve, g.level, lane);
+        const key = `${start},${aim},${speed},${curve}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const path = trajectory({ start, aim, speed, curve }, g.level, length, true, null, lane);
+        if (arrival(path) === null) continue;
+        const count = simulate(pins, { start, aim, speed, curve, seed: throwSeed(g) }, g.level, false, 480, null, lane).count;
         if (count > most) {
           most = count;
           best = { start, aim, speed, curve };
@@ -992,10 +1069,12 @@ export function hint(g) {
       }
     }
   }
-  const nearest = [...pins].sort((a, b) => Math.abs(a.x - boardX(best.aim)) - Math.abs(b.x - boardX(best.aim)))[0];
+  if (!best) best = defaults();
+  const arriveX = arrival(trajectory(best, g.level, length, false, null, lane)) ?? boardX(best.aim);
+  const nearest = [...pins].sort((a, b) => Math.abs(a.x - arriveX) - Math.abs(b.x - arriveX))[0];
   const reason = full
     ? 'Visez la poche, entre la quille 1 et la quille ' +
-      (best.aim > 20 ? '3' : '2') +
+      (arriveX > 0 ? '3' : '2') +
       (best.curve ? ', avec une courbe vers la ' + (best.curve < 0 ? 'gauche.' : 'droite.') : ', tout droit.')
     : 'Visez la quille ' +
       nearest.id +

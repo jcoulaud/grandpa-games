@@ -182,11 +182,24 @@ test('the computer plays legal turns, and the hint too', () => {
       }
     }
   }
-  // The hint opens when it can.
+  // The hint opens when it can, and Moyen also opens immediately (no artificial wait).
   const G = at(['KS KH KC QD JD 10D 2C 3S', '5D 6D']);
   const h = R.hint(G);
   assert.equal(h.type, 'lay');
   assert.equal(names(R.sortHand(h.cards)), names(R.sortHand(cards('KS KH KC QD JD 10D'))));
+  assert.equal(R.planTurn(G, 'moyen')[0].type, 'lay', 'Moyen opens on turn 0 with no artificial delay');
+
+  // Difficile pre-open keeps high cards needed for 51 instead of discarding them over dead low cards.
+  const preOpen = at(['AS KH QD 2C 3S 5D 7H 9C', '4D 6S 8C 10H JC 4S 5S 6C']);
+  const preThrow = R.planTurn(preOpen, 'fort').find(a => a.type === 'throw').card;
+  assert.ok(R.handValue(preThrow) <= 5, 'Difficile pre-open sheds low dead card rather than A/K/Q: ' + name(preThrow));
+
+  // Difficile joint optimizer finds multi-card [card, JK] table extension to win immediately!
+  const multiAdd = at(['3H JK 9S', '4D 5D 6D'], { melds: [[0, 'KS KH KC'], [1, '5H 6H 7H']] });
+  const plan = R.planTurn(multiAdd, 'fort');
+  let after = multiAdd;
+  for (const a of plan) { after = R.apply(after, a); if (after.phase === 'over') break; }
+  assert.ok(after.phase === 'over' && after.result.winner === 0, 'Difficile uses multi-card [3H, JK] table extension to go out immediately');
 });
 
 test('the levels: each one beats the one below', () => {
@@ -209,7 +222,7 @@ test('the levels: each one beats the one below', () => {
   const mf = rate('moyen', 'facile'), dm = rate('fort', 'moyen');
   console.log(`Moyen wins ${mf.toFixed(1)} % against Facile, Difficile ${dm.toFixed(1)} % against Moyen`);
   assert.ok(mf > 70, 'Moyen beats Facile');
-  assert.ok(dm > 53, 'Difficile beats Moyen');
+  assert.ok(dm > 57, 'Difficile beats unhandicapped Moyen cleanly');
 });
 
 test('a save is checked', () => {
@@ -220,6 +233,6 @@ test('a save is checked', () => {
   assert.ok(!R.valid({ ...G, melds: [{ owner: 0, type: 'run', slots: [[0, 1], [1, 2], [3, 4]] }] }), 'a broken combination');
   assert.ok(!R.valid(null));
   const old = JSON.parse(JSON.stringify(G));
-  delete old.took; delete old.turns; delete old.n;
-  assert.ok(R.valid(old) && old.took.length === 2 && old.turns.join() === '0,0', 'an older save without the computer\'s notes gets them');
+  delete old.took; delete old.threw; delete old.turns; delete old.n;
+  assert.ok(R.valid(old) && old.took.length === 2 && old.threw.length === 2 && old.turns.join() === '0,0', 'an older save without the computer\'s notes gets them');
 });

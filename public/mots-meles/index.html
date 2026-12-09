@@ -33,6 +33,12 @@
   button.game:active { background: #8E3043; }
   /* The message line keeps a little less room above and under it: the grid takes it. */
   #say { padding-block: clamp(10px, 3vh - 8px, 28px) clamp(8px, 6vh - 32px, 32px); }
+  html.low #say { padding-block: 2px 2px; }
+  html.low #theme { margin-top: 0; font-size: 24px; }
+  html.low #count { margin-top: 2px; font-size: 20px; }
+  html.low #list hr { margin: 5px 0 6px; }
+  html.low #words { row-gap: 3px; column-gap: 20px; }
+  html.low #drop { margin-top: 8px; }
 
   /* A window too small for the grid scrolls to the rest of it. */
   #table { position: relative; overflow: auto; display: flex; touch-action: pan-x pan-y; }
@@ -397,15 +403,17 @@ async function pair(a, b) {
     return;
   }
   // Letter by letter: a letter of the word that starts at the first letter keeps the word going, in yellow,
-  // up to its last letter.
-  for (let w = 0; w < G.words.length; w++) {
-    if (G.found.includes(w)) continue;
-    let c = M.cells(G, w);
-    if (c[c.length - 1] === a) c = [...c].reverse();
-    if (c[0] !== a || !c.includes(b)) continue;
-    part = c.slice(1, c.indexOf(b) + 1);
-    render();
-    return Kit.say(`Bien : « ${[a, ...part].map(i => G.grid[i]).join('')} ». Cliquez sur la lettre suivante, ou directement sur la dernière lettre du mot.`);
+  // up to its last letter. Disabled in Difficile so players cannot probe adjacent letters to find directions.
+  if (G.level !== 'fort') {
+    for (let w = 0; w < G.words.length; w++) {
+      if (G.found.includes(w)) continue;
+      let c = M.cells(G, w);
+      if (c[c.length - 1] === a) c = [...c].reverse();
+      if (c[0] !== a || !c.includes(b)) continue;
+      part = c.slice(1, c.indexOf(b) + 1);
+      render();
+      return Kit.say(`Bien : « ${[a, ...part].map(i => G.grid[i]).join('')} ». Cliquez sur la lettre suivante, ou directement sur la dernière lettre du mot.`);
+    }
   }
   // A refusal keeps the first letter chosen, by a click or a drag, so he can try another last letter.
   render();
@@ -415,9 +423,12 @@ async function pair(a, b) {
   if (r.kind === 'already') Kit.say(`Vous avez déjà trouvé ${name(r.w)}. Cliquez encore sur le ${L} pour l'enlever, puis cherchez un autre mot.`);
   else if (r.kind === 'notAligned') Kit.say('Ces deux lettres ne sont pas sur une même ligne : un mot se lit tout droit. Cliquez sur une lettre à point jaune.');
   else if (r.kind === 'direction') Kit.say('Au niveau facile, les mots se lisent vers la droite ou vers le bas. Cliquez sur une lettre à point jaune.');
-  else if (r.kind === 'almost' && r.end === 'start') Kit.say(`Presque : ${name(r.w)} commence bien ici, mais sa dernière lettre est ailleurs. Essayez une autre lettre.`);
-  else if (r.kind === 'almost') Kit.say(`Presque : ${name(r.w)} finit bien ici, mais sa première lettre est ailleurs. Essayez une autre lettre.`);
-  else Kit.say(`« ${r.text} » n'est pas un mot de la liste : essayez une autre dernière lettre.`);
+  else if (r.kind === 'almost' && G.level !== 'fort' && r.end === 'start') Kit.say(`Presque : ${name(r.w)} commence bien ici, mais sa dernière lettre est ailleurs. Essayez une autre lettre.`);
+  else if (r.kind === 'almost' && G.level !== 'fort') Kit.say(`Presque : ${name(r.w)} finit bien ici, mais sa première lettre est ailleurs. Essayez une autre lettre.`);
+  else {
+    const text = r.kind === 'none' ? r.text : M.line(G, a, b).map(i => G.grid[i]).join('');
+    Kit.say(`« ${text} » n'est pas un mot de la liste : essayez une autre dernière lettre.`);
+  }
 }
 
 // The letter under the pointer, or -1 outside the grid.
@@ -519,7 +530,12 @@ function coach() {
   Kit.point(cellEls[at]);
 }
 
-function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: '6 mots, 2 sens de lecture',
+  moyen: '9 mots, avec diagonales',
+  fort: '14 mots, 8 sens et faux départs',
+};
+function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   pendingWin = null; clearTimeout(winTimer);
   stopAll(); lastTap = null; press = null;
@@ -651,10 +667,12 @@ function build() {
 // The grid takes the largest squares that fit beside its list, or above it on a phone. The list picks
 // one to three columns and the size of its words, whatever leaves the largest squares.
 function layout() {
-  const n = G.size, W = table.clientWidth, H = table.clientHeight, frame = 16;
+  const n = G.size, W = table.clientWidth, H = table.clientHeight;
   const phone = innerWidth < 700;
-  const pad = phone ? 10 : Math.round(Math.max(10, Math.min(22, H * .025)));
-  const gap = phone ? 14 : Math.round(Math.max(18, Math.min(40, W * .025)));
+  const low = !phone && H < 370;
+  const frame = low ? 10 : 16;
+  const pad = phone ? 10 : low ? 5 : Math.round(Math.max(10, Math.min(22, H * .025)));
+  const gap = phone ? 14 : low ? 16 : Math.round(Math.max(18, Math.min(40, W * .025)));
   sheet.style.setProperty('--pad', pad + 'px');
   sheet.style.setProperty('--gap', gap + 'px');
   sheet.classList.toggle('stack', phone);
@@ -671,7 +689,7 @@ function layout() {
       const c = Math.floor(Math.min((H - 2 * pad - frame) / n, (W - 2 * pad - gap - lw - frame - 8) / n, 64));
       if (!best || c > best.c) best = { c, lf, cols };
     }
-    best = best || { c: Math.floor((H - 2 * pad - frame) / n), lf: 20, cols: 2 };
+    best = best || { c: Math.floor((H - 2 * pad - frame) / n), lf: 20, cols: G.words.length > 12 ? 3 : 2 };
     cell = Math.max(20, best.c);
     sheet.style.setProperty('--lf', best.lf + 'px');
     wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / best.cols)));

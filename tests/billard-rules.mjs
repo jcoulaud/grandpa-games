@@ -634,6 +634,43 @@ test('Fort runs out from well-spread post-break positions', (t) => {
   }
 });
 
+test('Difficile enforces the rail-after-contact foul and supports René breaking', () => {
+  // Soft tap on a legal ball that stops in the middle of the cloth with no pocketed ball and no cushion hit:
+  // legal in Facile and Moyen, a 'norail' foul giving ball-in-hand in Difficile.
+  for (const level of ['facile', 'moyen', 'fort']) {
+    const g = position([pose(0, 0.7, 0.5), pose(1, 0.9, 0.5), stripe, black], { level, groups: groups() });
+    const r = B.play(g, straight(1));
+    assert.equal(r.sim.firstHit, 1);
+    assert.equal(r.sim.cushionHits, 0);
+    assert.equal(r.sim.pocketed.length, 0);
+    if (level === 'fort') {
+      assert.equal(r.foul, 'norail');
+      assert.equal(g.ballInHand, true);
+      assert.equal(g.turn, 'cpu');
+    } else {
+      assert.equal(r.foul, null);
+      assert.equal(g.ballInHand, false);
+    }
+  }
+  // A shot in Difficile that drives a ball to a cushion after contact is NOT a norail foul.
+  {
+    const g = position([pose(0, 0.7, 0.5), pose(1, 0.9, 0.5), stripe, black], { level: 'fort', groups: groups() });
+    const r = B.play(g, straight(6));
+    assert.ok(r.sim.cushionHits > 0);
+    assert.equal(r.foul, null);
+  }
+  // René breaking in Difficile: fresh(..., 'cpu') starts on cpu's turn, reloads cleanly, and cpuShot breaks legally.
+  const g = B.fresh('fort', 1, 77, 'cpu');
+  assert.equal(g.turn, 'cpu');
+  assert.equal(g.breaker, 'cpu');
+  assert.deepEqual(B.restore(JSON.parse(JSON.stringify(g)), 99), g);
+  const br = B.cpuShot(g);
+  assert.ok(br.power >= 9);
+  const res = B.play(g, br);
+  assert.ok(res && g.broken && res.sim.firstHit !== null);
+  assert.equal(B.fresh('moyen', 0, 77, 'cpu').turn, 'player');
+});
+
 test('the median shot and break meet their simulation budgets', (t) => {
   const normal = [], breaks = [];
   const balls = [pose(0, 0.5, 0.3), pose(1, 1.2, 0.3), stripe, black];

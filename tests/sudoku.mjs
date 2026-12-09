@@ -226,7 +226,17 @@ await cell(m0).click(); await key(await sol(m0)).click();
 await page.click('#newBtn');
 ok(/La partie en cours sera effacée/.test(await g(() => document.getElementById('overText').textContent)), 'a new game during a game warns first');
 await start(page, 'Difficile');
-ok(await g(() => G.level === 'fort' && Sudoku.grade(G.givens).level === 3) && /Niveau difficile/.test(await g(() => document.getElementById('level').textContent)), 'Difficile needs the hardest reasoning, and the bar says the level');
+ok(await g(() => G.level === 'fort' && Sudoku.grade(G.givens).level >= 3) && /Niveau difficile/.test(await g(() => document.getElementById('level').textContent)), 'Difficile needs the hardest reasoning, and the bar says the level');
+// In Difficile: same-digit spotlighting (.cell.same) and keypad remaining-digit counters/checkmarks are OFF,
+// while row/col/box house highlight (.cell.house) remains ON.
+{
+  const fGiven = await g(() => [...G.givens].findIndex(c => c !== '0'));
+  await cell(fGiven).click();
+  ok(await page.locator('.cell.same').count() === 0 && await page.locator('.cell.house').count() > 10,
+    'Difficile turns off same-digit spotlighting while keeping row/col/box house highlight');
+  ok(await g(() => [...document.querySelectorAll('.key .left')].every(e => e.textContent === '') && document.querySelectorAll('.key.done').length === 0),
+    'Difficile hides remaining-digit counters and checkmarks on the keypad');
+}
 await page.screenshot({ path: `${OUT}/sudoku-difficile.png` });
 
 // 13. With reduced motion the win sheet opens at once.

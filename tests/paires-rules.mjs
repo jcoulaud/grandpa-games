@@ -22,7 +22,19 @@ for (const [level, L] of Object.entries(P.LEVELS)) {
 ok(P.PICTURES.length * 2 >= P.LEVELS.fort.cols * P.LEVELS.fort.rows, 'Difficile has a picture for each of its pairs');
 const pics = new Set();
 for (let seed = 1; seed <= 100; seed++) P.newGame('facile', seed).cards.forEach(c => pics.add(c));
-ok(pics.size === P.PICTURES.length, 'Facile takes its 6 pictures among all 15');
+ok(pics.size === P.PICTURES.length, `Facile takes its 6 pictures among all ${P.PICTURES.length}`);
+// Difficile keeps twins apart in 2D space (almost never adjacent on the 9x4 grid).
+{
+  let adj = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const G = P.newGame('fort', seed);
+    for (let p = 0; p < P.PICTURES.length; p++) {
+      const a = G.cards.indexOf(p), b = G.cards.lastIndexOf(p);
+      if (Math.max(Math.abs(Math.floor(a / 9) - Math.floor(b / 9)), Math.abs((a % 9) - (b % 9))) <= 1) adj++;
+    }
+  }
+  ok(adj <= 5, `Difficile separates twins in 2D (${adj} adjacent twins across 1,800 pairs)`);
+}
 
 // 2. Turning cards: a pair stays, a miss turns back, refusals.
 {
@@ -114,6 +126,9 @@ ok(avg.facile < avg.moyen && avg.moyen < avg.fort, 'each level takes more turns 
   ok(!P.valid(P.withLevel({ ...G, level: 'expert' })), 'a save with an unknown level is still refused');
   ok(!P.valid({ ...P.newGame('facile', 3), turns: 1 }), 'a turn without a card seen is refused');
   ok(P.valid(P.withLevel(bare)) && P.withLevel(bare).level === 'facile', 'a save without its level takes the level of its cards');
+  // Legacy 6x5 (30-card) Difficile save remains valid.
+  const oldFort = { level: 'fort', cols: 6, rows: 5, cards: [...Array(15).keys(), ...Array(15).keys()], found: '0'.repeat(30), seen: '0'.repeat(30), up: -1, turns: 0, result: '' };
+  ok(P.valid(oldFort), 'legacy 30-card Difficile save remains valid');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -26,6 +26,15 @@ for (const [level, L] of Object.entries(D.LEVELS)) {
   }
   ok(!bad, `${level}: 200 boards open safely and clear without a guess`, `${bad} bad`);
   ok(worst < 200, `${level}: the slowest board took ${worst.toFixed(1)} ms`);
+  if (level === 'fort') {
+    let hard = 0;
+    for (let seed = 1; seed <= 50; seed++) {
+      const first = firsts[seed % firsts.length];
+      const g = D.gradeLayout(level, D.makeLayout(level, seed, first), first);
+      if (g && g.twoSteps >= 6 && g.advancedSteps >= 2) hard++;
+    }
+    ok(hard >= 45, `fort: at least 90% of boards hit the difficulty floor (${hard}/50)`);
+  }
   ok(same(D.makeLayout(level, 77, 5), D.makeLayout(level, 77, 5)), `${level}: the same seed and first square give the same board`);
 }
 
@@ -77,6 +86,15 @@ const game = (level, layout, first = -1) => ({ ...D.newGame(level, 1), layout, f
   ok(full && full.kind === 'mine' && same(full.cells, [0]), 'one number with one closed square: a mine', JSON.stringify(full));
   const count = D.step([-2, 1, _, 1, 1, _], 3, 2, 1, false);
   ok(count && count.kind === 'safe' && count.rule !== 'two', 'every mine found: the closed squares are safe', JSON.stringify(count));
+  // Partial overlap (not strict subset): 4x2 board, row 0 = [MINE, 3, 2, MINE], row 1 = [_, _, _, _].
+  //   cell 1 (3, touching mine 0) needs 2 mines in {4,5,6}; cell 2 (2, touching mine 3) needs 1 mine in {5,6,7}.
+  //   Neither is a subset of the other: A \ B = {4} (size 1) and a.left - b.left = 2 - 1 = 1 => cell 7 is safe!
+  const ov = D.step([-2, 3, 2, -2, _, _, _, _], 4, 2, 4, true);
+  ok(ov && ov.kind === 'safe' && ov.rule === 'two' && ov.overlap && same(ov.cells, [7]), 'partial overlap: non-subset 3-2 proves cell 7 safe', JSON.stringify(ov));
+  // Coupled CSP + global mine count (group): 5x2 board with 5 mines total, row 0 = [2, MINE, MINE, MINE, 2], row 1 = [_, _, _, _, _].
+  //   cell 0 needs 1 mine in {5,6}; cell 4 needs 1 mine in {8,9}; 2 mines left total => outside cell 7 is safe!
+  const grp = D.step([2, -2, -2, -2, 2, _, _, _, _, _], 5, 2, 5, true);
+  ok(grp && grp.kind === 'safe' && grp.rule === 'group' && grp.byCount && same(grp.cells, [7]), 'coupled CSP + global mine count proves outside cell 7 safe', JSON.stringify(grp));
 }
 
 // 6. Following the hint wins every game, on every level, even after a wrong flag.

@@ -275,7 +275,7 @@
     <div class="guide-pic" aria-hidden="true">
       <div class="ex-keys"><span data-left="3">4</span><span class="ex-done">5</span><span data-left="1">6</span></div>
     </div>
-    <p class="guide-lead">Le rond bleu dit combien il en reste à placer.</p>
+    <p class="guide-lead">En facile et moyen, le rond bleu dit combien il en reste.</p>
     <p class="guide-more">Ici, encore trois 4. Une coche verte&nbsp;: les neuf 5 sont en place.</p>
   </section>
 </div>
@@ -306,6 +306,11 @@ let stale = false, saved = true, pendingWin = null, winSave = null;
 addEventListener('gg-stale', () => { stale = true; });
 
 const UNIT_NAME = { row: 'cette ligne', col: 'cette colonne', box: 'ce carré' };
+const LEVEL_NOTES = {
+  facile: 'Grille simple, aides affichées',
+  moyen: 'Déductions par paires et lignes',
+  fort: 'Grille experte, sans compteurs',
+};
 const playing = () => !!G && !G.result && (G.cells !== '0'.repeat(81) || undo.length > 0);
 const FULL = "La partie n'a pas pu être enregistrée : la mémoire de l'ordinateur est pleine.";
 const empties = () => S.board(G).filter(d => !d).length;
@@ -396,7 +401,7 @@ async function digit(d) {
   // digit keeps its cell, so the next key changes it.
   if (!r.clash) sel = -1;
   drawMove(previous, i);
-  const fresh = S.complete(G).filter(x => !before.includes(x));
+  const fresh = G.level !== 'fort' ? S.complete(G).filter(x => !before.includes(x)) : [];
   fresh.forEach(animKeyDone);
   if (G.result) { finish(written); return written; }
   window.Sound?.play(r.clash ? 'bad' : fresh.includes(d) && !S.filled(G) ? 'good' : 'write');
@@ -484,7 +489,7 @@ async function placeHint(h, step = '') {
   text += erased ? ' Cliquez sur un autre chiffre pour cette case.' : ` ${NEXT}`;
   hint = { rings: [i], house: h.kind === 'hidden' || (step && h.via === 'hidden') ? houseOf(i, h.unit) : h.kind === 'deep' && !step ? h.cells : [] };
   drawMove(previous, i);
-  S.complete(G).filter(x => !before.includes(x)).forEach(animKeyDone);
+  if (G.level !== 'fort') S.complete(G).filter(x => !before.includes(x)).forEach(animKeyDone);
   if (G.result) { finish(written); return written; }
   Kit.say(text);
   await written;
@@ -540,7 +545,7 @@ function makeGrid(lv, seed) {
 // A menu opened during the gold wave opens the win sheet at once: it offers a new game too. While the
 // win is not saved, a menu does nothing more: the win sheet opens when the save is done.
 const winFirst = () => { if (!pendingWin && !winSave) return false; showWinDialog(); return true; };
-function askNewGame() { if (making || winFirst()) return; stopAll(); render(); Kit.chooseLevel(level, playing(), newGame); }
+function askNewGame() { if (making || winFirst()) return; stopAll(); render(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 // One grid is made at a time: a second request would leave the first one's timer to stop the worker.
 async function newGame(lv) {
   if (making) return;
@@ -687,7 +692,8 @@ function render() {
   build(); layout();
   if (!G) { cells.forEach(e => { e.className = 'cell'; e.textContent = ''; delete e.dataset.k; }); $('count').textContent = ''; return; }
   const b = S.board(G), bad = new Set(S.conflicts(G)), done = new Set(S.complete(G));
-  const sd = sel >= 0 ? b[sel] : 0;
+  const showAids = G.level !== 'fort';
+  const sd = showAids && sel >= 0 ? b[sel] : 0;
   const house = new Set(sel >= 0 ? S.PEERS[sel] : []);
   const why = new Set(hint ? hint.house : []);
   cells.forEach((e, i) => {
@@ -712,11 +718,11 @@ function render() {
     e.setAttribute('aria-selected', i === sel ? 'true' : 'false');
   });
   keys.forEach(e => {
-    const d = +e.dataset.d, on = done.has(d), left = Math.max(0, 9 - b.filter(x => x === d).length);
+    const d = +e.dataset.d, on = showAids && done.has(d), left = Math.max(0, 9 - b.filter(x => x === d).length);
     e.classList.toggle('done', on);
-    const badge = e.querySelector('.left'), text = on || G.result ? '' : String(left);
+    const badge = e.querySelector('.left'), text = !showAids || on || G.result ? '' : String(left);
     if (badge.textContent !== text) badge.textContent = text;
-    e.setAttribute('aria-label', on ? `${d}, les neuf sont écrits` : `${d}, encore ${left} à placer`);
+    e.setAttribute('aria-label', !showAids ? String(d) : on ? `${d}, les neuf sont écrits` : `${d}, encore ${left} à placer`);
   });
   $('undoBtn').disabled = !undo.length || !!G.result;
   $('undoBtn').dataset.why = G.result ? WON_LINE : "Il n'y a pas encore de coup à annuler.";

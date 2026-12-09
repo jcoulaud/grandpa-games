@@ -127,7 +127,7 @@ function previewPath() {
   const m = mene(),
     c = choice();
   const action = { ...c, who: 'you', kind: t.kind, id: t.kind === 'cochonnet' ? 0 : m.boules.length + 1 };
-  const sim = E.simulate(t.kind === 'cochonnet' ? [] : E.onTerrain(m), E.launchOf(action, null, 1, E.physicsOf(game)), null);
+  const sim = E.simulate(t.kind === 'cochonnet' ? [] : E.onTerrain(m), E.launchOf(action, null, 1, E.physicsOf(game)), null, false, E.terrainOf(game));
   const path = sim.path,
     land = sim.events.find((e) => e.type === 'land' && e.id === action.id);
   const level = game.level;
@@ -171,6 +171,16 @@ function card() {
     m = s.over || pending() ? s.menes.at(-1) : s.mene;
   $('mene').textContent = 'Mène ' + (m?.n ?? 1);
   $('goalLine').textContent = 'Partie en ' + E.GOAL[game.level] + ' points';
+  const { slope } = E.terrainOf(game);
+  const sl = $('slopeLine');
+  sl.hidden = !slope;
+  $('card').classList.toggle('sloped', !!slope);
+  if (slope) {
+    const strong = Math.abs(slope) >= 1.5;
+    sl.textContent = slope > 0
+      ? (strong ? 'Pente à droite ↘' : 'Pente douce vers la droite')
+      : (strong ? '↙ Pente à gauche' : 'Pente douce vers la gauche');
+  }
   const live = pending() || s.over ? null : s.mene;
   const t = turn();
   for (const [who, id] of [
@@ -572,9 +582,14 @@ async function start(level) {
   toAim();
   if (await save()) GG.track('petanque', 'start');
 }
+const LEVEL_NOTES = {
+  facile: '7 points, terrain plat',
+  moyen: '13 points, légère pente',
+  fort: '13 points, pente et visée réduite'
+};
 function choose() {
   if (busy && game && !myTurn()) return Kit.tell(WAIT);
-  if (!busy && !stale) Kit.chooseLevel(game?.level, !!game && !sit().over, start);
+  if (!busy && !stale) Kit.chooseLevel(game?.level, !!game && !sit().over, start, LEVEL_NOTES);
 }
 async function back() {
   if (!game || busy || stale || Kit.isOpen()) return;

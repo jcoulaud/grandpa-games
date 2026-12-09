@@ -15,8 +15,11 @@
 // the board is kept only if the hint's own reasoning, from that first square, clears it:
 //   one number   a number that touches as many flags as its value: its other closed squares are safe;
 //                one whose closed squares are as many as its mines left: they are all mines;
-//   two numbers  (Moyen and Difficile) when the closed squares of one number are all around another,
-//                the squares the second has in addition hold the difference of their mines left;
+//   two numbers  (Moyen and Difficile) when two numbers share closed squares: either one's closed
+//                squares are a subset of the other's, or their partial overlap forces mines on one side
+//                and safe squares on the other;
+//   group (CSP)  (Moyen and Difficile) coupled multi-clue frontier components (and the global mine count)
+//                that leave only one valid status for a square;
 //   the count    with every mine found, the closed squares are safe; with as many closed squares as
 //                mines left, they are all mines.
 //
@@ -32,8 +35,8 @@
   // guided: the page marks on the board every square the numbers prove, and refuses a guess.
   const LEVELS = {
     facile: { w: 9, h: 9, mines: 10, pairs: false, guided: true },
-    moyen: { w: 14, h: 10, mines: 22, pairs: true },
-    fort: { w: 20, h: 10, mines: 36, pairs: true },
+    moyen: { w: 14, h: 10, mines: 24, pairs: true },
+    fort: { w: 20, h: 10, mines: 43, pairs: true },
   };
   const TRIES = 2000;
 
@@ -68,38 +71,269 @@
   /* ---------- The reasoning ----------
      K holds what is known of each square: a number (0 to 8) for an open square, MINE for a known
      mine, and UNKNOWN otherwise. step() returns the first thing that follows, in a fixed order
-     (safe squares before mines, one number before two, then the count), or null:
-     { kind: 'safe' | 'mine', cells, rule: 'one' | 'two' | 'count', a, b, left }
-     a is the number used, b the second number of a "two" step, left the mines left in the count. */
+     (one number, two numbers subset, two numbers partial overlap, global count, then coupled group CSP),
+     or null:
+     { kind: 'safe' | 'mine', cells, rule: 'one' | 'two' | 'count' | 'group', a, b, left, overlap, clues, byCount } */
   const UNKNOWN = -1, MINE = -2;
-  function step(K, w, h, total, pairs) {
+
+  // Exact backtracking on a connected frontier component of <= maxVars unknown cells (<= 24 fits in 32-bit masks).
+  // Returns null if search cap hit or inconsistent, else per-mine-count masks of cells always safe/mine.
+  function solveComponent(vars, constraints, minAllowed, maxAllowed, maxNodes) {
+    const nv = vars.length, nc = constraints.length;
+    const varToCons = Array.from({ length: nv }, () => []);
+    const remMines = new Int8Array(nc);
+    const remVars = new Int8Array(nc);
+    for (let c = 0; c < nc; c++) {
+      remMines[c] = constraints[c].left;
+      remVars[c] = constraints[c].vIdx.length;
+      for (const vi of constraints[c].vIdx) varToCons[vi].push(c);
+    }
+    // Order variables by degree descending (most constrained first) for faster pruning.
+    const order = Array.from({ length: nv }, (_, i) => i).sort((a, b) => varToCons[b].length - varToCons[a].length);
+    const fullMask = (1 << nv) - 1;
+    const countValid = new Uint8Array(nv + 1);
+    const safeByM = new Int32Array(nv + 1).fill(fullMask);
+    const mineByM = new Int32Array(nv + 1).fill(fullMask);
+    let nodes = 0, aborted = false, anyValid = false;
+
+    function dfs(idx, curMask, curMines) {
+      if (aborted) return;
+      if (++nodes > maxNodes) { aborted = true; return; }
+      if (curMines > maxAllowed || curMines + (nv - idx) < minAllowed) return;
+      if (idx === nv) {
+        anyValid = true;
+        countValid[curMines] = 1;
+        mineByM[curMines] &= curMask;
+        safeByM[curMines] &= (~curMask & fullMask);
+        return;
+      }
+      const v = order[idx];
+      const cs = varToCons[v];
+      // Try val = 0 (safe) then val = 1 (mine).
+      for (let val = 0; val <= 1; val++) {
+        let ok = true;
+        for (let k = 0; k < cs.length; k++) {
+          const c = cs[k];
+          remVars[c]--;
+          remMines[c] -= val;
+          if (remMines[c] < 0 || remMines[c] > remVars[c]) ok = false;
+        }
+        if (ok) dfs(idx + 1, val ? (curMask | (1 << v)) : curMask, curMines + val);
+        for (let k = 0; k < cs.length; k++) {
+          const c = cs[k];
+          remVars[c]++;
+          remMines[c] += val;
+        }
+      }
+    }
+
+    dfs(0, 0, 0);
+    if (aborted || !anyValid) return null;
+    let minM = nv + 1, maxM = -1;
+    for (let m = 0; m <= nv; m++) {
+      if (countValid[m]) { if (m < minM) minM = m; if (m > maxM) maxM = m; }
+    }
+    return { nv, vars, countValid, safeByM, mineByM, minM, maxM, fullMask };
+  }
+
+  function stepGroup(front, closedAll, remLeft, maxVars, maxNodes) {
+    if (!front.length) return null;
+    // Map each frontier unknown cell to the list of constraints touching it.
+    const cellToFront = new Map();
+    for (let fi = 0; fi < front.length; fi++) {
+      for (const cell of front[fi].closed) {
+        let list = cellToFront.get(cell);
+        if (!list) cellToFront.set(cell, list = []);
+        list.push(fi);
+      }
+    }
+    const seenFront = new Uint8Array(front.length);
+    const comps = [];
+    for (let fi = 0; fi < front.length; fi++) {
+      if (seenFront[fi]) continue;
+      const q = [fi];
+      seenFront[fi] = 1;
+      const fIdx = [], cellSet = new Set();
+      while (q.length) {
+        const cur = q.pop();
+        fIdx.push(cur);
+        for (const cell of front[cur].closed) {
+          if (cellSet.has(cell)) continue;
+          cellSet.add(cell);
+          for (const nf of cellToFront.get(cell)) {
+            if (!seenFront[nf]) { seenFront[nf] = 1; q.push(nf); }
+          }
+        }
+      }
+      const vars = [...cellSet].sort((a, b) => a - b);
+      const clues = fIdx.map(x => front[x].i).sort((a, b) => a - b);
+      comps.push({ fIdx, vars, clues });
+    }
+    // Smallest components first: faster and cleaner explanations.
+    comps.sort((a, b) => a.vars.length - b.vars.length);
+
+    let frontierVarCount = 0;
+    for (const c of comps) frontierVarCount += c.vars.length;
+    const outside = [];
+    if (closedAll.length > frontierVarCount) {
+      for (const cell of closedAll) if (!cellToFront.has(cell)) outside.push(cell);
+    }
+
+    const solved = [];
+    let allSolved = true;
+    let fallbackMine = null;
+
+    for (const comp of comps) {
+      if (comp.vars.length > maxVars) { allSolved = false; continue; }
+      const vMap = new Map();
+      comp.vars.forEach((cell, idx) => vMap.set(cell, idx));
+      // Deduplicate identical constraints inside the component.
+      const seenKey = new Set();
+      const cons = [];
+      for (const fi of comp.fIdx) {
+        const f = front[fi];
+        const vIdx = f.closed.map(cell => vMap.get(cell));
+        const key = vIdx.join(',') + ':' + f.left;
+        if (seenKey.has(key)) continue;
+        seenKey.add(key);
+        cons.push({ vIdx, left: f.left });
+      }
+      const otherUnknown = closedAll.length - comp.vars.length;
+      const minA = Math.max(0, remLeft - otherUnknown);
+      const maxA = Math.min(comp.vars.length, remLeft);
+      const res = solveComponent(comp.vars, cons, minA, maxA, maxNodes);
+      if (!res) { allSolved = false; continue; }
+      res.clues = comp.clues;
+      solved.push(res);
+
+      // Check immediate single-component deductions (safe before mine).
+      let allSafe = res.fullMask, allMine = res.fullMask;
+      for (let m = res.minM; m <= res.maxM; m++) {
+        if (!res.countValid[m]) continue;
+        allSafe &= res.safeByM[m];
+        allMine &= res.mineByM[m];
+      }
+      if (allSafe) {
+        const cells = [];
+        for (let i = 0; i < res.nv; i++) if (allSafe & (1 << i)) cells.push(res.vars[i]);
+        return { kind: 'safe', cells, rule: 'group', clues: comp.clues };
+      }
+      if (allMine && !fallbackMine) {
+        const cells = [];
+        for (let i = 0; i < res.nv; i++) if (allMine & (1 << i)) cells.push(res.vars[i]);
+        fallbackMine = { kind: 'mine', cells, rule: 'group', clues: comp.clues };
+      }
+    }
+    if (fallbackMine) return fallbackMine;
+
+    // Coupled global mine-count reasoning across all frontier components (when all were small enough).
+    if (allSolved && solved.length) {
+      let sumMin = 0, sumMax = 0;
+      for (const r of solved) { sumMin += r.minM; sumMax += r.maxM; }
+      const allClues = solved.flatMap(r => r.clues).sort((a, b) => a - b);
+      if (outside.length && remLeft === sumMin) {
+        return { kind: 'safe', cells: outside, rule: 'group', clues: allClues, byCount: true };
+      }
+      if (outside.length && remLeft === sumMax + outside.length) {
+        return { kind: 'mine', cells: outside, rule: 'group', clues: allClues, byCount: true };
+      }
+      // Tighten each component's allowed mine count using the other components + outside cells.
+      let coupledMine = null;
+      for (const r of solved) {
+        const lo = Math.max(r.minM, remLeft - (sumMax - r.maxM) - outside.length);
+        const hi = Math.min(r.maxM, remLeft - (sumMin - r.minM));
+        if (lo <= r.minM && hi >= r.maxM) continue;
+        let allSafe = r.fullMask, allMine = r.fullMask, any = false;
+        for (let m = lo; m <= hi; m++) {
+          if (!r.countValid[m]) continue;
+          any = true;
+          allSafe &= r.safeByM[m];
+          allMine &= r.mineByM[m];
+        }
+        if (!any) continue;
+        if (allSafe) {
+          const cells = [];
+          for (let i = 0; i < r.nv; i++) if (allSafe & (1 << i)) cells.push(r.vars[i]);
+          return { kind: 'safe', cells, rule: 'group', clues: allClues, byCount: true };
+        }
+        if (allMine && !coupledMine) {
+          const cells = [];
+          for (let i = 0; i < r.nv; i++) if (allMine & (1 << i)) cells.push(r.vars[i]);
+          coupledMine = { kind: 'mine', cells, rule: 'group', clues: allClues, byCount: true };
+        }
+      }
+      if (coupledMine) return coupledMine;
+    }
+    return null;
+  }
+
+  function step(K, w, h, total, pairs, maxVars = 22, maxNodes = 12000) {
     const nb = neighbours(w, h);
     const front = [];
     for (let i = 0; i < K.length; i++) {
       if (K[i] < 0) continue;  // an open blank with a closed square: a flag taken off after it opened
       const closed = [];
       let found = 0;
-      for (const j of nb[i]) { if (K[j] === UNKNOWN) closed.push(j); else if (K[j] === MINE) found++; }
+      const nbi = nb[i];
+      for (let k = 0; k < nbi.length; k++) {
+        const j = nbi[k], v = K[j];
+        if (v === UNKNOWN) closed.push(j); else if (v === MINE) found++;
+      }
       if (closed.length) front.push({ i, closed, left: K[i] - found });
     }
-    for (const f of front) if (f.left === 0) return { kind: 'safe', cells: f.closed, rule: 'one', a: f.i };
-    for (const f of front) if (f.left === f.closed.length) return { kind: 'mine', cells: f.closed, rule: 'one', a: f.i };
-    if (pairs) {
-      // a's closed squares all touch b too: b's other closed squares hold b.left - a.left mines.
+    // 1. Single-number deductions.
+    for (let k = 0; k < front.length; k++) if (front[k].left === 0) return { kind: 'safe', cells: front[k].closed, rule: 'one', a: front[k].i };
+    for (let k = 0; k < front.length; k++) if (front[k].left === front[k].closed.length) return { kind: 'mine', cells: front[k].closed, rule: 'one', a: front[k].i };
+
+    if (pairs && front.length > 1) {
+      // 2a. Strict subset (A ⊂ B): B \ A holds b.left - a.left mines.
       let mine = null;
-      for (const a of front) for (const b of front) {
-        if (a === b || b.closed.length <= a.closed.length || !a.closed.every(j => b.closed.includes(j))) continue;
-        const extra = b.closed.filter(j => !a.closed.includes(j)), d = b.left - a.left;
-        if (d === 0) return { kind: 'safe', cells: extra, rule: 'two', a: a.i, b: b.i };
-        if (d === extra.length && !mine) mine = { kind: 'mine', cells: extra, rule: 'two', a: a.i, b: b.i };
+      let overlapSafe = null;
+      for (let ia = 0; ia < front.length; ia++) {
+        const a = front[ia], ac = a.closed, alen = ac.length;
+        const ar = Math.floor(a.i / w), acol = a.i % w;
+        for (let ib = 0; ib < front.length; ib++) {
+          if (ia === ib) continue;
+          const b = front[ib];
+          // Two clues can only share a neighbour if within Chebyshev distance 2.
+          if (Math.abs(ar - Math.floor(b.i / w)) > 2 || Math.abs(acol - (b.i % w)) > 2) continue;
+          const bc = b.closed, blen = bc.length;
+          // Count shared cells (ac and bc are in reading order, small length <= 8).
+          let shared = 0;
+          for (let p = 0; p < alen; p++) if (bc.includes(ac[p])) shared++;
+          if (!shared) continue;
+          if (shared === alen && blen > alen) {
+            const extra = bc.filter(j => !ac.includes(j)), d = b.left - a.left;
+            if (d === 0) return { kind: 'safe', cells: extra, rule: 'two', a: a.i, b: b.i };
+            if (d === extra.length && !mine) mine = { kind: 'mine', cells: extra, rule: 'two', a: a.i, b: b.i };
+          } else if (shared < alen && shared < blen && !overlapSafe) {
+            // 2b. General partial overlap: if a.left - b.left === |A \ B|, then every cell in A \ B
+            // is a mine and every cell in B \ A is safe!
+            const onlyALen = alen - shared;
+            if (a.left - b.left === onlyALen) {
+              const onlyB = bc.filter(j => !ac.includes(j));
+              overlapSafe = { kind: 'safe', cells: onlyB, rule: 'two', a: a.i, b: b.i, overlap: true };
+            }
+          }
+        }
       }
       if (mine) return mine;
+      if (overlapSafe) return overlapSafe;
     }
-    let closed = [], found = 0;
+
+    // 3. Global remaining mine count.
+    const closed = [];
+    let found = 0;
     for (let i = 0; i < K.length; i++) { if (K[i] === UNKNOWN) closed.push(i); else if (K[i] === MINE) found++; }
     const left = total - found;
     if (closed.length && left === 0) return { kind: 'safe', cells: closed, rule: 'count', left };
     if (closed.length && left === closed.length) return { kind: 'mine', cells: closed, rule: 'count', left };
+
+    // 4. Small-component exact CSP & coupled global mine-count deductions (Moyen and Difficile).
+    if (pairs) {
+      const g = stepGroup(front, closed, left, maxVars, maxNodes);
+      if (g) return g;
+    }
     return null;
   }
 
@@ -127,17 +361,21 @@
     return nums;
   }
 
-  // Count deductions that need two clues. A negative result means the reasoning got stuck.
+  // Grade a layout by counting multi-clue and advanced (partial-overlap / CSP group) deductions.
+  // Returns null if the logical solver gets stuck.
   function gradeLayout(level, layout, first) {
     const { w, h, mines, pairs } = LEVELS[level];
     const nb = neighbours(w, h), nums = numbers(w, h, layout);
-    const K = new Array(w * h).fill(UNKNOWN);
-    let open = reveal(K, first, nums, nb), pairSteps = 0;
+    const K = new Int8Array(w * h).fill(UNKNOWN);
+    let open = reveal(K, first, nums, nb), twoSteps = 0, advancedSteps = 0;
     for (;;) {
-      if (open === w * h - mines) return pairSteps;
-      const s = step(K, w, h, mines, pairs);
-      if (!s) return -1;
-      if (s.rule === 'two') pairSteps++;
+      if (open === w * h - mines) return { twoSteps, advancedSteps };
+      const s = step(K, w, h, mines, pairs, 14, 2048);
+      if (!s) return null;
+      if (s.rule === 'two' || s.rule === 'group') {
+        twoSteps++;
+        if (s.overlap || s.rule === 'group') advancedSteps++;
+      }
       for (const j of s.cells) {
         if (s.kind === 'mine') K[j] = MINE;
         else open += reveal(K, j, nums, nb);
@@ -145,10 +383,10 @@
     }
   }
 
-  const clears = (level, layout, first) => gradeLayout(level, layout, first) >= 0;
+  const clears = (level, layout, first) => gradeLayout(level, layout, first) !== null;
 
   // The mines of a board that the reasoning clears from the first square, the same for the same seed
-  // and first square. After TRIES boards, the last one is kept: it still opens safely.
+  // and first square. Enforces real multi-clue difficulty floors for Moyen and Difficile.
   function makeLayout(level, seed, first) {
     const { w, h, mines } = LEVELS[level];
     const nb = neighbours(w, h);
@@ -156,18 +394,22 @@
     const safe = new Set([first, ...nb[first]]);
     const spots = [];
     for (let i = 0; i < w * h; i++) if (!safe.has(i)) spots.push(i);
-    let layout = null, fallback = null;
+    let layout = null, fallback = null, bestScore = -1;
+    const limit = level === 'fort' ? 250 : level === 'moyen' ? 80 : 0;
     for (let t = 0; t < TRIES; t++) {
       // The first squares of a shuffle of the free spots.
       const s = spots.slice();
       for (let k = 0; k < mines; k++) { const j = k + Math.floor(rnd() * (s.length - k)); [s[k], s[j]] = [s[j], s[k]]; }
       layout = s.slice(0, mines).sort((a, b) => a - b);
-      const pairs = gradeLayout(level, layout, first);
-      if (pairs >= 0) {
-        if (level !== 'fort' || pairs >= 2) return layout;
-        fallback ??= layout;
+      const g = gradeLayout(level, layout, first);
+      if (g) {
+        if (level === 'facile') return layout;
+        if (level === 'moyen' && g.twoSteps >= 2) return layout;
+        if (level === 'fort' && g.twoSteps >= 6 && g.advancedSteps >= 2) return layout;
+        const sc = g.advancedSteps * 20 + g.twoSteps;
+        if (sc > bestScore) { bestScore = sc; fallback = layout; }
       }
-      if (t >= 15 && fallback) return fallback;
+      if (fallback && t >= limit) return fallback;
     }
     return fallback || layout;
   }
@@ -230,7 +472,12 @@
      ({ kind: 'safe', rule: 'peek' }). */
   // What he knows: the open numbers, and his flags that are right. A wrong flag counts as closed.
   function known(G, nums) {
-    return G.cells.split('').map((c, i) => c === 'o' ? nums[i] : c === 'f' && nums[i] === MINE ? MINE : UNKNOWN);
+    const K = new Int8Array(G.cells.length);
+    for (let i = 0; i < G.cells.length; i++) {
+      const c = G.cells[i];
+      K[i] = c === 'o' ? nums[i] : c === 'f' && nums[i] === MINE ? MINE : UNKNOWN;
+    }
+    return K;
   }
   function hint(G) {
     if (G.result) return null;
@@ -265,5 +512,5 @@
     return { safe: safe.sort((a, b) => a - b), mine: mine.sort((a, b) => a - b) };
   }
 
-  root.Demineur = { LEVELS, TRIES, random, neighbours, newGame, open, openAround, flag, flags, number, isMine, hint, sure, makeLayout, clears, step };
+  root.Demineur = { LEVELS, TRIES, random, neighbours, newGame, open, openAround, flag, flags, number, isMine, hint, sure, makeLayout, gradeLayout, clears, step };
 })(typeof self !== 'undefined' ? self : globalThis);

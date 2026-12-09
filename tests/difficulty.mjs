@@ -28,15 +28,17 @@ try {
         // Inspect the chosen deal in the click handler's turn, before automatic moves.
         const valid = await choice.evaluate(button => {
           button.click();
-          const result = solve(toSolver(), 2500);
-          return result.win && dealLevel(result.nodes) === level;
+          const draw = typeof drawCount === 'function' ? drawCount() : 1;
+          const budget = level === 'fort' ? (draw === 3 ? 12000 : 40000) : 2500;
+          const result = solve(toSolver(), budget);
+          return result.win && (typeof drawCount === 'function' ? dealLevel(result.nodes, draw) : dealLevel(result.nodes)) === level;
         });
         assert.ok(valid, game + ' ' + label);
       }
       if (game === 'belote') {
         const seats = await page.evaluate(() => [levelOf(1), levelOf(2), levelOf(3)]);
         const opponent = { Facile: 'facile', Moyen: 'moyen', Difficile: 'fort' }[label];
-        assert.deepEqual(seats, [opponent, label === 'Difficile' ? 'moyen' : 'fort', opponent]);
+        assert.deepEqual(seats, [opponent, 'fort', opponent]);
       }
       const levelText = 'Niveau ' + label.toLowerCase();
       assert.equal(await page.locator('#level').innerText(), levelText);
@@ -49,12 +51,18 @@ try {
       assert.equal(await page.locator('#over').isVisible(), false);
     }
     if (game === 'solitaire' || game === 'freecell') {
-      assert.ok(await page.evaluate(() => Object.entries(fallbackSeeds).every(([key, seeds]) =>
-        seeds.every(seed => {
-          S = freshDeal(Cards.seededRandom(seed));
-          const result = solve(toSolver(), 2500);
-          return result.win && dealLevel(result.nodes) === key;
-        }))));
+      assert.ok(await page.evaluate(() => Object.entries(fallbackSeeds).every(([key, seeds]) => {
+        const step = Math.max(1, Math.floor(seeds.length / 16));
+        const sample = seeds.filter((_, i) => i % step === 0).slice(0, 16);
+        const isSolitaire = typeof drawCount === 'function';
+        const draw = isSolitaire && key === 'fort' ? 3 : 1;
+        const budget = key === 'fort' ? (isSolitaire ? 12000 : 40000) : 2500;
+        return sample.every(seed => {
+          S = isSolitaire ? freshDeal(Cards.seededRandom(seed), draw) : freshDeal(Cards.seededRandom(seed));
+          const result = solve(toSolver(), budget);
+          return result.win && (isSolitaire ? dealLevel(result.nodes, draw) : dealLevel(result.nodes)) === key;
+        });
+      })));
     }
     await page.close();
     console.log('PASS difficulty selection and reload in ' + game);

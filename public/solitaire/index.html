@@ -167,7 +167,7 @@
       <svg class="sg-arrow" viewBox="0 0 40 28"><path d="M3 14H35M24 4l11 10-11 10"/></svg>
       <div class="sg-pile"><span class="sg-label">Défausse</span><div data-help-card="34"></div></div>
     </div></div>
-    <p class="guide-lead">Cliquez sur la pioche pour retourner une carte.</p>
+    <p class="guide-lead">Cliquez sur la pioche : 1 carte (ou 3 en Difficile).</p>
     <p class="guide-more">Pioche vide ? Cliquez dessus pour la retourner.</p>
   </section>
   <section class="page">
@@ -198,55 +198,69 @@ const SHOW_MS = 1000, FLY_MS = 800; // an automatic card in play: how long it is
 
 const HELLO = "Cliquez sur la carte à déplacer. Si elle a plusieurs places possibles, cliquez ensuite sur celle que vous voulez.";
 
-const { solve, sApply, sNormalize, sFits, sSafe, sMoves } = Solver;
+const { solve, sApply, sNormalize, sFits, sSafe, sMoves, sReachable } = Solver;
 
 /* ---------- Game state ---------- */
-// S.found[s] holds suit s. Cards are { id, up }.
+// S.found[s] holds suit s. Cards are { id, up }. S.draw is 1 (Facile/Moyen) or 3 (Difficile).
 // sel: the chosen card (it moves with the cards on top of it). hintDst / hintStock: the shown hint.
 let turns = 0; // stock turns of the finish since the last card went home
 let level = 'facile';
 let S, undo = [], stats = { won: 0 }, autoT = 0, zT = 0, winT = 0, busy = false, autoCount = 0;
 let drag = null, plan = null, sel = null, hintDst = null, hintStock = false, lastTap = null, dealT = 0, legacy = false;
 
+const drawCount = () => (S && S.draw === 3 ? 3 : 1);
 const toSolver = () => solverOf(S);
 function solverOf(S) {
-  return {
-    cols: S.tab.map(p => ({ d: p.filter(c => !c.up).map(c => c.id), u: p.filter(c => c.up).map(c => c.id) })),
-    f: S.found.map(f => f.length),
-    // Sorted, so turning the deck does not change the solver's plan (keeps hints stable).
-    t: S.stock.concat(S.waste).map(c => c.id).sort((a, b) => a - b),
-  };
+  const cols = S.tab.map(p => ({ d: p.filter(c => !c.up).map(c => c.id), u: p.filter(c => c.up).map(c => c.id) }));
+  const f = S.found.map(x => x.length);
+  if (S.draw === 3) {
+    return { cols, f, t: S.waste.map(c => c.id).concat(S.stock.slice().reverse().map(c => c.id)), w: S.waste.length, draw: 3 };
+  }
+  // Sorted, so turning the deck does not change the solver's plan (keeps hints stable).
+  return { cols, f, t: S.stock.concat(S.waste).map(c => c.id).sort((a, b) => a - b) };
 }
-function freshDeal(random = Math.random) {
+function freshDeal(random = Math.random, draw = level === 'fort' ? 3 : 1) {
   const d = [];
   for (let id = 0; id < 52; id++) d.push({ id, up: false });
   for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
   const tab = [];
   for (let c = 0; c < 7; c++) { tab.push(d.splice(0, c + 1)); tab[c][c].up = true; }
-  return { stock: d, waste: [], found: [[], [], [], []], tab, moves: 0, won: false, stuckShown: false, lostShown: false };
+  return { stock: d, waste: [], found: [[], [], [], []], tab, moves: 0, won: false, stuckShown: false, lostShown: false, draw: draw === 3 ? 3 : 1 };
 }
-// Leave gaps between the bands. Each fallback seed was solved within 2,500 nodes.
+// 160 verified solvable seeds per level:
+// - facile: Draw-1, <= 35 nodes
+// - moyen: Draw-1, 150..2,500 nodes, fails a naive greedy bot
+// - fort: Draw-3, 60..12,000 nodes, fails a naive Draw-3 greedy bot
 const fallbackSeeds = {
-  facile: [100009, 100029, 100036, 100066, 100079, 100101, 100106, 100116, 100121, 100132, 100147, 100160, 100167, 100205, 100208, 100231],
-  moyen: [100064, 100082, 100083, 100119, 100202, 100218, 100249, 100252, 100261, 100263, 100267, 100276, 100296, 100299, 100305, 100308],
-  fort: [100015, 100043, 100077, 100099, 100103, 100125, 100293, 100314, 100329, 100358, 100460, 100470, 100506, 100507, 100510, 100572],
+  facile: [100009,100029,100036,100066,100079,100101,100106,100116,100121,100132,100147,100160,100167,100205,100208,100231,100243,100247,100248,100285,100302,100303,100332,100357,100364,100367,100369,100371,100389,100391,100393,100415,100429,100437,100442,100467,100474,100489,100516,100517,100556,100567,100569,100582,100589,100592,100600,100607,100633,100672,100688,100701,100710,100721,100727,100738,100772,100774,100804,100805,100825,100847,100866,100867,100885,100943,100957,100958,101018,101040,101046,101062,101082,101086,101112,101164,101167,101197,101216,101232,101238,101242,101250,101254,101262,101291,101302,101308,101322,101329,101335,101349,101357,101361,101362,101371,101385,101398,101406,101425,101431,101433,101454,101476,101477,101503,101536,101578,101579,101593,101607,101649,101659,101707,101715,101752,101793,101797,101816,101864,101872,101878,101921,101942,101948,101970,101978,101986,101991,101996,101998,102024,102031,102050,102054,102079,102085,102111,102120,102189,102241,102249,102252,102292,102313,102331,102351,102355,102393,102394,102397,102401,102414,102421,102445,102463,102477,102484,102496,102559],
+  moyen: [100015,100037,100043,100077,100086,100099,100103,100110,100119,100125,100143,100171,100198,100233,100241,100246,100255,100286,100291,100293,100296,100309,100314,100328,100348,100349,100363,100373,100384,100387,100388,100417,100425,100426,100433,100451,100460,100482,100492,100501,100505,100506,100507,100510,100521,100545,100564,100572,100603,100608,100612,100627,100651,100657,100682,100687,100692,100694,100697,100709,100712,100734,100742,100743,100744,100751,100753,100754,100756,100765,100776,100782,100786,100800,100801,100814,100818,100820,100823,100827,100834,100840,100841,100860,100871,100889,100890,100893,100895,100913,100918,100931,100933,100939,100960,100978,100981,100983,100985,100986,101027,101030,101033,101035,101039,101069,101081,101090,101093,101110,101119,101131,101136,101137,101142,101180,101208,101227,101244,101256,101271,101283,101323,101327,101330,101340,101346,101382,101387,101401,101409,101424,101437,101450,101452,101461,101481,101484,101510,101514,101523,101531,101533,101535,101539,101542,101549,101599,101603,101633,101656,101673,101675,101678,101697,101710,101716,101732,101733,101748],
+  fort: [600001,600002,600005,600007,600008,600009,600013,600020,600021,600024,600025,600028,600029,600031,600032,600035,600036,600038,600041,600045,600047,600048,600049,600056,600057,600060,600061,600062,600063,600065,600067,600068,600072,600074,600075,600079,600081,600082,600083,600084,600086,600087,600089,600090,600092,600093,600094,600096,600099,600101,600103,600106,600107,600108,600110,600111,600113,600114,600115,600122,600130,600131,600132,600135,600137,600138,600139,600141,600143,600144,600145,600149,600152,600158,600159,600160,600162,600163,600165,600166,600167,600169,600175,600176,600177,600178,600179,600183,600184,600186,600188,600190,600191,600192,600193,600194,600199,600202,600203,600205,600207,600208,600209,600210,600211,600212,600213,600214,600215,600217,600221,600223,600225,600226,600227,600228,600229,600230,600231,600232,600234,600241,600245,600247,600249,600250,600252,600255,600256,600259,600260,600261,600263,600264,600265,600266,600267,600268,600270,600273,600276,600278,600280,600284,600285,600288,600289,600291,600294,600295,600296,600297,600298,600299,600303,600304,600309,600310,600313,600314],
 };
-function dealLevel(nodes) {
+const recentSeeds = { facile: [], moyen: [], fort: [] };
+function pickSeed(lv) {
+  const pool = fallbackSeeds[lv], used = recentSeeds[lv];
+  if (used.length >= pool.length) used.length = 0;
+  const avail = pool.filter(s => !used.includes(s));
+  const seed = avail[Math.floor(Math.random() * avail.length)];
+  used.push(seed);
+  return seed;
+}
+function dealLevel(nodes, draw = drawCount()) {
+  if (draw === 3) return nodes >= 60 && nodes <= 12000 ? 'fort' : null;
   if (nodes <= 35) return 'facile';
-  if (nodes >= 90 && nodes <= 200) return 'moyen';
-  if (nodes >= 900 && nodes <= 2500) return 'fort';
+  if (nodes >= 150 && nodes <= 2500) return 'moyen';
   return null;
 }
 function winnableDeal() {
-  const budget = { facile: 35, moyen: 200, fort: 2500 }[level];
-  for (let attempt = 0; attempt < 4; attempt++) {
-    S = freshDeal();
-    const result = solve(toSolver(), budget);
-    if (result.win && dealLevel(result.nodes) === level) return S;
+  const draw = level === 'fort' ? 3 : 1;
+  if (level === 'facile') {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      S = freshDeal(Math.random, 1);
+      const result = solve(toSolver(), 35);
+      if (result.win && dealLevel(result.nodes, 1) === 'facile') return S;
+    }
   }
-  const seeds = fallbackSeeds[level];
-  const seed = seeds[Math.floor(Math.random() * seeds.length)];
-  S = freshDeal(Cards.seededRandom(seed));
+  S = freshDeal(Cards.seededRandom(pickSeed(level)), draw);
   return S;
 }
 
@@ -415,8 +429,12 @@ function clickStock() {
   if (!S.stock.length && !S.waste.length) return Kit.tell(`La pioche est vide : toutes ses cartes sont sur la table.${next()}`);
   window.Sound?.play(S.stock.length ? 'flip' : 'card');
   act(() => {
-    if (S.stock.length) { const c = S.stock.pop(); c.up = true; S.waste.push(c); }
-    else { S.stock = S.waste.reverse().map(c => ({ id: c.id, up: false })); S.waste = []; }
+    if (S.stock.length) {
+      const n = Math.min(drawCount(), S.stock.length);
+      for (let i = 0; i < n; i++) { const c = S.stock.pop(); c.up = true; S.waste.push(c); }
+    } else {
+      S.stock = S.waste.reverse().map(c => ({ id: c.id, up: false })); S.waste = [];
+    }
   });
 }
 function choose(id) {
@@ -464,19 +482,21 @@ function onTap(id, pile) {
 }
 
 // Sends safe cards home one by one, and finishes the game once everything is face up.
+// In Draw-3 (Difficile), mid-game auto-send is disabled so the player decides tableau holdbacks.
 // It waits while the player holds a card, reads a hint or answers a question.
 function autoStep() {
   if (busy) return;
   if (hintPending || drag || sel !== null || hintStock || dialogOpen()) { autoT = setTimeout(autoStep, AUTO_DELAY); return; }
   if (isWon()) return celebrate();
   const finishing = S.tab.every(p => p.every(c => c.up));
+  const allowMidAuto = drawCount() !== 3;
   const x = toSolver();
   const cands = [];
   if (S.waste.length) cands.push({ a: 'waste', k: S.waste.length - 1 });
   S.tab.forEach((p, i) => { if (p.length) cands.push({ a: 'tab', i, k: p.length - 1 }); });
   for (const loc of cands) {
     const id = pileOf(loc)[loc.k].id;
-    if (canFound(id) && !pileOf(loc)[loc.k].kept && (finishing || sSafe(x, id))) {
+    if (canFound(id) && !pileOf(loc)[loc.k].kept && (finishing || (allowMidAuto && sSafe(x, id)))) {
       // In play, the card and its pile are framed first, so the player sees what moves and where.
       if (!finishing && autoId !== id) {
         autoId = id;
@@ -497,10 +517,17 @@ function autoStep() {
     }
   }
   // Nothing goes home: the finish turns the stock, at most one full turn without a card going home.
-  if (finishing && S.stock.length + S.waste.length && turns <= S.stock.length + S.waste.length) {
+  const canTurnFinish = finishing && S.stock.length + S.waste.length
+    && turns <= S.stock.length + S.waste.length
+    && (drawCount() === 1 || reachableTalon().some(id => canFound(id)));
+  if (canTurnFinish) {
     turns++;
-    if (S.stock.length) { const c = S.stock.pop(); c.up = true; S.waste.push(c); }
-    else { S.stock = S.waste.reverse().map(c => ({ id: c.id, up: false })); S.waste = []; }
+    if (S.stock.length) {
+      const n = Math.min(drawCount(), S.stock.length);
+      for (let i = 0; i < n; i++) { const c = S.stock.pop(); c.up = true; S.waste.push(c); }
+    } else {
+      S.stock = S.waste.reverse().map(c => ({ id: c.id, up: false })); S.waste = [];
+    }
     render(); save();
     autoT = setTimeout(autoStep, FINISH_DELAY);
     return;
@@ -511,7 +538,7 @@ function autoStep() {
     autoCount = 0;
   }
   checkStuck();
-  checkLost();
+  if (drawCount() !== 3) checkLost();
   coach();
 }
 function checkStuck() {
@@ -524,11 +551,16 @@ function checkStuck() {
   dialog('Plus aucun coup possible', 'Aucune carte ne peut plus bouger.',
     [['Revenir en arrière', backToWinnable, true], ['Nouvelle partie', askNewGame]]);
 }
-// A legal move that changes something: a card of the stock or the waste that fits somewhere (the stock
-// can be turned until it shows), or a column card with a place. A king that only goes from the bottom
-// of a column to an empty column changes nothing, and taking a card back from home does not count.
+// Reachable card ids from the stock/waste cycle (every card in Draw-1; exact 3-card cycle in Draw-3).
+function reachableTalon() {
+  if (drawCount() === 3) return sReachable(toSolver()).map(r => r.id);
+  return S.stock.concat(S.waste).map(c => c.id);
+}
+// A legal move that changes something: a reachable card of the stock or the waste that fits somewhere,
+// or a column card with a place. A king that only goes from the bottom of a column to an empty column
+// changes nothing, and taking a card back from home does not count.
 function anyMove() {
-  for (const c of S.stock.concat(S.waste)) if (canFound(c.id) || S.tab.some((p, i) => canTab(c.id, i))) return true;
+  for (const id of reachableTalon()) if (canFound(id) || S.tab.some((p, i) => canTab(id, i))) return true;
   for (let i = 0; i < 7; i++) for (let k = 0; k < S.tab[i].length; k++) {
     if (!S.tab[i][k].up) continue;
     if (useful({ a: 'tab', i, k }).length) return true;
@@ -550,8 +582,13 @@ function lostDialog() {
     [['Revenir en arrière', backToWinnable, true], ['Nouvelle partie', askNewGame]]);
 }
 
+const LEVEL_NOTES = {
+  facile: 'Pioche 1 carte · cartes marquées',
+  moyen: 'Pioche 1 carte · plus de réflexion',
+  fort: 'Pioche 3 par 3 · jeu exigeant',
+};
 function askNewGame() {
-  if (!drag) Kit.chooseLevel(level, S.moves > 0 && !isWon(), newGame);
+  if (!drag) Kit.chooseLevel(level, S.moves > 0 && !isWon(), newGame, LEVEL_NOTES);
 }
 async function newGame(nextLevel = level) {
   level = nextLevel;
@@ -604,7 +641,7 @@ function backToWinnable() {
 // Next move of a winning plan. The plan is kept, so following the hints
 // never walks in circles: it is only recomputed when the player leaves it.
 // The plan key keeps column order, because plan moves name columns by number.
-const planKey = x => x.cols.map(c => c.d.length + ':' + c.u.join(',')).join('|') + '#' + x.t.join(',');
+const planKey = x => x.cols.map(c => c.d.length + ':' + c.u.join(',')).join('|') + '#' + (x.draw === 3 ? (x.w || 0) + ':' : '') + x.t.join(',');
 async function hintMove() {
   const x = toSolver(), pre = [];
   const game = S, position = JSON.stringify(x);
@@ -617,7 +654,20 @@ async function hintMove() {
   if (!r.win) return r;
   plan = new Map();
   let y = x;
-  for (const m of r.path) { const ky = planKey(y); if (!plan.has(ky)) plan.set(ky, m); y = sApply(y, m); }
+  for (const m of r.path) {
+    const ky = planKey(y);
+    if (!plan.has(ky)) plan.set(ky, m);
+    if (y.draw === 3 && (m.k === 'xf' || m.k === 'xt') && m.pos) {
+      const n = y.t.length;
+      let w = y.w || 0;
+      for (let step = 0; step <= n + 3 && w !== m.pos; step++) {
+        w = w >= n ? 0 : Math.min(n, w + 3);
+        const ki = planKey({ cols: y.cols, t: y.t, w, draw: 3 });
+        if (!plan.has(ki)) plan.set(ki, m);
+      }
+    }
+    y = sApply(y, m);
+  }
   return { move: r.path[0] };
 }
 function hintText(m, dst) {
@@ -630,7 +680,8 @@ function hintText(m, dst) {
 }
 function hintDraw() {
   clearSel(); hintStock = true;
-  setMsg(S.stock.length ? 'Cliquez sur la pioche pour tourner une carte.' : 'Cliquez sur la pioche pour la retourner.');
+  setMsg(S.stock.length ? (drawCount() === 3 ? 'Cliquez sur la pioche pour tourner 3 cartes.' : 'Cliquez sur la pioche pour tourner une carte.')
+    : 'Cliquez sur la pioche pour la retourner.');
   render();
 }
 let hintPending = false, noSafe = false; // noSafe: the hint found no safe move, so "Annuler" is the next button
@@ -739,6 +790,9 @@ function layout() {
 const colX = i => L.left + i * (L.w + L.gap);
 const bankX = j => colX(j);
 const foundXY = s => [colX(3 + s), L.top];
+// Horizontal fan step for the 3 visible waste cards in Difficile: keeps the corner index readable
+// without overlapping the first Rangement pile at colX(3).
+const wasteFan = () => drawCount() === 3 ? Math.min(Math.round(L.w * 0.34), Math.floor((L.w + L.gap) / 2)) : 0;
 // A long column squeezes face-down cards first, then face-up ones down to a readable strip.
 // Past that, the table scrolls.
 function colY(pile) {
@@ -760,7 +814,7 @@ function hitPile(x, y) {
   const g = L.gap / 2;
   const inside = (rx, ry) => x >= rx - g && x <= rx + L.w + g && y >= ry - g && y <= ry + L.h + g;
   if (inside(bankX(0), L.top)) return { a: 'stock' };
-  if (inside(bankX(1), L.top)) return { a: 'waste' };
+  if (x >= bankX(1) - g && x <= bankX(1) + 2 * wasteFan() + L.w + g && y >= L.top - g && y <= L.top + L.h + g) return { a: 'waste' };
   for (let s = 0; s < 4; s++) if (inside(...foundXY(s))) return { a: 'found', i: s };
   for (let i = 0; i < 7; i++) if (x >= colX(i) - g && x <= colX(i) + L.w + g && y >= L.ty - g) return { a: 'tab', i };
   return null;
@@ -789,7 +843,16 @@ function render(opts = {}) {
   const under = new Set();
   const flat = (pile, x, y, z) => pile.forEach((c, k) => { spots.push([c, x, y, z + k]); if (k < pile.length - 2) under.add(c.id); });
   flat(S.stock, bankX(0), L.top, 1);
-  flat(S.waste, bankX(1), L.top, 100);
+  if (drawCount() === 3 && S.waste.length) {
+    const fan = wasteFan(), start = Math.max(0, S.waste.length - 3);
+    S.waste.forEach((c, k) => {
+      const shift = k <= start ? 0 : (k - start) * fan;
+      spots.push([c, bankX(1) + shift, L.top, 100 + k]);
+      if (k < start) under.add(c.id);
+    });
+  } else {
+    flat(S.waste, bankX(1), L.top, 100);
+  }
   S.found.forEach((f, s) => flat(f, ...foundXY(s), 200));
   S.tab.forEach((p, i) => { const ys = colY(p); p.forEach((c, k) => spots.push([c, colX(i), ys[k], 300 + k])); });
 

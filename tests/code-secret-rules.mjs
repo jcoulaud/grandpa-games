@@ -14,17 +14,17 @@ for (const [level, L] of Object.entries(C.LEVELS)) {
   const seen = new Set();
   for (let seed = 1; seed <= 300; seed++) {
     const G = C.newGame(level, seed);
-    if (G.code.length !== L.holes || G.code.some(c => c < 0 || c >= L.colors) || (!L.repeat && new Set(G.code).size !== L.holes) || !C.valid(G)) bad++;
+    if (G.code.length !== L.holes || G.code.some(c => c < 0 || c >= L.colors) || (!L.repeat && new Set(G.code).size !== L.holes) || (L.mustRepeat && new Set(G.code).size === L.holes) || !C.valid(G)) bad++;
     G.code.forEach(c => seen.add(c));
   }
   ok(!bad, `${level}: 300 codes of ${L.holes} pegs in ${L.colors} colours${L.repeat ? '' : ', each colour once'}`, `${bad} bad`);
   ok(seen.size === L.colors, `${level}: every colour shows up in the codes`);
   ok(same(C.newGame(level, 77), C.newGame(level, 77)), `${level}: a seed always gives the same code`);
 }
-ok(same(C.LEVELS.facile, { holes: 4, colors: 6, repeat: false, rows: 12 }) && same(C.LEVELS.moyen, { holes: 4, colors: 6, repeat: true, rows: 10 })
-  && same(C.LEVELS.fort, { holes: 5, colors: 8, repeat: true, rows: 8 }), 'the levels: 4 of 6 without repeats in 12 rows, 4 of 6 in 10, 5 of 8 in 8');
+ok(same(C.LEVELS.facile, { holes: 4, colors: 6, repeat: false, rows: 10 }) && same(C.LEVELS.moyen, { holes: 4, colors: 6, repeat: true, rows: 8 })
+  && same(C.LEVELS.fort, { holes: 5, colors: 8, repeat: true, mustRepeat: true, rows: 7 }), 'the levels: 4 of 6 without repeats in 10 rows, 4 of 6 in 8, 5 of 8 with forced repeat in 7');
 ok(C.COLORS.length === 8 && new Set(C.COLORS.map(c => c.sym)).size === 8 && new Set(C.COLORS.map(c => c.fill)).size === 8, 'eight colours, each with its own symbol');
-ok(C.allCodes('facile').length === 360 && C.allCodes('moyen').length === 1296 && C.allCodes('fort').length === 32768, 'the levels hide one code among 360, 1,296 and 32,768');
+ok(C.allCodes('facile').length === 360 && C.allCodes('moyen').length === 1296 && C.allCodes('fort').length === 26048, 'the levels hide one code among 360, 1,296 and 26,048');
 
 // 2. The clues.
 ok(same(C.score([0, 1, 2, 3], [0, 1, 3, 4]), [2, 1]), 'the rules guide example: rouge bleu vert blanc against rouge bleu jaune vert gives 2 and 1');
@@ -76,12 +76,12 @@ ok(C.sentence(2, 1) === '2 bien placées, 1 mal placée' && C.sentence(0, 0) ===
   ok(C.place(W, 0, 1) === null && C.submit(W) === null && C.refusal(W, 0, 1) === 'over', 'nothing plays after the end');
   let L = C.newGame('moyen', 12);
   const miss = L.code.map(c => (c + 1) % 6);
-  for (let k = 0; k < 10; k++) L = C.submit(fill(L, miss));
-  ok(L.result === 'lost' && L.tries.length === 10, 'ten wrong rows at Moyen lose the game');
+  for (let k = 0; k < 8; k++) L = C.submit(fill(L, miss));
+  ok(L.result === 'lost' && L.tries.length === 8, 'eight wrong rows at Moyen lose the game');
   ok(C.valid(G) && C.valid(W) && C.valid(L), 'the games played are valid saves');
 }
 
-// 5. Undo: the last peg, then a whole row; never after the end.
+// 5. Undo: the last peg everywhere; a validated row only at Facile (never at Moyen/Difficile); never after the end.
 {
   let G = C.newGame('facile', 21);
   G = C.place(C.place(G, 2, 0), 0, 5);
@@ -89,7 +89,17 @@ ok(C.sentence(2, 1) === '2 bien placées, 1 mal placée' && C.sentence(0, 0) ===
   ok(same(U.cur, [-1, -1, 0, -1]), 'undo takes back the last peg put');
   G = C.submit(fill(C.newGame('facile', 21), [0, 1, 2, 3]));
   U = C.undo(G);
-  ok(U.tries.length === 0 && same(U.cur, [0, 1, 2, 3]) && U.order.length === 4, 'with an empty row, undo gives the last row back');
+  ok(U.tries.length === 0 && same(U.cur, [0, 1, 2, 3]) && U.order.length === 4, 'at Facile with an empty row, undo gives the last row back');
+  // Moyen & Difficile: undo works on current-row pegs, NEVER pops a validated try!
+  for (const lv of ['moyen', 'fort']) {
+    let M = C.newGame(lv, 21);
+    const guess = M.code.map(c => (c + 1) % M.colors);
+    M = C.submit(fill(M, guess));
+    ok(C.undo(M) === null, `${lv}: cannot undo a validated try once its clue is shown`);
+    const M2 = C.place(M, 0, 2);
+    const MU = C.undo(M2);
+    ok(MU && MU.tries.length === 1 && MU.cur[0] === -1, `${lv}: undo still removes unsubmitted pegs in the current row`);
+  }
   ok(C.undo(C.newGame('facile', 21)) === null, 'a new game has nothing to undo');
   const W = C.submit(fill(C.newGame('facile', 22), C.newGame('facile', 22).code));
   ok(C.undo(W) === null, 'a finished game cannot be undone: the code was shown');
@@ -187,12 +197,14 @@ for (const [level, n] of [['facile', 200], ['moyen', 150], ['fort', 25]]) {
 
 // 10. A save read back is checked whole.
 {
-  let old = { ...C.newGame('fort', 8), rows: 10 };
+  let old = { ...C.newGame('fort', 8), rows: 10, code: [0, 1, 2, 3, 4] };
   const miss = old.code.map(c => (c + 1) % old.colors);
   for (let k = 0; k < 9; k++) old = C.submit(fill(old, miss));
-  ok(C.valid(old) && !old.result, 'an older difficult game still has its tenth try');
+  ok(C.valid(old) && !old.result && C.possible(old).some(c => same(c, old.code)), 'an older 10-row difficult save (even with all-distinct code) still loads and hints work');
   old = C.submit(fill(old, miss));
   ok(C.valid(old) && old.result === 'lost', 'the original limit still ends the older game');
+  ok(C.valid({ ...C.newGame('facile', 8), rows: 12 }) && C.valid({ ...C.newGame('moyen', 8), rows: 10 }) && C.valid({ ...C.newGame('fort', 8), rows: 8 }), 'legacy 12/10/8-row saves remain valid');
+  ok(!C.valid({ ...C.newGame('fort', 8), code: [0, 1, 2, 3, 4] }), 'a new 7-row Difficile save without a repeated colour is refused');
   const G = C.submit(fill(C.newGame('moyen', 8), [0, 0, 1, 1]));
   ok(C.valid(G), 'a game in progress is valid');
   const t = G.tries[0];

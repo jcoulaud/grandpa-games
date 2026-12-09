@@ -525,8 +525,8 @@ let stale = false;
 addEventListener('gg-stale', () => { stale = true; cancelAll(); render(); });
 
 const ptsText = n => n === 0 ? 'aucun point' : n === 1 ? '1 point' : `${n} points`;
-// André helps at the first two tables. At Difficile the player takes more responsibility for the team.
-const levelOf = seat => seat === 2 ? (level === 'fort' ? 'moyen' : 'fort') : level;
+// André is always a reliable partner ('fort'); the level sets Simone and Henri's strength.
+const levelOf = seat => seat === 2 ? 'fort' : level;
 const teamName = t => t === 0 ? US : THEM;
 
 /* ---------- Saves ---------- */
@@ -878,8 +878,13 @@ function showHint() {
   }, 40);
 }
 
+const LEVEL_NOTES = {
+  facile: 'Simone et Henri jouent simple',
+  moyen: 'Simone et Henri réfléchissent',
+  fort: 'Simone et Henri jouent serré',
+};
 function askNewGame() {
-  Kit.chooseLevel(level, started && G.phase !== 'over', newGame);
+  Kit.chooseLevel(level, started && G.phase !== 'over', newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   cancelAll();

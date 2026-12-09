@@ -611,8 +611,13 @@ function moveShips() {
   if (saved) say(`Vos bateaux sont placés autrement. Cliquez sur la mer de l'ordinateur, ${where()}, pour tirer.`);
 }
 
+const LEVEL_NOTES = {
+  facile: "L'ordinateur tire au hasard",
+  moyen: 'Suit ses tirs touchés',
+  fort: 'Flotte rusée, tir précis',
+};
 function askNewGame() {
-  Kit.chooseLevel(level, playing(), newGame);
+  Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   timers.forEach(clearTimeout); timers = [];

@@ -56,7 +56,7 @@ const CORE = [
   'petanque/gravel.webp', 'petanque/bark.webp', 'petanque/oak.webp', 'petanque/foliage.webp', 'petanque/sky.webp',
   'petanque/regles/', 'petanque/regles/hero.webp',
   'blog/petanque-regles-et-histoire/', 'blog/petanque-regles-et-histoire/hero.webp', 'blog/petanque-regles-et-histoire/place-du-village.webp',
-  ...['coq', 'vache', 'cochon', 'chat', 'chien', 'mouton', 'canard', 'lapin', 'tournesol', 'pomme', 'cerises', 'poire', 'carotte', 'tracteur', 'arrosoir'].map(id => `paires/img/${id}.webp`),
+  ...['coq', 'vache', 'cochon', 'chat', 'chien', 'mouton', 'canard', 'lapin', 'tournesol', 'pomme', 'cerises', 'poire', 'carotte', 'tracteur', 'arrosoir', 'fraise', 'poule', 'marguerite'].map(id => `paires/img/${id}.webp`),
   ...['vous', 'jeanne', 'louise', 'simone', 'odette', 'colette', 'yvonne', 'paul', 'marcel', 'rene', 'andre', 'henri', 'gaston'].map(id => `lib/avatars/${id}.webp`),
 ];
 

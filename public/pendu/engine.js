@@ -11,12 +11,13 @@
 (function (root) {
   'use strict';
   // The key 'fort' shows as "Difficile" (lib/kit.js). lives: the petals of the daisy. first: the first letter is
-  // shown at the start, everywhere it is in the word.
+  // shown at the start, everywhere it is in the word. theme: whether the theme clue is shown and used by the hint.
   const LEVELS = {
-    facile: { lives: 10, first: true },
-    moyen: { lives: 8, first: false },
-    fort: { lives: 6, first: false },
+    facile: { lives: 10, first: true, theme: true },
+    moyen: { lives: 7, first: false, theme: true },
+    fort: { lives: 5, first: false, theme: false },
   };
+  const LEGACY_LIVES = { facile: 10, moyen: 8, fort: 6 };
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   // The letters of French text, the most frequent first: the order a player who knows nothing would try.
   const FRENCH = 'EASIRNTOULDCMPGBVHFQYXJKWZ';
@@ -115,20 +116,23 @@
     return { G: g, kind: 'miss', text: t };
   }
 
-  // The words of the level and of the theme that still fit what he sees: the same letters in the same places,
-  // the same hyphens, none of the letters that missed, no other place for a letter found, and not a word he
-  // proposed. The word itself is always one of them.
+  // The words of the level (and of the theme when the level shows it) that still fit what he sees: the same letters
+  // in the same places, the same hyphens, none of the letters that missed, no other place for a letter found, and not
+  // a word he proposed. The word itself is always one of them.
   function candidates(G) {
     const k = key(G.word), tried = new Set(G.tried), wrong = new Set(G.wrong);
+    const useTheme = LEVELS[G.level].theme;
     const pattern = [...k].map(c => c === '-' || tried.has(c) ? c : null);
-    return bank(G.level).filter(w => {
-      if (w.theme !== G.theme || w.key.length !== k.length || wrong.has(w.key.replace(/-/g, ''))) return false;
+    const list = bank(G.level).filter(w => {
+      if ((useTheme && w.theme !== G.theme) || w.key.length !== k.length || wrong.has(w.key.replace(/-/g, ''))) return false;
       for (let i = 0; i < k.length; i++) {
         const c = w.key[i], p = pattern[i];
         if (p !== null ? c !== p : (c === '-' || tried.has(c))) return false;
       }
       return true;
     });
+    if (!list.some(w => w.key === k)) list.push({ word: G.word, theme: G.theme, zipf: 3, key: k });
+    return list;
   }
 
   // "Que jouer maintenant ?": the letter not yet tried that the most words still possible contain; between two,
@@ -145,18 +149,21 @@
     return best && { ...best, n: list.length };
   }
 
-  // A save read back must be a game this file could have made: a word of the list, letters, and a result that
-  // matches them.
+  // A save read back must be a game this file (or an older version of it) could have made: a valid French word
+  // string, letters, and a result that matches them (allowing legacy petal counts for in-progress saves).
   function valid(G) {
-    if (!G || typeof G !== 'object' || !LEVELS[G.level] || typeof G.word !== 'string' || typeof G.theme !== 'string') return false;
-    if (!bank(G.level).some(w => w.word === G.word && w.theme === G.theme)) return false;
+    if (!G || typeof G !== 'object' || !LEVELS[G.level] || typeof G.word !== 'string' || typeof G.theme !== 'string' || !G.theme.length) return false;
+    if (!/^[a-zàâäçéèêëîïôöùûüÿ]+(-[a-zàâäçéèêëîïôöùûüÿ]+)*$/.test(G.word)) return false;
+    const k = key(G.word), bareLen = k.replace(/-/g, '').length;
+    if (bareLen < 4 || bareLen > 15 || !/[AEIOUY]/.test(k)) return false;
     if (!Array.isArray(G.tried) || !G.tried.every(L => typeof L === 'string' && /^[A-Z]$/.test(L)) || new Set(G.tried).size !== G.tried.length) return false;
     if (!Array.isArray(G.given) || !G.given.every(L => G.tried.includes(L))) return false;
     if (!Array.isArray(G.wrong) || !G.wrong.every(t => typeof t === 'string' && /^[A-Z]+$/.test(t))) return false;
-    const won = solved(G), lost = lives(G) <= 0;
+    const maxLives = LEGACY_LIVES[G.level];
+    const m = misses(G), won = solved(G);
     if (G.result === 'won') return won;
-    if (G.result === 'lost') return lost;
-    return G.result === '' && !won && !lost;
+    if (G.result === 'lost') return m >= LEVELS[G.level].lives && m <= maxLives;
+    return G.result === '' && !won && m < maxLives;
   }
   // A save without a known level is a Facile game.
   const withLevel = G => G && typeof G === 'object' && !LEVELS[G.level] ? { ...G, level: 'facile' } : G;

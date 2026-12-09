@@ -307,8 +307,8 @@
       <svg class="garrow" viewBox="0 0 54 40"><path d="M4 20h44M36 8l12 12-12 12"/></svg>
       <div class="gpaper"><div class="gg" data-g="#Note de musique>*|.|." data-cols="2.6 1 1" data-w="1 2" data-k="1"></div></div>
     </div>
-    <p class="guide-lead">Un mot juste devient vert : ses lettres ne bougent plus.</p>
-    <p class="guide-more">Le jeu passe au mot suivant, ou cliquez sur une autre définition.</p>
+    <p class="guide-lead">Un mot juste devient vert (sauf en Difficile).</p>
+    <p class="guide-more">En Difficile, fiez-vous aux croisements ou à « Vérifier ».</p>
   </section>
   <section class="page">
     <h3>Demander de l’aide</h3>
@@ -393,26 +393,34 @@ function load() {
 }
 
 /* ---------- Words found ----------
-   A word is found once every one of its letters is right. Its letters then stay: they turn green, typing
-   skips them, and « Effacer » leaves them. The save keeps only the letters, so this is read from them.
-   done: the words found. sure: their cells. locked: those cells and the letters given by the game. */
+   At Facile and Moyen, a word is found once every one of its letters is right: its letters turn green and stay.
+   At Difficile, automatic word locking is off (like a printed newspaper grid): typed letters stay in blue pen
+   until the whole grid is solved or the player uses « Vérifier » / « Que jouer maintenant ? ». */
+const AUTO_LOCK = () => M.LEVELS[G.level].autoLock;
 function marks() {
   const done = new Set(), sure = new Set();
-  WS().forEach((w, k) => {
-    if (!w.cells.every(i => G.typed[i] === G.grid[i])) return;
-    done.add(k);
-    w.cells.forEach(i => sure.add(i));
-  });
+  if (AUTO_LOCK() || G.result) {
+    WS().forEach((w, k) => {
+      if (!w.cells.every(i => G.typed[i] === G.grid[i])) return;
+      done.add(k);
+      w.cells.forEach(i => sure.add(i));
+    });
+  }
   const locked = new Set(sure);
   for (let i = 0; i < G.given.length; i++) if (G.given[i] === '1') locked.add(i);
   return { done, sure, locked };
 }
-const isFound = w => WS()[w].cells.every(i => G.typed[i] === G.grid[i]);
+const isFound = w => (AUTO_LOCK() || !!G.result) && WS()[w].cells.every(i => G.typed[i] === G.grid[i]);
 // The next word still to find after this one, in reading order, round the grid.
 function nextTodo(from) {
   const n = WS().length;
-  for (let k = 1; k < n; k++) if (!isFound((from + k) % n)) return (from + k) % n;
-  return undefined;
+  if (AUTO_LOCK()) {
+    for (let k = 1; k < n; k++) if (!isFound((from + k) % n)) return (from + k) % n;
+    return undefined;
+  }
+  for (let k = 1; k < n; k++) if (firstEmpty((from + k) % n) !== undefined) return (from + k) % n;
+  for (let k = 1; k < n; k++) if (WS()[(from + k) % n].cells.some(i => G.wrong[i] === '1')) return (from + k) % n;
+  return n > 1 ? (from + 1) % n : undefined;
 }
 
 /* ---------- Choosing a word ----------
@@ -432,8 +440,9 @@ function choose(w, cell, why) {
 const lettersOf = w => plural(WS()[w].cells.length, 'lettre', 'lettres');
 // The keys are beside the grid, or under it on a phone.
 const keysPlace = () => innerWidth < 700 ? 'sous la grille' : 'à droite';
-// What does not go in a word that is full: how many letters, and the button that shows them.
+// What does not go in a word that is full: Facile counts the wrong letters, Moyen says the word is not right yet.
 function almost(w) {
+  if (G.level !== 'facile') return 'Ce mot ne va pas encore. Revoyez les croisements, ou cliquez sur « Vérifier ».';
   const bad = WS()[w].cells.filter(i => G.typed[i] !== G.grid[i]).length;
   return bad === 1 ? 'Presque : une lettre de ce mot ne va pas. Cliquez sur « Vérifier » pour la voir.'
     : `Presque : ${bad} lettres de ce mot ne vont pas. Cliquez sur « Vérifier » pour les voir.`;
@@ -441,7 +450,7 @@ function almost(w) {
 function askLine() {
   if (G.result) return DONE;
   if (isFound(word)) return `Le mot ${name(word)} est trouvé. Cliquez sur une autre définition dans la grille.`;
-  if (firstEmpty(word) === undefined) return almost(word);
+  if (AUTO_LOCK() && firstEmpty(word) === undefined) return almost(word);
   return `${quote(word)}, en ${lettersOf(word)} : tapez les lettres au clavier, ou cliquez-les ${keysPlace()}.`;
 }
 let lastTap = null;
@@ -529,8 +538,13 @@ function settle(was, lead = '', tail) {
       const next = cells.find((c, k) => k > k0 && !locked.has(c));
       if (next !== undefined) at = next;
     }
-    // Every cell of the grid is written, but some letters do not go: they are struck in red.
+    // Every cell of the grid is written, but some letters do not go.
     if (!M.empty(G)) {
+      if (!AUTO_LOCK()) {
+        render();
+        window.Sound?.play('bad');
+        return Kit.say('La grille est pleine, mais certaines lettres ne vont pas. Cliquez sur « Vérifier » pour les voir.');
+      }
       G = M.mark(G);
       render();
       window.Sound?.play('bad');
@@ -538,6 +552,7 @@ function settle(was, lead = '', tail) {
       return Kit.say(`La grille est pleine, mais ${plural(bad, 'lettre ne va pas', 'lettres ne vont pas')} : barrée${bad > 1 ? 's' : ''} en rouge. Tapez la bonne lettre par-dessus.`);
     }
     render();
+    if (!AUTO_LOCK()) return Kit.say(lead + 'Mot rempli. Vérifiez les croisements, ou appuyez sur Entrée pour le mot suivant.');
     return Kit.say(lead + bravo + almost(word));
   }
   const k0 = cells.indexOf(at);
@@ -656,7 +671,12 @@ function pick(lv) {
   const harderClues = n => M.weight(M.newGame(lv, n)).hard;
   return harderClues(second) > harderClues(first) ? second : first;
 }
-function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: '9×7, 1res lettres et aide verte',
+  moyen: '11×8, vocabulaire plus riche',
+  fort: 'Grande grille, mots plus rares',
+};
+function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   pendingWin = null; clearTimeout(winTimer);
   stopAll(); lastTap = null;
@@ -932,9 +952,15 @@ function render(opts = {}) {
   const ws = WS(), cur = ws[word], over = !!G.result;
   if (!cur.cells.includes(at)) at = cur.cells[0];
   const { done, sure } = marks();
-  // The words found: « 12 mots sur 23 » and its green line.
-  $('count').innerHTML = over ? 'Grille finie' : `<b>${done.size}</b> ${done.size < 2 ? 'mot' : 'mots'} sur ${ws.length}`;
-  $('meter').style.setProperty('--p', Math.round(done.size / ws.length * 100) + '%');
+  // The words found (Facile/Moyen) or cells filled (Difficile, where words do not auto-lock).
+  if (AUTO_LOCK() || over) {
+    $('count').innerHTML = over ? 'Grille finie' : `<b>${done.size}</b> ${done.size < 2 ? 'mot' : 'mots'} sur ${ws.length}`;
+    $('meter').style.setProperty('--p', Math.round(done.size / ws.length * 100) + '%');
+  } else {
+    const total = [...G.grid].filter(x => x !== '#').length, filledN = total - M.empty(G);
+    $('count').innerHTML = `<b>${filledN}</b> / ${total} cases`;
+    $('meter').style.setProperty('--p', Math.round(filledN / total * 100) + '%');
+  }
   Kit.showWins(stats.won);
   layout();
   const inWord = new Set(cur.cells), pop = new Map();
@@ -986,8 +1012,9 @@ function render(opts = {}) {
   });
   justCell = -1; aidCell = -1; popWords = [];
   for (const id of ['hintBtn', 'checkBtn']) { $(id).disabled = over; $(id).dataset.why = 'Cette grille est finie : cliquez sur « Nouvelle partie ».'; }
-  // The next button to press when he waits (lib/kit.js): « Vérifier » on a word full but not right, else the hint.
-  if (!over && !done.has(word) && firstEmpty(word) === undefined) $('checkBtn').dataset.nudge = ''; else delete $('checkBtn').dataset.nudge;
+  // The next button to press when he waits (lib/kit.js): « Vérifier » on a word full but not right (Facile/Moyen)
+  // or a full unfinished grid (Difficile), else the hint.
+  if (!over && (AUTO_LOCK() ? (!done.has(word) && firstEmpty(word) === undefined) : !M.empty(G))) $('checkBtn').dataset.nudge = ''; else delete $('checkBtn').dataset.nudge;
   coach();
 }
 const LEVEL_GIVEN = () => M.LEVELS[G.level].given;

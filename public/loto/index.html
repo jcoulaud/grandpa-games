@@ -91,6 +91,7 @@
      numbers on white and the empty boxes in the card colour. */
   .carton { --card: #FFE39A; --card-dark: #D9A93B; position: relative; display: grid; grid-template-columns: calc(var(--cell) * .5) repeat(9, var(--cell)) var(--badge, 0px); padding: calc(var(--cell) * .1); border-radius: 8px;
     background: var(--card); box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 8px 18px rgba(40,18,0,.4); rotate: var(--tilt, 0deg); }
+  #cartons.no-badges .carton { grid-template-columns: calc(var(--cell) * .5) repeat(9, var(--cell)); }
   .carton.c1 { --card: #F7C3C6; --card-dark: #C2646B; }
   .carton.c2 { --card: #BFDDF4; --card-dark: #5A8DBA; }
   .carton.c3 { --card: #C7E7BF; --card-dark: #5E9A52; }
@@ -611,6 +612,10 @@ async function callIt() {
     window.Sound?.play('bad');
     hint = null;
     if (r.why === 'uncovered') {
+      if (G.level === 'fort') {
+        render();
+        return say('Pas encore : vérifiez vos cartons ou cliquez sur « Que faire maintenant ? ».');
+      }
       hint = { carton: r.carton, nums: r.open };
       render();
       const nums = andList(r.open.map(n => `le ${n}`));
@@ -688,7 +693,12 @@ function showHint() {
   hint = null; render();
   say(G.drawn ? 'Tous les numéros sortis sont couverts : cliquez sur « Tirer le numéro ».' : 'Cliquez sur « Tirer le numéro » pour commencer.');
 }
-function askNewGame() { Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: '1 carton, aides en jaune',
+  moyen: '2 cartons, comptes par ligne',
+  fort: '3 cartons, sans comptes',
+};
+function askNewGame() { Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   calm();
   if (lv) level = lv;
@@ -708,18 +718,19 @@ for (let n = 1; n <= 90; n++) { const i = document.createElement('i'); i.textCon
 $('bag').innerHTML = BAG;
 let boxEls = [];
 const boxEl = (c, n) => boxEls.find(e => +e.dataset.c === c && +e.dataset.n === n);
-function cartonHtml(rows, c, label) {
+function cartonHtml(rows, c, badges) {
   let html = `<div class="carton c${c % 4}" style="--tilt:${[-.6, .5, -.3, .4][c % 4]}deg"><div class="stub" aria-hidden="true"><i>LOTO</i></div>`;
   rows.forEach((row, r) => {
     for (const n of row)
       html += n ? `<div class="box num" data-c="${c}" data-n="${n}" role="button" tabindex="0"><b>${n}</b></div>` : '<div class="box blank"></div>';
-    html += `<div class="left" data-c="${c}" data-r="${r}" role="note"><span></span></div>`;
+    if (badges) html += `<div class="left" data-c="${c}" data-r="${r}" role="note"><span></span></div>`;
   });
   return html + '</div>';
 }
 function buildCartons() {
-  const mine = S().mine;
-  $('cartons').innerHTML = mine.map((rows, c) => cartonHtml(rows, c)).join('');
+  const mine = S().mine, showBadges = G.level !== 'fort';
+  $('cartons').classList.toggle('no-badges', !showBadges);
+  $('cartons').innerHTML = mine.map((rows, c) => cartonHtml(rows, c, showBadges)).join('');
   fullRows.clear();
   boxEls = [...$('cartons').querySelectorAll('.box.num')];
   layout();
@@ -727,7 +738,7 @@ function buildCartons() {
 let builtFor = null;
 function render(opt = {}) {
   if (!G) return;
-  if (builtFor !== G.seed + G.level) { builtFor = G.seed + G.level; laidOut = false; buildCartons(); }
+  if (builtFor !== G.seed + ':' + G.level) { builtFor = G.seed + ':' + G.level; laidOut = false; buildCartons(); }
   const has = outSet(), light = L.LEVELS[G.level].light && G.phase < 3, last = lastN();
   // The cartons
   for (const e of boxEls) {
@@ -784,7 +795,7 @@ function render(opt = {}) {
   // The neighbours
   seatsHead();
   const compact = $('seatsBox').classList.contains('compact');
-  const close = L.closeness(G);
+  const close = G.level === 'fort' ? people().map(() => null) : L.closeness(G);
   const seatsHtml = people().map((p, k) => {
     const left = close[k];
     const she = p.pronoun === 'elle', Pr = she ? 'Elle' : 'Il';
@@ -819,7 +830,7 @@ function bubble(k, text) {
 // Over the neighbours: what their numbers are for.
 function seatsHead() {
   const compact = $('seatsBox').classList.contains('compact');
-  const head = G.phase > 2 ? 'Vos voisins de table' : compact ? `Il leur manque, pour ${PHASE_NAME[G.phase]}&nbsp;:` : `Vos voisins, pour ${PHASE_NAME[G.phase]}&nbsp;:`;
+  const head = G.phase > 2 || G.level === 'fort' ? 'Vos voisins de table' : compact ? `Il leur manque, pour ${PHASE_NAME[G.phase]}&nbsp;:` : `Vos voisins, pour ${PHASE_NAME[G.phase]}&nbsp;:`;
   if ($('seatsHead').innerHTML !== head) $('seatsHead').innerHTML = head;
 }
 // The goal: the three steps of the partie, the one in play lit with its lot and what to do, the ones won ticked
@@ -848,6 +859,7 @@ function renderGoal() {
 // out that he has not covered still says what is missing, so the badge never finds a number for him.
 const fullRows = new Set();
 function renderBadges() {
+  if (G.level === 'fort') return;
   const wide = $('cartons').classList.contains('wide');
   S().mine.forEach((rows, c) => rows.forEach((row, r) => {
     const el = $('cartons').querySelector(`.left[data-c="${c}"][data-r="${r}"]`);
@@ -874,11 +886,11 @@ function layout() {
   if (!G) return;
   const root = document.documentElement.style, n = G.covered.length;
   if (innerWidth < 700) {
-    const W = table.clientWidth - 16 - 8 - 16;
+    const W = table.clientWidth - 16 - 8 - 16, showBadges = G.level !== 'fort';
     root.setProperty('--k', '1'); root.setProperty('--left', 'auto');
-    const cell = Math.floor(Math.min(44, W / 10.7));
+    const cell = Math.floor(Math.min(44, W / (showBadges ? 10.7 : 9.8)));
     root.setProperty('--cell', cell + 'px');
-    root.setProperty('--badge', Math.round(cell * .85) + 'px');
+    root.setProperty('--badge', showBadges ? Math.round(cell * .85) + 'px' : '0px');
     $('cartons').classList.remove('wide');
     $('wood').classList.remove('bare');
     $('seatsBox').classList.remove('compact');
@@ -906,14 +918,14 @@ function layout() {
   if (!fit(bc)) side.classList.add('tight');
   if (bc < 29 && !seats.classList.contains('compact')) { seats.classList.add('compact'); bc = Math.max(27, Math.floor(Math.min(40 * k, (W * .22 - 22) / 10.3))); while (bc > 27 && !fit(bc)) bc--; }
   // The cartons take the table, under the sentence of the goal. A table too short for both keeps the cartons.
-  const wood = $('wood'), cartons = $('cartons');
+  const wood = $('wood'), cartons = $('cartons'), showBadges = G.level !== 'fort';
   let best = null;
   for (const bare of [false, true]) {
     wood.classList.toggle('bare', bare);
     const midW = wood.clientWidth - 24, midH = wood.clientHeight - 24 - (bare ? 0 : $('goalLine').offsetHeight + 12 * k);
-    for (const wide of [true, false]) for (const cols of n > 1 ? [1, 2] : [1]) {
+    for (const wide of showBadges ? [true, false] : [false]) for (const cols of n > 1 ? [1, 2] : [1]) {
       const rows = Math.ceil(n / cols), per = (midW - (cols - 1) * 14) / cols;
-      const cell = Math.min(wide ? (per - 100) / 9.82 : per / 10.7, midH / (rows * 3.2 + (rows - 1) * .3));
+      const cell = Math.min(!showBadges ? per / 9.8 : wide ? (per - 100) / 9.82 : per / 10.7, midH / (rows * 3.2 + (rows - 1) * .3));
       if (wide && cell < 46) continue;
       // The words « encore 2 » win over a slightly larger box, and the sentence is kept while the boxes stay 34 px.
       const score = cell * (wide ? 1.15 : 1) - (bare && cell > 34 ? 100 : 0);
@@ -923,7 +935,7 @@ function layout() {
   wood.classList.toggle('bare', best.bare);
   const cell = Math.floor(Math.max(28, Math.min(84 * k, best.cell)));
   root.setProperty('--cell', cell + 'px');
-  root.setProperty('--badge', best.wide ? '96px' : Math.round(cell * .85) + 'px');
+  root.setProperty('--badge', showBadges ? (best.wide ? '96px' : Math.round(cell * .85) + 'px') : '0px');
   cartons.classList.toggle('wide', best.wide);
   cartons.style.gridTemplateColumns = `repeat(${best.cols}, auto)`;
   if (G) { renderBadges(); seatsHead(); }

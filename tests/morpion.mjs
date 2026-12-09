@@ -189,13 +189,16 @@ ok(/aligné 5 croix/.test(await g(() => document.getElementById('overText').text
 await page.screenshot({ path: `${OUT}/morpion-moyen-won.png` });
 await page.keyboard.press('Escape');
 
-// 13. Difficile answers through its worker, and the page does not freeze.
+// 13. Difficile answers through its worker, does not freeze, and disables automatic threat warnings.
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Difficile', exact: true }).click();
 await click(60);
 const t0 = Date.now();
 await ready();
 ok(await g(() => G.moves.length === 2 && worker !== null), `Difficile answers from its worker in ${Date.now() - t0} ms`);
+await setGame('fort', 1, [0, 59, 2, 60, 120, 61]);
+await g(() => { say(computerSaid(61)); });
+ok(await g(() => warning() === null) && !/Attention/.test(await msg()), 'Difficile disables automatic threat warnings: ' + await msg());
 
 // 14. Saves: an old save without a level loads as Facile; a broken save starts again with the rules.
 await g(() => GG.save('morpion', { moves: [4, 0] }));

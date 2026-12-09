@@ -180,8 +180,31 @@ const playStr = (G, s) => {
   }
   ok(legal, '40 plies of computer play are all legal');
   const t0 = Date.now();
-  D.think(D.newGame(), { time: 300 });
-  ok(Date.now() - t0 < 600, `the search stops on time (${Date.now() - t0} ms for 300 ms)`);
+  const deep = D.think(D.newGame(), { time: 500 });
+  ok(Date.now() - t0 < 800, `the search stops on time (${Date.now() - t0} ms for 500 ms)`);
+  ok(deep.depth >= 9, `Difficile reaches deep search rapidly (depth ${deep.depth} in 500 ms)`);
+  const bk = D.think(D.newGame(), { time: 500, book: true });
+  ok(bk && bk.move && D.moves(D.startBoard(), 1).some(m => m.from === bk.move.from && m.to === bk.move.to), 'opening book picks a legal FMJD opening move');
+  // Every opening book line must replay 100% legally to its full length (no truncated or illegal moves).
+  {
+    const broken = [];
+    for (const line of D.BOOK_LINES) {
+      let b = D.startBoard(), turn = D.WHITE;
+      const toks = line.split(' ');
+      for (let i = 0; i < toks.length; i++) {
+        const parts = toks[i].split(/[-x]/).map(Number);
+        const from = parts[0], to = parts[parts.length - 1];
+        const m = D.moves(b, turn).find(x => x.from === from && x.to === to);
+        if (!m) { broken.push(`ply ${i} (${toks[i]}) in "${line}"`); break; }
+        b = D.apply(b, m);
+        turn = -turn;
+      }
+    }
+    ok(D.BOOK_LINES.length >= 20 && broken.length === 0, `all ${D.BOOK_LINES.length} opening book lines replay legally to full length`, broken.join('; '));
+  }
+  // Positional eval: pion d'or (48) beats corner (46), and runaway passed man gets a strong bonus.
+  ok(D.evaluate(board('32,33,48', '18,19,3'), 1) > D.evaluate(board('32,33,46', '18,19,3'), 1), 'pion d\'or (48) is valued higher than corner (46)');
+  ok(D.evaluate(board('12,45', '40,26'), 1) > D.evaluate(board('38,45', '40,26'), 1) + 80, 'runaway passed man receives breakthrough bonus');
 }
 
 if (fails) { console.log(`\n${fails} FAILED`); process.exit(1); }

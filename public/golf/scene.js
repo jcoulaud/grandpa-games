@@ -975,9 +975,9 @@ export function createScene(canvas) {
     if (shot) {
       const n = full ? shot.path.length - 1 : reveal(level, shot),
         whole = n === shot.path.length - 1,
-        // Difficile never shows where the ball stops, also on a short putt.
+        // Difficile never shows where the ball stops or turns dots gold on normal aim (only on explicit Hint).
         fade = full ? 0 : whole && level !== 'fort' ? 0 : FADE[level] || 0,
-        list = whole && shot.sunk ? gold : dots,
+        list = whole && shot.sunk && (full || level !== 'fort') ? gold : dots,
         mat = new T.Matrix4(),
         at = [0];
       for (let i = 1; i <= n; i++) at.push(at[i - 1] + Math.hypot(shot.path[i].x - shot.path[i - 1].x, shot.path[i].z - shot.path[i - 1].z));
@@ -988,7 +988,7 @@ export function createScene(canvas) {
         run += at[i] - at[i - 1];
         if (run < 0.27 && i < n) continue;
         run = 0;
-        if (whole && shot.sunk && Math.hypot(p.x - h.cup.x, p.z - h.cup.z) < h.cup.r * 0.6) continue;
+        if (list === gold && Math.hypot(p.x - h.cup.x, p.z - h.cup.z) < h.cup.r * 0.6) continue;
         const k = fade ? Math.min(1, Math.max(0, (length - at[i]) / fade)) : 1;
         if (fade && k < 0.08) break;
         const size = 0.35 + 0.65 * k;
@@ -1017,6 +1017,7 @@ export function createScene(canvas) {
     if (reduced()) {
       window.Sound?.play('hit');
       place(shot.end, shot.sunk);
+      if (shot.water) window.Sound?.play('bad');
       if (shot.sunk) setTimeout(() => window.Sound?.play('pocket'), 300);
       return Promise.resolve();
     }
@@ -1073,6 +1074,7 @@ export function createScene(canvas) {
         }
         if (!shot.sunk) {
           putter.visible = false;
+          if (shot.water) window.Sound?.play('bad');
           place(shot.end);
           settleMill(f * dt);
           resolve();

@@ -268,7 +268,7 @@
       </div>
     </div>
     <p class="guide-lead">Une lettre absente fait tomber un pétale.</p>
-    <p class="guide-more">10 pétales au niveau facile, 8 au niveau moyen, 6 au niveau difficile.</p>
+    <p class="guide-more">10 pétales en facile, 7 en moyen, 5 en difficile (sans indice).</p>
   </section>
   <section class="page">
     <h3>Proposer le mot</h3>
@@ -460,10 +460,11 @@ function showHint() {
   const h = P.hint(G);
   hintL = h.letter;
   render();
+  const scope = P.LEVELS[G.level].theme ? ' du thème' : '';
   let why;
-  if (h.n === 1) why = `Essayez ${theLetter(h.letter)} : un seul mot du thème va encore avec ce que vous voyez, et il en a un.`;
-  else if (h.has === h.n) why = `Essayez ${theLetter(h.letter)} : les ${h.n} mots du thème qui restent possibles en ont tous un.`;
-  else why = `Essayez ${theLetter(h.letter)} : il est dans ${h.has} des ${h.n} mots du thème qui restent possibles.`;
+  if (h.n === 1) why = `Essayez ${theLetter(h.letter)} : un seul mot${scope} va encore avec ce que vous voyez, et il en a un.`;
+  else if (h.has === h.n) why = `Essayez ${theLetter(h.letter)} : les ${h.n} mots${scope} qui restent possibles en ont tous un.`;
+  else why = `Essayez ${theLetter(h.letter)} : il est dans ${h.has} des ${h.n} mots${scope} qui restent possibles.`;
   say(why + ' Cliquez sur la lettre entourée.');
 }
 // During his first game, the hand points at the letter the hint would ring.
@@ -474,7 +475,12 @@ function coach() {
 }
 
 /* ---------- New word, end of a word ---------- */
-function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: '10 pétales, 1re lettre et thème',
+  moyen: '7 pétales et indice de thème',
+  fort: '5 pétales, sans indice de thème',
+};
+function askNewGame() { stopAll(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 function nextWord() { if (playing()) return askNewGame(); newGame(level); }
 async function newGame(lv) {
   pendingEnd = null; clearTimeout(endTimer);
@@ -730,7 +736,9 @@ function render(found) {
     if (c && !was && found !== undefined) { e.classList.add('new'); e.style.setProperty('--d', fresh++ * TILE_MS + 'ms'); later(() => e.classList.remove('new'), 1300 + fresh * TILE_MS); }
     e.setAttribute('aria-label', c ? `Lettre ${i + 1} : ${c}` : `Lettre ${i + 1} : à trouver`);
   });
-  $('theme').textContent = CLUE[G.theme] || G.theme;
+  const showTheme = P.LEVELS[G.level].theme || !!G.result;
+  $('clue').querySelector('.lab').textContent = showTheme ? 'Indice' : 'Sans indice';
+  $('theme').textContent = showTheme ? (CLUE[G.theme] || G.theme) : 'Mot mystère';
   $('theme').title = $('theme').textContent;
   for (const L of P.ALPHABET) {
     const e = keyEls[L], tried = G.tried.includes(L), hit = tried && k.includes(L);

@@ -141,6 +141,21 @@ for (const level of ['facile', 'moyen', 'fort']) {
   ok(worst < 50, `${level}: the slowest turn took ${worst.toFixed(1)} ms`);
 }
 
+// Match-aware endgame (last 3 turns): on a Full [3,3,3,2,2] with [As, Full, Yams] open,
+// trailing heavily Difficile breaks the Full to chase a 50-point Yams; leading comfortably,
+// it locks the 25 safe points in Full.
+{
+  const mySheet = [null, 6, 9, 12, 15, 18, 12, 16, null, 30, 0, null, 20]; // top=60, bot=78 -> 138
+  const oppBehind = [null, 4, 6, 8, 10, 12, 9, 0, null, 0, 0, null, 15]; // 64
+  const oppAhead = [null, 8, 12, 16, 20, 24, 18, 24, null, 30, 40, null, 25]; // 252
+  const trailing = Y.advice({ ...Y.newGame('fort', 1), turn: 1, dice: [3, 3, 3, 2, 2], rolls: 2, sheets: [oppAhead, mySheet] });
+  const leading = Y.advice({ ...Y.newGame('fort', 1), turn: 1, dice: [3, 3, 3, 2, 2], rolls: 2, sheets: [oppBehind, mySheet] });
+  ok(trailing.kind === 'keep',
+    'trailing with 3 turns left, Difficile breaks a Full to chase higher points', JSON.stringify(trailing));
+  ok(leading.kind === 'write' && leading.box === B.full,
+    'leading comfortably with 3 turns left, Difficile locks 25 safe points in Full', JSON.stringify(leading));
+}
+
 // 7. The levels: playing whole sheets alone, each level scores more than the one below it.
 const average = level => {
   let sum = 0;
@@ -156,7 +171,7 @@ const average = level => {
   return sum / 150;
 };
 const avg = { facile: average('facile'), moyen: average('moyen'), fort: average('fort') };
-ok(avg.moyen > avg.facile + 25 && avg.fort > avg.moyen + 8 && avg.fort > 215,
+ok(avg.moyen > avg.facile + 25 && avg.fort > avg.moyen + 25 && avg.fort > 228,
   `averages: Facile ${avg.facile.toFixed(0)}, Moyen ${avg.moyen.toFixed(0)}, Difficile ${avg.fort.toFixed(0)}`);
 
 // 8. A whole game against the computer ends after 13 turns each with a result.

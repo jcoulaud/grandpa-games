@@ -175,6 +175,7 @@ ok(await g(() => G.level === 'facile' && G.drawn === 1), 'a save without a level
 // 14. The levels: two cartons and no light at Moyen, three at Difficile.
 await page.click('#newBtn');
 ok(await page.locator('#overText.warn').count() === 1, 'a new game during a partie warns that it will be erased');
+ok(await g(() => [...document.querySelectorAll('#overBtns button.choice')].map(b => b.dataset.note).join('|') === [LEVEL_NOTES.facile, LEVEL_NOTES.moyen, LEVEL_NOTES.fort].join('|')), 'the level picker shows the game-specific level notes');
 await page.getByRole('button', { name: 'Moyen', exact: true }).click();
 await wait(200);
 ok(await page.locator('#cartons .carton').count() === 2 && await g(() => G.level === 'moyen'), 'Moyen deals two cartons');
@@ -230,6 +231,23 @@ const board = await g(() => { const out = document.querySelector('#board i.out:n
   const st = e => getComputedStyle(e); return { outW: +st(out).fontWeight, notW: +st(not).fontWeight, outBg: st(out).backgroundImage !== 'none', notBg: st(not).backgroundImage === 'none' && st(not).backgroundColor === 'rgba(0, 0, 0, 0)', last: last && +last.textContent === Loto.setup(G).order[G.drawn - 1] && st(last).color === 'rgb(255, 255, 255)' }; });
 ok(board.outW >= 700 && board.notW <= 500 && board.outBg && board.notBg, 'on the board, a number out is bold on a disc and one not out is light, with no disc');
 ok(board.last, 'the last number out is the red disc');
+
+// 14d. Difficile removes UI crutches: no row badges, no premature-call missed-number radar, no neighbour spoilers.
+await g(() => {
+  G = { ...Loto.newGame('fort', 5150), drawn: 90 };
+  const r0 = Loto.setup(G).mine[0][0].filter(Boolean);
+  for (const n of r0.slice(0, 4)) G = Loto.cover(G, 0, n).G;
+  save(); render();
+});
+ok(await page.locator('#cartons .left').count() === 0, 'at Difficile the row badges are hidden');
+ok(await g(() => [...document.querySelectorAll('.seat')].every(e => !e.classList.contains('close') && e.querySelector('span').textContent === '5 cartons')),
+  'at Difficile the neighbours show their cartons without closeness spoilers');
+ok(await page.locator('#seatsHead').textContent() === 'Vos voisins de table', 'at Difficile the neighbour heading stays calm');
+await click('#callBtn');
+ok(await msg() === 'Pas encore : vérifiez vos cartons ou cliquez sur « Que faire maintenant ? ».', 'at Difficile a premature call with uncovered numbers does not reveal them: ' + await msg());
+ok(await page.locator('#cartons .box.lit').count() === 0, 'and does not highlight them');
+await page.click('#hintBtn');
+ok(await page.locator('#cartons .box.lit').count() === 1, 'at Difficile « Que faire maintenant ? » still highlights a number when clicked');
 
 // 15. Every window and size of docs/design.md: the table fits, the boxes and the board are large enough,
 // the text is 20 px or more, the buttons 44 px or more, the longest message fits, and the end dialog fits.

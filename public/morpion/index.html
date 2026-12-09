@@ -282,7 +282,7 @@
       <div class="gb big" data-b=".......|.+ooo..|...x.x."></div>
     </div>
     <p class="guide-lead">Fermez le bout de ses ronds.</p>
-    <p class="guide-more">Le jeu vous prévient quand l'ordinateur en a trois à la suite.</p>
+    <p class="guide-more">En Facile et Moyen, le jeu prévient quand l'ordinateur aligne trois ronds.</p>
   </section>
   <section class="page">
     <h3>Demander de l'aide</h3>
@@ -374,7 +374,9 @@ function turnMessage() {
   return big() ? 'À vous : cliquez sur une case vide pour poser votre croix.' : 'À vous : cliquez sur une case vide de la grille pour poser votre croix.';
 }
 // The warning when the computer can win or make an open four at its next move, else null.
+// Disabled in Difficile so the player reads threats on their own.
 function warning() {
+  if (level === 'fort') return null;
   const danger = Morpion.danger(G);
   if (danger === 'win') return `Attention : l'ordinateur peut aligner ${G.k} ronds au prochain coup. Bloquez-le : cliquez sur la case qui lui manque.`;
   if (danger === 'wins') return `Attention : l'ordinateur peut aligner ${G.k} ronds à plusieurs endroits, et une croix n'en bloque qu'un. Cliquez sur « Annuler le dernier coup ».`;
@@ -598,7 +600,13 @@ function showHint() {
   });
 }
 
-function askNewGame() { Kit.chooseLevel(level, playing(), newGame); }
+function askNewGame() {
+  Kit.chooseLevel(level, playing(), newGame, {
+    facile: 'Grille 3 × 3 · 3 croix',
+    moyen: 'Grille 11 × 11 · avec alertes',
+    fort: 'Grille 11 × 11 · sans alertes'
+  });
+}
 const nextGame = () => newGame(level);
 // The same level goes on with the series, and the first player turns. Another level starts a new series.
 async function newGame(lv) {

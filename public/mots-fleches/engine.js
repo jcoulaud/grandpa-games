@@ -22,11 +22,11 @@
 
   // The key 'fort' shows as "Difficile" (lib/kit.js). Each level is larger, takes rarer words and,
   // at Difficile, the harder definitions: wordplay and allusions. Facile gives the first letter of
-  // each word.
+  // each word; Difficile turns off live per-word green locking so the player checks crossings like on paper.
   const LEVELS = {
-    facile: { cols: 9, rows: 7, tiers: [1], hard: false, given: true },
-    moyen: { cols: 11, rows: 8, tiers: [1, 2], hard: false, given: false },
-    fort: { cols: 13, rows: 9, tiers: [1, 2, 3], hard: true, given: false },
+    facile: { cols: 9, rows: 7, tiers: [1], hard: false, given: true, autoLock: true },
+    moyen: { cols: 11, rows: 8, tiers: [1, 2], hard: false, given: false, autoLock: true },
+    fort: { cols: 13, rows: 9, tiers: [1, 2, 3], hard: true, given: false, autoLock: false },
   };
 
   // A word as the grid writes it: capitals without accents. « Épée » becomes EPEE.
@@ -304,6 +304,165 @@
     return true;
   }
 
+  // ---------- Difficile MRV grid maker ----------
+  // For Difficile, cell-by-cell reading-order filling biases toward high-frequency Tier-1 glue words and
+  // short 2-3 letter fillers. Building a sparse skeleton (<= 4 two-letter slots, longer crossing words) and
+  // filling it by Minimum Remaining Values (MRV) weighted toward Tier-3, Tier-2 and hard-definition words
+  // yields rich 13x9 newspaper-grade grids cleanly and deterministically.
+  let fortIndex = null;
+  function getFortIndex() {
+    if (fortIndex) return fortIndex;
+    const { words: wMap } = index('fort');
+    const byLen = Array.from({ length: 13 }, () => []);
+    for (const [w, e] of wMap) {
+      const wt = (e[1] === 3 ? 12 : e[1] === 2 ? 3.5 : 0.4) * (e[3] ? 2.5 : 0.4);
+      byLen[w.length].push({ w, t: e[1], h: e[3] ? 1 : 0, wt });
+    }
+    const lenIdx = byLen.map(arr => {
+      const len = arr.length ? arr[0].w.length : 0;
+      const tbl = Array.from({ length: len }, () => Array.from({ length: 26 }, () => []));
+      arr.forEach((x, id) => { for (let p = 0; p < len; p++) tbl[p][x.w.charCodeAt(p) - 65].push(id); });
+      return tbl;
+    });
+    return (fortIndex = { byLen, lenIdx });
+  }
+  function makeFortSkeleton(seed, maxTwos, maxSingle, maxSide) {
+    const { cols, rows } = LEVELS.fort, rnd = random(seed);
+    const g = Array(cols * rows).fill('.');
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (fixed(r, c) === '#') g[r * cols + c] = '#';
+    const adj = (r, c) => (r > 1 && g[(r - 1) * cols + c] === '#') || (r + 1 < rows && g[(r + 1) * cols + c] === '#')
+      || (c > 1 && g[r * cols + c - 1] === '#') || (c + 1 < cols && g[r * cols + c + 1] === '#');
+    // Ensure every interior row gets a break in cols 4..8 so no horizontal word exceeds 8-9 letters.
+    for (let r = 1; r < rows; r++) {
+      const opts = [];
+      for (let c = 4; c <= 8; c++) if (fixed(r, c) !== 'L') opts.push(c);
+      for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+      for (const c of opts) { if (!adj(r, c)) { g[r * cols + c] = '#'; break; } }
+    }
+    const cand = [];
+    for (let r = 1; r < rows; r++) for (let c = 1; c < cols; c++) {
+      if (fixed(r, c) === 'L' || g[r * cols + c] === '#') continue;
+      if (c === cols - 2 || r === rows - 2 || c === cols - 3 || r === rows - 3) continue;
+      cand.push([r, c]);
+    }
+    for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+    const target = 16 + (rnd() < 0.5 ? 0 : 1);
+    let placed = g.filter(x => x === '#').length - 11;
+    const validSkel = () => {
+      const s = g.join('').replace(/\./g, 'A'), ws = words(cols, rows, s);
+      const inWord = new Set(), clues = new Map();
+      for (const w of ws) { w.cells.forEach(i => inWord.add(i)); clues.set(w.clue, (clues.get(w.clue) || 0) + 1); if (s[w.clue] !== '#') return null; }
+      for (let i = 0; i < s.length; i++) if ((s[i] !== '#' && !inWord.has(i)) || (s[i] === '#' && !(clues.get(i) >= 1 && clues.get(i) <= 2))) return null;
+      return { ws, q: shape(cols, rows, s) };
+    };
+    for (const [r, c] of cand) {
+      if (placed >= target) break;
+      if (adj(r, c)) continue;
+      g[r * cols + c] = '#';
+      const chk = validSkel();
+      if (!chk || chk.q.twos > maxTwos) { g[r * cols + c] = '.'; continue; }
+      placed++;
+    }
+    const chk = validSkel();
+    if (!chk || chk.q.twos > maxTwos || chk.q.single > maxSingle || chk.q.side > maxSide || chk.ws.some(w => w.cells.length > 9)) return null;
+    return { skel: g.join(''), ws: chk.ws };
+  }
+  function fillFort(seed, maxNodes = 650, maxTwos = 4, maxSingle = 10, maxSide = 6) {
+    const sk = makeFortSkeleton(seed, maxTwos, maxSingle, maxSide);
+    if (!sk) return null;
+    const { cols, rows } = LEVELS.fort, { byLen, lenIdx } = getFortIndex();
+    const rnd = random((seed ^ 0x9E3779B9) >>> 0);
+    const g = sk.skel.split(''), ws = sk.ws, used = new Set(), filled = new Uint8Array(ws.length);
+    const cellSlots = Array.from({ length: cols * rows }, () => []);
+    ws.forEach((w, idx) => w.cells.forEach((c, pos) => cellSlots[c].push([idx, pos])));
+    let nodes = 0;
+    function candsFor(idx) {
+      const w = ws[idx], len = w.cells.length, arr = byLen[len], tbl = lenIdx[len];
+      let list = null;
+      for (let p = 0; p < len; p++) {
+        const ch = g[w.cells[p]];
+        if (ch === '.') continue;
+        const hit = tbl[p][ch.charCodeAt(0) - 65];
+        if (!list || hit.length < list.length) list = hit;
+      }
+      const out = [];
+      if (!list) { for (let i = 0; i < arr.length; i++) if (!used.has(arr[i].w)) out.push(arr[i]); return out; }
+      for (let k = 0; k < list.length; k++) {
+        const x = arr[list[k]];
+        if (used.has(x.w)) continue;
+        let match = true;
+        for (let p = 0; p < len; p++) { const ch = g[w.cells[p]]; if (ch !== '.' && x.w[p] !== ch) { match = false; break; } }
+        if (match) out.push(x);
+      }
+      return out;
+    }
+    function hasAny(idx) {
+      const w = ws[idx], len = w.cells.length, arr = byLen[len], tbl = lenIdx[len];
+      let list = null;
+      for (let p = 0; p < len; p++) {
+        const ch = g[w.cells[p]];
+        if (ch === '.') continue;
+        const hit = tbl[p][ch.charCodeAt(0) - 65];
+        if (!hit.length) return false;
+        if (!list || hit.length < list.length) list = hit;
+      }
+      if (!list) return true;
+      for (let k = 0; k < list.length; k++) {
+        const x = arr[list[k]];
+        if (used.has(x.w)) continue;
+        let match = true;
+        for (let p = 0; p < len; p++) { const ch = g[w.cells[p]]; if (ch !== '.' && x.w[p] !== ch) { match = false; break; } }
+        if (match) return true;
+      }
+      return false;
+    }
+    function dfs(rem) {
+      if (rem === 0) return true;
+      if (++nodes > maxNodes) return false;
+      let bestIdx = -1, bestCands = null, bestLen = Infinity;
+      for (let i = 0; i < ws.length; i++) {
+        if (filled[i]) continue;
+        const w = ws[i], len = w.cells.length;
+        let hasLetter = false;
+        for (let p = 0; p < len; p++) if (g[w.cells[p]] !== '.') { hasLetter = true; break; }
+        if (!hasLetter) {
+          const approx = byLen[len].length;
+          if (approx < bestLen) { bestLen = approx; bestIdx = i; bestCands = null; }
+          continue;
+        }
+        const c = candsFor(i);
+        if (!c.length) return false;
+        if (c.length < bestLen) { bestLen = c.length; bestCands = c; bestIdx = i; if (c.length === 1) break; }
+      }
+      if (!bestCands) bestCands = candsFor(bestIdx);
+      if (!bestCands.length) return false;
+      if (bestCands.length > 1) {
+        const lim = bestCands.length > 16 ? 16 : bestCands.length;
+        const scored = bestCands.map(x => [x, x.wt * (0.25 + rnd())]);
+        scored.sort((a, b) => b[1] - a[1]);
+        bestCands = scored.slice(0, lim).map(x => x[0]);
+      }
+      const w = ws[bestIdx], prev = w.cells.map(c => g[c]);
+      filled[bestIdx] = 1;
+      for (const cand of bestCands) {
+        used.add(cand.w);
+        for (let p = 0; p < w.cells.length; p++) g[w.cells[p]] = cand.w[p];
+        let ok = true;
+        for (let p = 0; p < w.cells.length; p++) {
+          if (prev[p] !== '.') continue;
+          for (const [other] of cellSlots[w.cells[p]]) if (!filled[other] && !hasAny(other)) { ok = false; break; }
+          if (!ok) break;
+        }
+        if (ok && dfs(rem - 1)) return true;
+        used.delete(cand.w);
+        for (let p = 0; p < w.cells.length; p++) g[w.cells[p]] = prev[p];
+      }
+      filled[bestIdx] = 0;
+      return false;
+    }
+    return dfs(ws.length) ? g.join('') : null;
+  }
+
   // ---------- A game ----------
   // The grids are made ahead of time with make() and kept in grids.js, checked by the tests, so a new
   // game opens at once. A game takes grid number n of its level.
@@ -311,7 +470,7 @@
   // make(): a new grid from a seed, for grids.js. A seed that fills no grid in time, or a grid too poor,
   // moves on to the next seed. A good grid has few words of two letters, few letters inside the grid that
   // belong to one word only, and few definition cells side by side.
-  const LIMITS = { facile: { twos: 4, single: 6, side: 3 }, moyen: { twos: 5, single: 8, side: 4 }, fort: { twos: 7, single: 10, side: 6 } };
+  const LIMITS = { facile: { twos: 4, single: 6, side: 3 }, moyen: { twos: 5, single: 8, side: 4 }, fort: { twos: 4, single: 10, side: 6 } };
   function shape(cols, rows, grid) {
     const ws = words(cols, rows, grid), seen = new Map();
     ws.forEach(w => w.cells.forEach(i => seen.set(i, (seen.get(i) || 0) + 1)));
@@ -326,10 +485,21 @@
   function make(level, seed) {
     const L = LEVELS[level], bank = index(level).words, lim = LIMITS[level];
     for (let k = 0; k < 2000; k++) {
-      const grid = fill(level, (seed + k) >>> 0, 8000, lim.twos);
+      const grid = level === 'fort'
+        ? fillFort((seed + k) >>> 0, 180, lim.twos, lim.single, lim.side)
+        : fill(level, (seed + k) >>> 0, 8000, lim.twos);
       if (!grid || !sound(L.cols, L.rows, grid, bank)) continue;
       const q = shape(L.cols, L.rows, grid);
-      if (q.single <= lim.single && q.side <= lim.side) return grid;
+      if (q.single > lim.single || q.side > lim.side || q.twos > lim.twos) continue;
+      if (level === 'fort') {
+        const ws = words(L.cols, L.rows, grid);
+        const t3 = ws.filter(w => bank.get(w.word)[1] === 3).length / ws.length;
+        const t1 = ws.filter(w => bank.get(w.word)[1] === 1).length / ws.length;
+        const hard = ws.filter(w => bank.get(w.word)[3]).length / ws.length;
+        const avgLen = ws.reduce((a, w) => a + w.word.length, 0) / ws.length;
+        if (t3 < 0.35 || t1 > 0.32 || hard < 0.90 || avgLen < 4.1) continue;
+      }
+      return grid;
     }
     return null;
   }

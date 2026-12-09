@@ -356,20 +356,41 @@ test('his hand is steadier at the easier levels, the page shows the spread, and 
   const back = E.restore(JSON.parse(JSON.stringify(old)), 5);
   assert.equal(back.h, undefined);
   assert.deepEqual(E.situation(back).mene.boules, E.situation(old).mene.boules);
-  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).h, 2);
+  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).h, 3);
   const previous = E.fresh('fort', 0, 20);
   delete previous.opponent;
   assert.equal(E.handOf(E.restore(previous, 5), 'cpu'), 1.2);
-  assert.equal(E.handOf(E.fresh('fort'), 'cpu'), 0.95);
+  assert.equal(E.handOf(E.fresh('fort'), 'cpu'), 0.9);
+  // A v2 save (h: 2, p: 2, opponent: 2) still replays with its original hands and flat terrain.
+  const v2 = { ...E.fresh('fort', 0, 20), h: 2, p: 2, opponent: 2 };
+  assert.equal(E.handOf(E.restore(v2, 5), 'cpu'), 0.95);
+  assert.equal(E.handOf(E.restore(v2, 5), 'you'), 1.3);
+  assert.equal(E.terrainOf(E.restore(v2, 5)).slope, 0);
+  // Throw styles differ physically: roulette is tightest, plombée widest.
+  const g3 = E.fresh('moyen', 0, 7);
+  const spR = E.spread(g3, { style: 'roulette', aim: { x: 0, z: 8 } });
+  const spD = E.spread(g3, { style: 'demi', aim: { x: 0, z: 8 } });
+  const spP = E.spread(g3, { style: 'plombee', aim: { x: 0, z: 8 } });
+  assert.ok(spR.across < spD.across && spD.across < spP.across, JSON.stringify({ spR, spD, spP }));
+  // Terrain slopes: flat at Facile, gentle in Moyen, stronger in Difficile, drifting roulette most and plombée least.
+  assert.equal(E.terrainOf(E.fresh('facile', 0, 12)).slope, 0);
+  const mSlope = Math.abs(E.terrainOf(E.fresh('moyen', 0, 12)).slope);
+  const fSlope = Math.abs(E.terrainOf(E.fresh('fort', 0, 12)).slope);
+  assert.ok(mSlope >= 0.8 && mSlope <= 1.4, 'moyen slope ' + mSlope);
+  assert.ok(fSlope >= 1.4 && fSlope <= 2.4, 'fort slope ' + fSlope);
+  const driftR = E.simulate([], E.launchOf({ kind: 'boule', style: 'roulette', aim: { x: 0, z: 8 }, id: 1 }, null, 1, 3), null, false, { slope: 2 }).bodies[0].x;
+  const driftD = E.simulate([], E.launchOf({ kind: 'boule', style: 'demi', aim: { x: 0, z: 8 }, id: 1 }, null, 1, 3), null, false, { slope: 2 }).bodies[0].x;
+  const driftP = E.simulate([], E.launchOf({ kind: 'boule', style: 'plombee', aim: { x: 0, z: 8 }, id: 1 }, null, 1, 3), null, false, { slope: 2 }).bodies[0].x;
+  assert.ok(driftR > driftD && driftD > driftP && driftP > 0, JSON.stringify({ driftR, driftD, driftP }));
   // The cochonnet may go to a side, up to 1.2 m.
   const g = E.fresh('facile', 0, 4);
   E.play(g, { aim: { x: -0.8, z: 8 } });
   assert.ok(E.situation(g).mene.cochonnet.x < -0.5);
 });
 
-test('a new game has the physics of p: 2, and a save without p replays with the old physics', () => {
-  assert.equal(E.fresh('moyen', 0, 3).p, 2);
-  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).p, 2);
+test('a new game has the physics of p: 3, and older saves replay with their original physics', () => {
+  assert.equal(E.fresh('moyen', 0, 3).p, 3);
+  assert.equal(E.restore(JSON.parse(JSON.stringify(E.fresh('moyen', 0, 3))), 5).p, 3);
   // An old game, played with the old numbers, reads back to the same places.
   const old = E.fresh('moyen', 0, 31);
   delete old.p;
@@ -380,10 +401,17 @@ test('a new game has the physics of p: 2, and a save without p replays with the 
   const back = E.restore(JSON.parse(JSON.stringify(old)), 5);
   assert.equal(back.p, undefined);
   assert.deepEqual(E.situation(back).mene, E.situation(old).mene);
-  // The same throws with the new physics land elsewhere: the two are really different.
-  const now = E.restore({ ...JSON.parse(JSON.stringify(old)), p: 2 }, 5);
-  assert.equal(now.p, 2);
-  assert.notDeepEqual(E.situation(now).mene.boules, E.situation(old).mene.boules);
+  // The same throws with newer physics versions land elsewhere: the versions are really different.
+  const pair = E.fresh('moyen', 0, 31);
+  delete pair.p;
+  E.play(pair, { aim: { x: 0, z: 8 } });
+  E.play(pair, { style: 'roulette', aim: { x: 0.2, z: 8.2 } });
+  const now2 = E.restore({ ...JSON.parse(JSON.stringify(pair)), p: 2 }, 5);
+  const now3 = E.restore({ ...JSON.parse(JSON.stringify(pair)), p: 3 }, 5);
+  assert.equal(now2.p, 2);
+  assert.equal(now3.p, 3);
+  assert.notDeepEqual(E.situation(now2).mene.boules, E.situation(pair).mene.boules);
+  assert.notDeepEqual(E.situation(now3).mene.boules, E.situation(now2).mene.boules);
 });
 
 test('with the new physics a demi-portée hops and skids, a plombée beds in, and the end of the roll is firm', () => {

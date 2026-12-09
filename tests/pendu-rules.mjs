@@ -39,21 +39,20 @@ const play = (G, list) => { for (const L of list) G = P.guess(G, L).G; return G;
   }
 }
 
-// 2. The levels: Facile has short frequent words, Moyen longer and rarer ones, Difficile the longest, the rarest
-// and the rare letters; and fewer petals at each level.
+// 2. The levels: Facile has short frequent words with 1st letter & theme; Moyen has 6-9 letter words with theme;
+// Difficile has tricky 4-9 letter words with rare letters, no theme clue, and fewer petals.
 {
   const L = Object.fromEntries(LV.map(lv => [lv, P.bank(lv)]));
   ok(L.facile.every(w => w.key.length >= 5 && w.key.length <= 7 && !/[KWYZ-]/.test(w.key)), 'Facile: words of 5 to 7 letters, no K, W, Y, Z or hyphen');
   ok(L.moyen.every(w => letters(w).length >= 6 && letters(w).length <= 9), 'Moyen: words of 6 to 9 letters');
-  ok(L.fort.every(w => letters(w).length >= 6), 'Difficile: words of 6 letters or more');
-  const len = Object.fromEntries(LV.map(lv => [lv, avg(L[lv].map(w => letters(w).length))]));
-  ok(len.facile < len.moyen && len.moyen < len.fort, `the words get longer: ${LV.map(lv => len[lv].toFixed(2)).join(', ')} letters on average`);
+  ok(L.fort.every(w => letters(w).length >= 4 && letters(w).length <= 9), 'Difficile: tricky words of 4 to 9 letters (no easy long giveaways)');
   const z = Object.fromEntries(LV.map(lv => [lv, median(L[lv].map(w => w.zipf))]));
-  ok(z.facile > z.moyen && z.moyen > z.fort, `the words get rarer: median frequency ${LV.map(lv => z[lv].toFixed(1)).join(', ')} (Zipf)`);
+  ok(z.facile > z.moyen, `Moyen words are rarer than Facile: median frequency ${LV.map(lv => z[lv].toFixed(1)).join(', ')} (Zipf)`);
   const rare = Object.fromEntries(LV.map(lv => [lv, L[lv].filter(w => /[KWYZ]/.test(w.key)).length / L[lv].length]));
-  ok(rare.facile === 0 && rare.moyen < rare.fort && rare.fort > .05, `the rare letters K, W, Y, Z: ${LV.map(lv => (rare[lv] * 100).toFixed(1) + ' %').join(', ')} of the words`);
-  ok(P.LEVELS.facile.lives > P.LEVELS.moyen.lives && P.LEVELS.moyen.lives > P.LEVELS.fort.lives, `fewer petals: ${LV.map(lv => P.LEVELS[lv].lives).join(', ')}`);
+  ok(rare.facile === 0 && rare.moyen < rare.fort && rare.fort > .20, `the rare letters K, W, Y, Z: ${LV.map(lv => (rare[lv] * 100).toFixed(1) + ' %').join(', ')} of the words`);
+  ok(P.LEVELS.facile.lives === 10 && P.LEVELS.moyen.lives === 7 && P.LEVELS.fort.lives === 5, `fewer petals: ${LV.map(lv => P.LEVELS[lv].lives).join(', ')}`);
   ok(P.LEVELS.facile.first && !P.LEVELS.moyen.first && !P.LEVELS.fort.first, 'only Facile shows the first letter');
+  ok(P.LEVELS.facile.theme && P.LEVELS.moyen.theme && !P.LEVELS.fort.theme, 'Difficile hides the theme clue');
   // A player who knows nothing tries the letters in the order of their frequency in French. He needs more misses
   // to find a word at each level, and with fewer petals he finds fewer words.
   const naive = lv => {
@@ -72,10 +71,46 @@ const play = (G, list) => { for (const L of list) G = P.guess(G, L).G; return G;
   const N = Object.fromEntries(LV.map(lv => [lv, naive(lv)]));
   ok(N.facile.misses < N.moyen.misses && N.moyen.misses < N.fort.misses, `a player who tries the letters in order misses more at each level: ${LV.map(lv => N[lv].misses.toFixed(2)).join(', ')} misses a word`);
   ok(N.facile.wins > N.moyen.wins + .15 && N.moyen.wins > N.fort.wins + .1, `and finds fewer words: ${LV.map(lv => (N[lv].wins * 100).toFixed(0) + ' %').join(', ')}`);
+  // A smart pattern+frequency solver WITHOUT theme (against the full dictionary) misses dramatically more on
+  // Difficile than on Facile or Moyen, proving the Hangman Length Paradox is fixed.
+  const fullDict = LV.flatMap(lv => L[lv]);
+  const smartNoTheme = lv => {
+    let wins = 0, misses = 0;
+    const maxL = P.LEVELS[lv].lives;
+    for (const w of L[lv]) {
+      const k = w.key, given = P.LEVELS[lv].first ? [k[0]] : [];
+      const tried = new Set(given), wordSet = new Set(letters(w));
+      let m = 0, pool = fullDict.filter(d => d.key.length === k.length);
+      while (![...wordSet].every(c => tried.has(c))) {
+        pool = pool.filter(d => {
+          for (let i = 0; i < k.length; i++) {
+            const p = (k[i] === '-' || tried.has(k[i])) ? k[i] : null;
+            if (p !== null ? d.key[i] !== p : (d.key[i] === '-' || tried.has(d.key[i]))) return false;
+          }
+          return true;
+        });
+        let bestL = null, bestCnt = -1;
+        for (const c of P.FRENCH) {
+          if (tried.has(c)) continue;
+          let cnt = 0;
+          for (const d of pool) if (d.key.includes(c)) cnt++;
+          if (cnt > bestCnt) { bestCnt = cnt; bestL = c; }
+        }
+        tried.add(bestL);
+        if (!wordSet.has(bestL)) m++;
+      }
+      if (m < maxL) wins++;
+      misses += m;
+    }
+    return { misses: misses / L[lv].length, wins: wins / L[lv].length };
+  };
+  const SM = Object.fromEntries(LV.map(lv => [lv, smartNoTheme(lv)]));
+  ok(SM.fort.misses > SM.moyen.misses * 2 && SM.fort.misses > SM.facile.misses * 2 && SM.fort.wins < SM.moyen.wins - .08,
+    `smart no-theme solver misses far more on Difficile (${LV.map(lv => SM[lv].misses.toFixed(2)).join(', ')}) and wins less (${LV.map(lv => (SM[lv].wins * 100).toFixed(1) + '%').join(', ')})`);
   // The same player with the petals of each level, measured on the same words: the petals alone make a level harder.
   const sameWords = lv => { let wins = 0; for (const w of L.moyen) { let G = { ...game('moyen', w.word), level: lv, tried: [], given: [] }; for (const c of P.FRENCH) { if (G.result) break; if (!G.tried.includes(c)) G = P.guess(G, c).G; } if (G.result === 'won') wins++; } return wins / L.moyen.length; };
   const S = LV.map(sameWords);
-  ok(S[0] > S[1] && S[1] > S[2], `on the same words, 10, 8 and 6 petals let him find ${S.map(s => (s * 100).toFixed(0) + ' %').join(', ')}`);
+  ok(S[0] > S[1] && S[1] > S[2], `on the same words, 10, 7 and 5 petals let him find ${S.map(s => (s * 100).toFixed(0) + ' %').join(', ')}`);
 }
 
 // 3. The letters: E finds É, È, Ê, C finds Ç; the hyphen shows from the start; a letter tried twice costs nothing.
@@ -98,10 +133,10 @@ const play = (G, list) => { for (const L of list) G = P.guess(G, L).G; return G;
 {
   let G = game('fort', P.bank('fort')[0].word);
   const absent = P.FRENCH.split('').filter(c => !G.word.toUpperCase().normalize('NFD').includes(c));
-  for (let k = 0; k < 5; k++) G = P.guess(G, absent[k]).G;
-  ok(P.lives(G) === 1 && !G.result, 'Difficile: five misses leave one petal');
-  const r = P.guess(G, absent[5]);
-  ok(r.kind === 'miss' && r.G.result === 'lost' && P.lives(r.G) === 0, 'the sixth miss makes the last petal fall: the word is lost');
+  for (let k = 0; k < 4; k++) G = P.guess(G, absent[k]).G;
+  ok(P.lives(G) === 1 && !G.result, 'Difficile: four misses leave one petal');
+  const r = P.guess(G, absent[4]);
+  ok(r.kind === 'miss' && r.G.result === 'lost' && P.lives(r.G) === 0, 'the fifth miss makes the last petal fall: the word is lost');
   ok(P.shown(r.G).every(c => c !== null), 'a lost word shows all its letters');
   ok(P.guess(r.G, 'E').kind === 'over', 'a finished word takes no more letters');
   let F = game('facile', 'tomate');
@@ -148,7 +183,9 @@ const play = (G, list) => { for (const L of list) G = P.guess(G, L).G; return G;
   ok(bestLetter, 'the hint gives an untried letter that the most words still possible contain');
   ok(LV.every(lv => wins[lv] > 0) && Object.values(wins).reduce((a, b) => a + b) / counted > .98, `following the hint wins ${(Object.values(wins).reduce((a, b) => a + b) / counted * 100).toFixed(1)} % of ${counted} words`);
   const G = game('facile', 'tomate');
-  ok(P.candidates(G).every(w => w.theme === G.theme && w.key.length === 6 && w.key[0] === 'T'), 'the words still possible share the theme, the length and the letters shown');
+  ok(P.candidates(G).every(w => w.theme === G.theme && w.key.length === 6 && w.key[0] === 'T'), 'Facile: candidates share the theme, the length and the letters shown');
+  const GF = game('fort', 'lynx');
+  ok(new Set(P.candidates(GF).map(w => w.theme)).size > 1, 'Difficile: candidates do not filter by hidden theme');
 }
 
 // 7. No word twice until the level has none left.
@@ -174,7 +211,11 @@ const play = (G, list) => { for (const L of list) G = P.guess(G, L).G; return G;
 {
   const G = play(game('moyen', P.bank('moyen')[3].word), ['E', 'Z']);
   ok(P.valid(G), 'a game in progress is valid');
-  ok(!P.valid({ ...G, word: 'zzzzzz' }), 'a word not in the list is refused');
+  ok(!P.valid({ ...G, word: 'zzzzzz' }), 'a bogus word without vowels is refused');
+  ok(P.valid({ ...G, word: 'kaolin', theme: 'Les matières', tried: ['E'], given: [], wrong: [], result: '' }), 'a legacy save with a removed word is still valid');
+  ok(P.valid({ level: 'moyen', word: 'cornichon', theme: 'Les légumes', tried: ['A', 'E', 'U', 'S', 'T', 'L', 'P'], given: [], wrong: [], result: '' }), 'a legacy moyen save with 7 misses (old 8-petal rule) is still valid');
+  ok(P.valid({ level: 'fort', word: 'xylophone', theme: 'La musique', tried: ['A', 'I', 'S', 'R', 'U'], given: [], wrong: [], result: '' }), 'a legacy fort save with 5 misses (old 6-petal rule) is still valid');
+  ok(P.valid({ level: 'fort', word: 'xylophone', theme: 'La musique', tried: ['A', 'I', 'S', 'R', 'U', 'T'], given: [], wrong: [], result: 'lost' }), 'a legacy fort loss with 6 misses is still valid');
   ok(!P.valid({ ...G, tried: ['E', 'E'] }), 'a letter twice is refused');
   ok(!P.valid({ ...G, result: 'won' }), 'a win without the letters is refused');
   ok(!P.valid({ ...G, tried: ['é'] }), 'a letter with an accent in a save is refused');

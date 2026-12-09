@@ -249,6 +249,40 @@ big.on('pageerror', e => errors.push(e.message));
 await big.goto(gameUrl('freecell')); await big.waitForFunction(() => S && !busy);
 console.log('     1920x1000 card: ' + JSON.stringify(await big.evaluate(() => [L.w, L.h])));
 await big.screenshot({ path: `${OUT}/freecell-5-1920x1000.png` });
+await big.close();
+
+// 9. Difficile: large verified seed pool, 4 free cells kept, deep deal (>= 4000 nodes), no checkLost ambush, level dialog fits at 1093x530.
+ok(await g(() => fallbackSeeds.facile.length >= 120 && fallbackSeeds.moyen.length >= 120 && fallbackSeeds.fort.length >= 120), 'each FreeCell level has a large verified seed pool');
+await g(() => newGame('fort'));
+await page.waitForFunction(() => S && !busy && level === 'fort');
+ok(await g(() => S.cells.length === 4), 'Difficile keeps 4 free cells');
+ok(await g(() => { const r = solve(toSolver(), 40000); return r.win && r.nodes >= 4000; }), 'Difficile deals a genuinely hard verified deal (>= 4000 nodes)');
+// No automatic checkLost ambush in Difficile when a position is proven lost (win === false) while moves remain.
+const noAmbush = await g(() => {
+  clearTimeout(autoT); Kit.closeDialog(); clearSel();
+  const f = [6, 6, 6, 6].map((n, s) => [...Array(n).keys()].map(r => s * 13 + r));
+  S = {
+    tab: [[6, 9, 11], [19, 22, 24], [32, 35, 37], [45, 48, 50], [7, 8, 10], [20, 21, 23], [33, 34, 36], [46, 47, 49]],
+    cells: [12, 25, 38, 51], found: f, moves: 5, won: false, stuckShown: false, lostShown: false,
+  };
+  render({ instant: true });
+  const hasMoves = sMoves(toSolver()).length > 0;
+  const provenLost = solve(toSolver(), 20000).win === false;
+  autoStep();
+  return hasMoves && provenLost && !S.lostShown && !dialogOpen();
+});
+ok(noAmbush, 'Difficile does not trigger mid-play checkLost ambush on a proven-lost position');
+
+const small = await browser.newPage({ viewport: { width: 1093, height: 530 }, reducedMotion: 'reduce' });
+small.on('pageerror', e => errors.push(e.message));
+await small.goto(gameUrl('freecell')); await small.waitForFunction(() => S && !busy);
+await small.click('#newBtn');
+const dialogFits = await small.evaluate(() => {
+  const box = document.getElementById('box').getBoundingClientRect();
+  return box.bottom <= innerHeight + 1 && box.top >= -1;
+});
+ok(dialogFits, 'FreeCell level dialog with notes fits cleanly at 1093x530');
+await small.close();
 
 ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
 await browser.close();

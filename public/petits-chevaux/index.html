@@ -748,7 +748,12 @@ function showHint() {
   }[a.why];
   tell(typeof why === 'function' ? why() : why);
 }
-function askNewGame() { Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: 'Les autres jouent au hasard',
+  moyen: 'Ils renvoient et avancent',
+  fort: 'Adversaires tactiques et rusés',
+};
+function askNewGame() { Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   calm();
   if (lv) level = lv;

@@ -179,13 +179,38 @@
   }
   const played = (G, c) => G.log.some(x => x[1] === c);
 
-  // The heuristic player, used by Moyen, and by Difficile for the rest of each trial deal.
+  function cloneFast(g) {
+    return {
+      scores: g.scores.slice(),
+      hands: [g.hands[0].slice(), g.hands[1].slice(), g.hands[2].slice(), g.hands[3].slice()],
+      phase: g.phase,
+      leader: g.leader,
+      turn: g.turn,
+      trick: g.trick.slice(),
+      tricks: g.tricks,
+      broken: g.broken,
+      pts: g.pts.slice(),
+      log: g.log.slice(),
+      voids: [g.voids[0].slice(), g.voids[1].slice(), g.voids[2].slice(), g.voids[3].slice()],
+      only: g.only.slice(),
+      last: g.last,
+      handPts: g.handPts,
+      moon: g.moon,
+      qsTo: g.qsTo,
+      result: g.result,
+      gave: null,
+    };
+  }
+
+  // The heuristic player, used by Moyen, with clean void-aware leading and following.
   function heuristic(G, cards) {
     cards = cards.slice();
     const seat = G.turn, hand = G.hands[seat];
     if (cards.length === 1) return cards[0];
     const out = new Set(unseen(G, seat));
     const qsOut = out.has(QS);
+    let heartsOut = 0;
+    for (const o of out) if (suit(o) === HEARTS) heartsOut++;
     const bySuit = s => cards.filter(c => suit(c) === s);
     const high = list => list.reduce((a, b) => power(b) > power(a) ? b : a);
     const low = list => list.reduce((a, b) => power(b) < power(a) ? b : a);
@@ -202,9 +227,12 @@
         const s = suit(c);
         let higher = 0, lower = 0;
         for (const o of out) if (suit(o) === s) { if (power(o) > power(c)) higher++; else lower++; }
+        let voidOpp = 0;
+        for (let o = 0; o < 4; o++) if (o !== seat && G.voids[o][s]) voidOpp++;
         let score = (higher ? -higher * 2 : 20) + lower;
-        if (s === SPADES && power(c) > 12 && qsOut) score += 30; // the ace or king of spades could catch the queen
-        if (s === HEARTS) score += 3;
+        if (s === SPADES && power(c) > 12 && qsOut) score += 30;
+        if (s === HEARTS) score += (higher === 0 && heartsOut > 0 ? 10 : 3);
+        else if (voidOpp > 0 && higher === 0 && (qsOut || heartsOut > 0)) score += (qsOut ? 14 : 6) * voidOpp;
         if (score < bestScore) { bestScore = score; best = c; }
       }
       return best ?? low(cards);
@@ -214,6 +242,11 @@
     const winner = trickWinner(G.leader, G.trick);
     const winCard = G.trick[(winner - G.leader + 4) % 4];
     const lastToPlay = G.trick.length === 3;
+    let behindVoid = !lastToPlay;
+    for (let k = G.trick.length + 1; k < 4; k++) {
+      if (!G.voids[(G.leader + k) % 4][led]) { behindVoid = false; break; }
+    }
+    const effectiveLast = lastToPlay || behindVoid;
     let trickPts = 0;
     for (const c of G.trick) trickPts += points(c);
 
@@ -244,14 +277,14 @@
       if (under.length) {
         return high(under);
       }
-      // Every card wins: the last player wins with its highest; an earlier one hopes to be beaten.
+      // Every card wins: the last player (or effectively last) wins with its highest; an earlier one hopes to be beaten.
       const noQ = cards.filter(c => c !== QS);
-      if (led === SPADES && qsOut && !lastToPlay) {
+      if (led === SPADES && qsOut && !effectiveLast) {
         const belowQ = noQ.filter(c => power(c) < 12);
         if (belowQ.length) return high(belowQ);
       }
       const list = noQ.length ? noQ : cards;
-      return lastToPlay ? high(list) : low(list);
+      return effectiveLast ? high(list) : low(list);
     }
 
     // Void in the suit led: throw the most dangerous card.
@@ -267,6 +300,281 @@
     for (const c of cards) {
       const n = hand.filter(x => suit(x) === suit(c)).length;
       const k = power(c) * 2 - n * 3;
+      if (k > key) { key = k; pick = c; }
+    }
+    return pick;
+  }
+
+  // Reusable scratch table for fast unseen-card queries inside rollouts (zero Set allocations).
+  const _seen = new Uint8Array(52);
+  const _suitHigh = new Int8Array(4);
+  const _suitCnt = new Int8Array(4);
+
+  // Stronger, fast rollout policy for Difficile: void-aware leads/follows, endplay avoidance,
+  // proactive moon defense, and shoot-the-moon offense.
+  function strongHeuristic(G, cards) {
+    if (cards.length === 1) return cards[0];
+    const seat = G.turn, hand = G.hands[seat];
+    _seen.fill(0);
+    for (let i = 0; i < hand.length; i++) _seen[hand[i]] = 1;
+    const log = G.log;
+    for (let i = 0; i < log.length; i++) _seen[log[i][1]] = 1;
+
+    const qsOut = !_seen[QS];
+    let heartsOut = 0;
+    for (let c = 13; c < 26; c++) if (!_seen[c]) heartsOut++;
+
+    const higherOut = c => {
+      const s = suit(c), p = power(c);
+      let h = 0;
+      const base = s * 13;
+      if (p < 14 && !_seen[base]) h++; // Ace
+      for (let r = Math.max(2, p + 1); r <= 13; r++) if (!_seen[base + r - 1]) h++;
+      return h;
+    };
+    const lowerOut = c => {
+      const s = suit(c), p = power(c);
+      let l = 0;
+      const base = s * 13;
+      const lim = Math.min(13, p - 1);
+      for (let r = 2; r <= lim; r++) if (!_seen[base + r - 1]) l++;
+      return l;
+    };
+
+    const high = list => { let b = list[0]; for (let i = 1; i < list.length; i++) if (power(list[i]) > power(b)) b = list[i]; return b; };
+    const low = list => { let b = list[0]; for (let i = 1; i < list.length; i++) if (power(list[i]) < power(b)) b = list[i]; return b; };
+    const taken = G.pts[0] + G.pts[1] + G.pts[2] + G.pts[3];
+
+    // Detect shoot-the-moon offense ONLY when this seat holds every point taken so far AND has a
+    // virtually locked-in moon (prevents suicidal failed moon attempts in rollouts).
+    let shooting = false;
+    if (G.pts[seat] === taken && taken >= 16) {
+      let losers = 0, hasQ = false, hasAKSp = false;
+      for (let i = 0; i < hand.length; i++) {
+        const c = hand[i];
+        if (higherOut(c) > 0) losers++;
+        if (c === QS) hasQ = true;
+        else if (suit(c) === SPADES && power(c) > 12) hasAKSp = true;
+      }
+      const canGetQ = G.qsTo === seat || hasQ || (qsOut && hasAKSp);
+      if (canGetQ && (losers === 0 || (taken >= 20 && losers <= 1))) shooting = true;
+    }
+
+    // Detect an opponent moon threat: holds ALL points so far and >= 8 pts (including Q♠ = 13).
+    let moonOpp = -1;
+    if (taken >= 8 && G.pts[seat] === 0) {
+      for (let o = 0; o < 4; o++) {
+        if (o !== seat && G.pts[o] === taken) { moonOpp = o; break; }
+      }
+    }
+
+    if (!G.trick.length) {
+      if (shooting) {
+        if (qsOut) {
+          let bestSp = -1;
+          for (let i = 0; i < cards.length; i++) {
+            const c = cards[i];
+            if (suit(c) === SPADES && power(c) > 12 && (bestSp < 0 || power(c) > power(bestSp))) bestSp = c;
+          }
+          if (bestSp >= 0) return bestSp;
+        }
+        let bossNH = -1, bossAny = -1;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          if (higherOut(c) === 0) {
+            if (bossAny < 0 || power(c) > power(bossAny)) bossAny = c;
+            if (suit(c) !== HEARTS && (bossNH < 0 || power(c) > power(bossNH))) bossNH = c;
+          }
+        }
+        if (bossNH >= 0) return bossNH;
+        if (bossAny >= 0) return bossAny;
+        return high(cards);
+      }
+
+      // Proactive moon defense on lead: when moon is imminent, cash a guaranteed boss heart to break it.
+      if (moonOpp >= 0 && (G.qsTo === moonOpp ? taken >= 18 : taken >= 8) && G.broken && !G.voids[moonOpp][HEARTS]) {
+        let bossH = -1;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          if (suit(c) === HEARTS && higherOut(c) === 0 && (bossH < 0 || power(c) > power(bossH))) bossH = c;
+        }
+        if (bossH >= 0) return bossH;
+      }
+
+      // Chase Q♠ with low spades when holding ≥2 low spades and no A♠/K♠/Q♠.
+      if (qsOut && moonOpp < 0) {
+        let lowSpCnt = 0, lowestSp = -1, hasBigSp = false;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          if (suit(c) === SPADES) {
+            if (power(c) >= 12) hasBigSp = true;
+            else { lowSpCnt++; if (lowestSp < 0 || power(c) < power(lowestSp)) lowestSp = c; }
+          }
+        }
+        if (lowSpCnt >= 2 && !hasBigSp) return lowestSp;
+      }
+
+      let best = -1, bestScore = Infinity;
+      for (let i = 0; i < cards.length; i++) {
+        const c = cards[i];
+        if (c === QS) continue;
+        const s = suit(c), p = power(c);
+        const higher = higherOut(c), lower = lowerOut(c);
+        let voidOpp = 0;
+        for (let o = 0; o < 4; o++) if (o !== seat && G.voids[o][s]) voidOpp++;
+        let score = (higher ? -higher * 2.0 : 20) + lower;
+        if (s === HEARTS) {
+          score += higher === 0 ? (heartsOut > 0 ? 12 : 4) : 3;
+        } else if (voidOpp > 0 && (qsOut || heartsOut > 0)) {
+          if (higher === 0) score += (qsOut ? 18 : 7) * voidOpp;
+          else if (lower === 0) score -= 5 * voidOpp;
+          else if (higher === 1 && lower >= 2) score += (qsOut ? 4 : 1.5) * voidOpp;
+        }
+        if (s === SPADES && p > 12 && qsOut) score += 32;
+        if (G.tricks >= 7 && higher > 0 && lower === 0) score -= 3;
+        if (score < bestScore) { bestScore = score; best = c; }
+      }
+      return best >= 0 ? best : low(cards);
+    }
+
+    const led = suit(G.trick[0]);
+    const winner = trickWinner(G.leader, G.trick);
+    const winCard = G.trick[(winner - G.leader + 4) % 4];
+    const winPow = power(winCard);
+    const lastToPlay = G.trick.length === 3;
+    let behindVoid = !lastToPlay;
+    for (let k = G.trick.length + 1; k < 4; k++) {
+      if (!G.voids[(G.leader + k) % 4][led]) { behindVoid = false; break; }
+    }
+    const effectiveLast = lastToPlay || behindVoid;
+    let trickPts = 0;
+    for (let i = 0; i < G.trick.length; i++) trickPts += points(G.trick[i]);
+    const following = suit(cards[0]) === led && suit(cards[cards.length - 1]) === led;
+
+    if (shooting) {
+      if (following) {
+        let bestBeat = -1;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          if (power(c) > winPow) {
+            if (bestBeat < 0 || (lastToPlay ? power(c) < power(bestBeat) : power(c) > power(bestBeat))) bestBeat = c;
+          }
+        }
+        return bestBeat >= 0 ? bestBeat : low(cards);
+      }
+      let lowClean = -1;
+      for (let i = 0; i < cards.length; i++) {
+        const c = cards[i];
+        if (!isPoint(c) && (lowClean < 0 || power(c) < power(lowClean))) lowClean = c;
+      }
+      return lowClean >= 0 ? lowClean : low(cards);
+    }
+
+    // Proactive moon defense.
+    let pool = cards;
+    if (moonOpp >= 0) {
+      if (following) {
+        if (winner === moonOpp && (trickPts > 0 || (lastToPlay && led === HEARTS))) {
+          let lowBeat = -1, lowBeatQ = -1;
+          for (let i = 0; i < cards.length; i++) {
+            const c = cards[i];
+            if (power(c) > winPow) {
+              if (c === QS) lowBeatQ = c;
+              else if (lowBeat < 0 || power(c) < power(lowBeat)) lowBeat = c;
+            }
+          }
+          if (lowBeat >= 0) return lowBeat;
+          if (lowBeatQ >= 0 && trickPts > 0) return lowBeatQ;
+        }
+      } else {
+        if (winner !== moonOpp && winner !== seat && (lastToPlay || G.voids[moonOpp][led])) {
+          // Dump Q♠ (if held) or a heart onto a 3rd player to immediately kill the moon!
+          if (cards.includes(QS)) return QS;
+          let hiH = -1;
+          for (let i = 0; i < cards.length; i++) {
+            const c = cards[i];
+            if (suit(c) === HEARTS && (hiH < 0 || power(c) > power(hiH))) hiH = c;
+          }
+          if (hiH >= 0) return hiH;
+        }
+        if (winner === moonOpp) {
+          const clean = [];
+          for (let i = 0; i < cards.length; i++) if (!isPoint(cards[i])) clean.push(cards[i]);
+          if (clean.length) pool = clean;
+        }
+      }
+    }
+
+    if (following) {
+      if (led === SPADES && winPow > 12 && pool.includes(QS)) return QS;
+      let hiUnder = -1;
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[i];
+        if (power(c) < winPow && (hiUnder < 0 || power(c) > power(hiUnder))) hiUnder = c;
+      }
+      if (lastToPlay && trickPts === 0) {
+        let bestSafe = -1;
+        for (let i = 0; i < pool.length; i++) {
+          const c = pool[i];
+          if (c !== QS && (bestSafe < 0 || power(c) > power(bestSafe))) bestSafe = c;
+        }
+        if (bestSafe >= 0) {
+          // Endplay avoidance: late in the hand, duck a clean trick if winning leaves zero safe exits
+          // (only when bestSafe isn't shedding a dangerous boss card).
+          if (G.tricks >= 8 && hiUnder >= 0 && power(bestSafe) > winPow && higherOut(bestSafe) > 0 && (qsOut || heartsOut > 0)) {
+            let safeExits = 0;
+            for (let i = 0; i < hand.length; i++) {
+              const c = hand[i];
+              if (c === bestSafe || c === QS) continue;
+              if (suit(c) === SPADES && power(c) > 12 && qsOut) continue;
+              if (higherOut(c) >= 1) { safeExits++; break; }
+            }
+            if (!safeExits) return hiUnder;
+          }
+          return bestSafe;
+        }
+      }
+      if (hiUnder >= 0) return hiUnder;
+      // Forced to overtake:
+      if (led === SPADES && qsOut && !effectiveLast) {
+        let hiBelowQ = -1;
+        for (let i = 0; i < pool.length; i++) {
+          const c = pool[i];
+          if (power(c) < 12 && (hiBelowQ < 0 || power(c) > power(hiBelowQ))) hiBelowQ = c;
+        }
+        if (hiBelowQ >= 0) return hiBelowQ;
+      }
+      let pick = -1;
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[i];
+        if (c === QS) continue;
+        if (pick < 0 || (effectiveLast ? power(c) > power(pick) : power(c) < power(pick))) pick = c;
+      }
+      return pick >= 0 ? pick : pool[0];
+    }
+
+    // Void in the suit led: throw Q♠, unguarded A♠/K♠, highest heart, or highest card of shortest suit.
+    if (pool.includes(QS)) return QS;
+    if (qsOut) {
+      let bigSp = -1;
+      for (let i = 0; i < pool.length; i++) {
+        const c = pool[i];
+        if (suit(c) === SPADES && power(c) > 12 && (bigSp < 0 || power(c) > power(bigSp))) bigSp = c;
+      }
+      if (bigSp >= 0) return bigSp;
+    }
+    let hiH = -1;
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      if (suit(c) === HEARTS && (hiH < 0 || power(c) > power(hiH))) hiH = c;
+    }
+    if (hiH >= 0) return hiH;
+    _suitCnt.fill(0);
+    for (let i = 0; i < hand.length; i++) _suitCnt[suit(hand[i])]++;
+    let pick = pool[0], key = -Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      const k = power(c) * 2 - _suitCnt[suit(c)] * 3;
       if (k > key) { key = k; pick = c; }
     }
     return pick;
@@ -317,7 +625,7 @@
     };
     if (need[0] + need[1] + need[2] !== n || !ways(0, need[0], need[1])) return null;
     return rnd => {
-      const g = clone(G);
+      const g = cloneFast(G);
       for (const s of others) g.hands[s] = [];
       let a = need[0], b = need[1];
       for (let i = 0; i < n; i++) {
@@ -331,37 +639,270 @@
       }
       // Sorted as a real hand, so the trial players break ties as the real ones do.
       for (const s of others) g.hands[s] = sortHand(g.hands[s]);
-      // The trial deal knows nothing more than the cards: no passes to follow.
-      g.gave = null;
       return g;
     };
   }
   const sampleDeal = (G, seat, rnd) => { const d = dealer(G, seat); return d ? d(rnd) : null; };
 
-  // The cost of a finished trial hand for a seat: its points minus the average of the others,
-  // so a moon by another player counts as the loss it is.
-  // A hand that ends the game counts for more: winning the game, or losing it.
+  // Observable play-history signals for gentle belief weighting (reads ONLY public G.log and G.hands[seat]).
+  // Kept gentle so importance-sampling effective sample size stays high (>85%).
+  function observeBeliefs(G, seat) {
+    const qsWeight = [1, 1, 1, 1];
+    const log = G.log;
+    let qsSeen = G.hands[seat].includes(QS);
+    for (let i = 0; i < log.length; ) {
+      const end = Math.min(i + 4, log.length);
+      const [leadSeat, leadCard] = log[i];
+      const led = suit(leadCard);
+      const trickNum = (i / 4) | 0;
+      if (leadCard === QS) qsSeen = true;
+      let sawBigSpade = led === SPADES && power(leadCard) > 12;
+      for (let j = i + 1; j < end; j++) {
+        const [s, c] = log[j];
+        if (c === QS) qsSeen = true;
+        if (s === seat) { if (suit(c) === SPADES && power(c) > 12) sawBigSpade = true; continue; }
+        if (suit(c) === led) {
+          // Following a low spade AFTER A♠/K♠ was already played: strong signal they lack Q♠.
+          if (led === SPADES && sawBigSpade && !qsSeen && c !== QS && power(c) < 12) {
+            qsWeight[s] *= 0.25;
+          }
+          if (led === SPADES && power(c) > 12) sawBigSpade = true;
+        } else if (trickNum >= 1 && !qsSeen && !isPoint(c)) {
+          // Sloughing a non-point card when void (outside trick 0): moderately unlikely to hold Q♠.
+          qsWeight[s] *= 0.6;
+        }
+      }
+      i = end;
+    }
+    return qsWeight;
+  }
+
+  function worldWeight(world, seat, qsWeight) {
+    for (let s = 0; s < 4; s++) {
+      if (s === seat || qsWeight[s] === 1) continue;
+      if (world.hands[s].includes(QS)) return Math.max(0.2, qsWeight[s]);
+    }
+    return 1;
+  }
+
+  // Prune strategically equivalent legal cards (same suit, neither Q♠, no unseen/current-trick card between them).
+  function pruneEquiv(G, seat, cards) {
+    if (cards.length <= 1) return cards;
+    const live = new Uint8Array(52);
+    for (const c of unseen(G, seat)) live[c] = 1;
+    for (const c of G.trick) live[c] = 1;
+    const bySuit = [[], [], [], []];
+    for (const c of cards) bySuit[suit(c)].push(c);
+    const out = [];
+    for (let s = 0; s < 4; s++) {
+      const arr = bySuit[s];
+      if (!arr.length) continue;
+      arr.sort((a, b) => power(a) - power(b));
+      out.push(arr[0]);
+      for (let i = 1; i < arr.length; i++) {
+        const prev = arr[i - 1], cur = arr[i];
+        if (prev === QS || cur === QS) { out.push(cur); continue; }
+        let sep = false;
+        const p0 = power(prev), p1 = power(cur);
+        for (let p = p0 + 1; p < p1; p++) {
+          const cid = s * 13 + (p === 14 ? 0 : p - 1);
+          if (live[cid]) { sep = true; break; }
+        }
+        if (sep) out.push(cur);
+      }
+    }
+    return out;
+  }
+
+  // The cost of a finished trial hand for a seat: leader-targeted opponent weighting + match boundary awareness.
   function cost(g, seat) {
     const p = g.handPts || g.pts;
-    let others = 0;
-    for (let s = 0; s < 4; s++) if (s !== seat) others += p[s];
-    const end = g.phase === 'over' ? (g.result.winners.includes(seat) ? -40 : 40) : 0;
-    return p[seat] - others / 3 + end;
+    if (g.phase === 'over') {
+      if (g.result.winners.includes(seat)) return g.result.winners.length === 1 ? -90 : -35;
+      const best = Math.min(...g.scores);
+      return 90 + (g.scores[seat] - best) * 0.5;
+    }
+    let wSum = 0, wPts = 0;
+    for (let s = 0; s < 4; s++) {
+      if (s === seat) continue;
+      const pre = g.scores[s] - p[s];
+      const w = Math.max(15, 105 - pre);
+      wSum += w;
+      wPts += w * p[s];
+    }
+    let c = p[seat] - wPts / wSum;
+    const myS = g.scores[seat];
+    let minOpp = Infinity, maxOpp = -Infinity;
+    for (let s = 0; s < 4; s++) if (s !== seat) {
+      if (g.scores[s] < minOpp) minOpp = g.scores[s];
+      if (g.scores[s] > maxOpp) maxOpp = g.scores[s];
+    }
+    if (maxOpp >= 85) {
+      if (myS < minOpp) c -= (maxOpp - 84) * 0.4;
+      else if (myS > minOpp) c += (maxOpp - 84) * 0.4;
+    }
+    return c;
   }
   function rollout(g) {
-    while (g.phase === 'play') playInPlace(g, heuristic(g, legal(g)));
+    while (g.phase === 'play') playInPlace(g, strongHeuristic(g, legal(g)));
     return g;
   }
-  function monteCarlo(G, cards, rnd, trials) {
-    const seat = G.turn, total = new Map(cards.map(c => [c, 0]));
-    const deal = dealer(G, seat);
-    if (!deal) return heuristic(G, cards);
-    for (let t = 0; t < trials; t++) {
-      const world = deal(rnd);
-      for (const c of cards) total.set(c, total.get(c) + cost(rollout(playInPlace(clone(world), c)), seat));
+
+  // Exact 4-player MaxN endgame solver for the final 4 tricks on a perfect-information sampled world.
+  // Every seat rationally minimizes its own cost(), with equivalent-card pruning and early zero-remPts cutoff.
+  function solveEndgameMaxN(world, rootSeat, budget) {
+    let nodes = 0, aborted = false;
+    const hands = world.hands.map(h => h.slice());
+    const scores = world.scores.slice();
+    const pts = world.pts.slice();
+    const trick = world.trick.slice();
+
+    function legalAt(turn, tLen, led, broken) {
+      const h = hands[turn];
+      if (tLen) {
+        const same = [];
+        for (let i = 0; i < h.length; i++) if (suit(h[i]) === led) same.push(h[i]);
+        if (same.length) return same;
+        return h.slice();
+      }
+      if (!broken) {
+        const nonH = [];
+        for (let i = 0; i < h.length; i++) if (suit(h[i]) !== HEARTS) nonH.push(h[i]);
+        return nonH.length ? nonH : h.slice();
+      }
+      return h.slice();
     }
-    let best = cards[0];
-    for (const c of cards) if (total.get(c) < total.get(best)) best = c;
+
+    function pruneMoves(turn, moves) {
+      if (moves.length <= 1) return moves;
+      const out = [];
+      let prev = -1;
+      for (let i = 0; i < moves.length; i++) {
+        const cur = moves[i];
+        if (prev < 0 || suit(cur) !== suit(prev) || prev === QS || cur === QS) {
+          out.push(cur); prev = cur; continue;
+        }
+        const s = suit(cur), p0 = power(prev), p1 = power(cur);
+        let sep = false;
+        for (let o = 0; o < 4 && !sep; o++) {
+          if (o === turn) continue;
+          const oh = hands[o];
+          for (let j = 0; j < oh.length; j++) {
+            const x = oh[j];
+            if (suit(x) === s) { const px = power(x); if (px > p0 && px < p1) { sep = true; break; } }
+          }
+        }
+        for (let j = 0; j < trick.length && !sep; j++) {
+          const x = trick[j];
+          if (suit(x) === s) { const px = power(x); if (px > p0 && px < p1) sep = true; }
+        }
+        if (sep) { out.push(cur); prev = cur; }
+      }
+      return out;
+    }
+
+    function leafCosts() {
+      const moon = pts.indexOf(26);
+      const hp = moon >= 0 ? [0, 1, 2, 3].map(s => s === moon ? 0 : 26) : pts;
+      const sc = [scores[0] + hp[0], scores[1] + hp[1], scores[2] + hp[2], scores[3] + hp[3]];
+      let phase = 'done', result = null;
+      if (Math.max(sc[0], sc[1], sc[2], sc[3]) >= 100) {
+        const low = Math.min(sc[0], sc[1], sc[2], sc[3]);
+        const winners = [];
+        for (let s = 0; s < 4; s++) if (sc[s] === low) winners.push(s);
+        phase = 'over';
+        result = { winners };
+      }
+      const g = { scores: sc, handPts: hp, pts: hp, phase, result };
+      return [cost(g, 0), cost(g, 1), cost(g, 2), cost(g, 3)];
+    }
+
+    function search(turn, leader, tricks, broken, remPts) {
+      if (tricks === 13 || remPts === 0) return leafCosts();
+      if (++nodes > budget) { aborted = true; return null; }
+      const tLen = trick.length;
+      const led = tLen ? suit(trick[0]) : -1;
+      const moves = pruneMoves(turn, legalAt(turn, tLen, led, broken));
+      if (moves.length > 1) {
+        if (tLen && suit(moves[0]) !== led) moves.sort((a, b) => (points(b) - points(a)) || (power(b) - power(a)));
+        else moves.sort((a, b) => (points(a) - points(b)) || (power(a) - power(b)));
+      }
+
+      let bestVec = null, bestVal = Infinity;
+      const hand = hands[turn];
+      for (let i = 0; i < moves.length; i++) {
+        const c = moves[i];
+        const idx = hand.indexOf(c);
+        hand.splice(idx, 1);
+        trick.push(c);
+        const nb = broken || suit(c) === HEARTS;
+        let vec;
+        if (trick.length < 4) {
+          vec = search((turn + 1) & 3, leader, tricks, nb, remPts);
+        } else {
+          const w = trickWinner(leader, trick);
+          const tp = points(trick[0]) + points(trick[1]) + points(trick[2]) + points(trick[3]);
+          pts[w] += tp;
+          const saved = trick.splice(0, 4);
+          vec = search(w, w, tricks + 1, nb, remPts - tp);
+          for (let k = 0; k < 4; k++) trick.push(saved[k]);
+          pts[w] -= tp;
+        }
+        trick.pop();
+        hand.splice(idx, 0, c);
+        if (aborted) return null;
+        if (vec[turn] < bestVal) {
+          bestVal = vec[turn];
+          bestVec = vec;
+        }
+      }
+      return bestVec;
+    }
+
+    const remPts = 26 - (pts[0] + pts[1] + pts[2] + pts[3]);
+    const vec = search(world.turn, world.leader, world.tricks, world.broken, remPts);
+    return aborted || !vec ? null : vec[rootSeat];
+  }
+
+  function monteCarlo(G, cards, rnd, trials) {
+    const seat = G.turn;
+    const pruned = pruneEquiv(G, seat, cards);
+    if (pruned.length === 1) return pruned[0];
+    const deal = dealer(G, seat);
+    if (!deal) return strongHeuristic(G, pruned);
+
+    const qsWeight = observeBeliefs(G, seat);
+    const cardsLeft = G.hands[0].length + G.hands[1].length + G.hands[2].length + G.hands[3].length;
+    const useExact = cardsLeft <= 16;
+    const exactBudget = cardsLeft <= 12 ? 1500 : 500;
+    const nTrials = useExact ? Math.min(trials, cardsLeft <= 12 ? 64 : 32) : trials;
+
+    const total = new Map(pruned.map(c => [c, 0]));
+    const scoresPerCard = new Float64Array(pruned.length);
+    for (let t = 0; t < nTrials; t++) {
+      const world = deal(rnd);
+      const w = worldWeight(world, seat, qsWeight);
+      let allExact = useExact;
+      if (useExact) {
+        for (let ci = 0; ci < pruned.length; ci++) {
+          const next = playInPlace(cloneFast(world), pruned[ci]);
+          const sc = next.phase === 'play' ? solveEndgameMaxN(next, seat, exactBudget) : cost(next, seat);
+          if (sc === null) { allExact = false; break; }
+          scoresPerCard[ci] = sc;
+        }
+      }
+      if (allExact) {
+        for (let ci = 0; ci < pruned.length; ci++) total.set(pruned[ci], total.get(pruned[ci]) + w * scoresPerCard[ci]);
+      } else {
+        for (let ci = 0; ci < pruned.length; ci++) {
+          const next = playInPlace(cloneFast(world), pruned[ci]);
+          const sc = cost(next.phase === 'play' ? rollout(next) : next, seat);
+          total.set(pruned[ci], total.get(pruned[ci]) + w * sc);
+        }
+      }
+    }
+    let best = pruned[0];
+    for (const c of pruned) if (total.get(c) < total.get(best)) best = c;
     return best;
   }
 
@@ -383,16 +924,165 @@
     if (cards.length === 1) return cards[0];
     if (level === 'facile') return easy(G, cards, rnd);
     if (level === 'moyen') return heuristic(G, cards);
-    return monteCarlo(G, cards, rnd, opts.trials || 64);
+    return monteCarlo(G, cards, rnd, opts.trials || 140);
   }
 
-  // The 3 cards to pass. Moyen and Difficile give away the cards most likely to take points: the high
-  // spades when the queen is not well guarded, the high hearts, and a short suit to make a void.
+  // Subset-based pass evaluator for Difficile: evaluates all C(13,3) = 286 subsets for suit voids,
+  // post-pass spade guards, pass direction, match standings, and shoot-the-moon hand detection.
+  function choosePassFort(G, seat) {
+    const hand = G.hands[seat];
+    const dir = PASS_OFFSET[G.handNo % 4]; // 1 = left, 3 = right, 2 = across
+    const target = passTarget(G, seat);
+    const minOppScore = Math.min(...[0, 1, 2, 3].filter(s => s !== seat).map(s => G.scores[s]));
+    const targetIsLeader = target !== null && G.scores[target] === minOppScore && Math.max(...G.scores) > 0;
+    const n = hand.length;
+
+    let bestSub = null, bestScore = -Infinity;
+    for (let i = 0; i < n - 2; i++) {
+      for (let j = i + 1; j < n - 1; j++) {
+        for (let k = j + 1; k < n; k++) {
+          const p0 = hand[i], p1 = hand[j], p2 = hand[k];
+          const by = [[], [], [], []];
+          for (let m = 0; m < n; m++) {
+            if (m === i || m === j || m === k) continue;
+            const c = hand[m];
+            by[suit(c)].push(c);
+          }
+          const passedQ = p0 === QS || p1 === QS || p2 === QS;
+          const passed2C = p0 === TWO_CLUBS || p1 === TWO_CLUBS || p2 === TWO_CLUBS;
+
+          // --- 1. Normal point-avoidance evaluation of the 10 kept cards ---
+          let norm = 0;
+
+          // Clubs & Diamonds: reward voids/singletons, keep low ducks, penalize unguarded high cards.
+          for (const s of [2, 3]) {
+            const arr = by[s], len = arr.length;
+            if (len === 0) {
+              norm += 17;
+            } else if (len === 1) {
+              const p = power(arr[0]);
+              if (arr[0] === TWO_CLUBS) norm += 10;
+              else norm += p <= 6 ? 8 : p <= 9 ? 2 : -11;
+            } else {
+              if (len === 2 && power(arr[1]) <= 6) norm += 3;
+              for (let idx = 0; idx < len; idx++) {
+                const c = arr[idx], p = power(c);
+                if (c === TWO_CLUBS) { norm += 4; continue; }
+                if (p >= 10) {
+                  // Only truly low cards below it count as reliable guards.
+                  let lowBelow = 0;
+                  for (let u = 0; u < idx; u++) if (power(arr[u]) <= 7) lowBelow++;
+                  norm -= (p - 8) * Math.max(0.8, 3.3 - lowBelow * 0.9);
+                } else if (p <= 5) {
+                  norm += 3.0;
+                } else if (p <= 7) {
+                  norm += 1.2;
+                }
+              }
+            }
+          }
+
+          // Spades: evaluate post-pass guard balance for Q♠, A♠, K♠.
+          const sp = by[SPADES];
+          let hasQ = false, hasA = false, hasK = false, lowSp = 0;
+          for (let idx = 0; idx < sp.length; idx++) {
+            const p = power(sp[idx]);
+            if (p === 12) hasQ = true;
+            else if (p === 14) hasA = true;
+            else if (p === 13) hasK = true;
+            else lowSp++;
+          }
+          const hasSideVoid = by[2].length === 0 || by[3].length === 0;
+          norm += Math.min(lowSp, 4) * 3.0;
+          if (hasQ) {
+            if (lowSp >= 4) norm += hasSideVoid ? 8 : 2;
+            else if (lowSp === 3) norm -= hasSideVoid ? 14 : 22;
+            else norm -= 56 - lowSp * 10;
+          }
+          if (hasA || hasK) {
+            const bigCount = (hasA ? 1 : 0) + (hasK ? 1 : 0);
+            if (hasQ) {
+              norm -= bigCount * (lowSp >= 3 ? 4 : 16);
+            } else {
+              // Require >= 4 low spades (or >= 5 with both A♠ and K♠) to safely hold A♠/K♠.
+              const dirRisk = passedQ ? (dir === 1 ? 1.3 : dir === 2 ? 1.05 : 0.9) : 1.0;
+              const need = bigCount + 3;
+              if (lowSp >= need) norm -= bigCount * 4 * dirRisk;
+              else if (lowSp === need - 1) norm -= bigCount * 16 * dirRisk;
+              else norm -= bigCount * (36 - lowSp * 7) * dirRisk;
+            }
+          }
+
+          // Hearts: keep low hearts (<= 6) as shields; never dump low hearts just to void hearts!
+          const ht = by[HEARTS];
+          let lowH = 0;
+          for (let idx = 0; idx < ht.length; idx++) if (power(ht[idx]) <= 6) lowH++;
+          for (let idx = 0; idx < ht.length; idx++) {
+            const p = power(ht[idx]);
+            if (p <= 5) norm += 5.0;
+            else if (p <= 7) norm += 2.0;
+            else {
+              // High hearts are dangerous unless protected by genuinely low hearts below them.
+              const guard = Math.min(lowH, 3);
+              const pen = (p - 6.5) * Math.max(0.8, 3.2 - guard * 0.75);
+              norm -= pen + (lowH === 0 ? 8 : 0);
+            }
+          }
+
+          // Pass-direction & gift adjustments.
+          let passedHiH = 0, passedAces = 0, passedBigSp = 0;
+          for (const pc of [p0, p1, p2]) {
+            const ps = suit(pc), pp = power(pc);
+            if (ps === HEARTS && pp >= 11) passedHiH++;
+            if (pp === 14) passedAces++;
+            if (ps === SPADES && pp >= 12) passedBigSp++;
+          }
+          if (passedQ && passedHiH >= 1) norm -= 4 * passedHiH;
+          if (passedHiH >= 2 && passedAces >= 1) norm -= 4;
+          if (passed2C && dir === 1 && by[3].length === 0) norm += 3;
+          if (targetIsLeader) norm += (passedQ ? 4 : 0) + passedBigSp * 1.5 + passedHiH * 1.2;
+          if (hasQ && dir === 3 && passedBigSp > 0) norm += 4 * passedBigSp;
+          if (hasQ && dir === 1 && passedBigSp > 0 && lowSp < 4) norm -= 4 * passedBigSp;
+
+          // --- 2. Shoot-the-moon hand detection on the 10 kept cards ---
+          let score = norm;
+          if (ht.length >= 4 && power(ht[ht.length - 1]) >= 13) {
+            let highHonors = 0, missingTop = 0, badCards = 0;
+            for (let s = 0; s < 4; s++) {
+              const arr = by[s], len = arr.length;
+              for (let idx = 0; idx < len; idx++) {
+                const p = power(arr[len - 1 - idx]);
+                if (p >= 12) highHonors++;
+                const miss = (14 - p) - idx;
+                if (miss > 0 && idx < 3) missingTop += Math.min(miss, 2);
+                if (miss >= 2 && !(len >= 5 && idx >= 3)) badCards++;
+              }
+            }
+            const spadeCtrl = hasQ || hasA || (hasK && sp.length >= 3);
+            if (highHonors >= 6 && badCards <= 1 && missingTop <= 3 && spadeCtrl && !passedQ) {
+              let moon = 85 + ht.length * 6 + highHonors * 5 - badCards * 24 - missingTop * 10;
+              if (hasQ) moon += 14;
+              if (hasA) moon += 8;
+              if (hasSideVoid) moon += 8;
+              if (passedHiH > 0 || passedAces > 0) moon -= 24;
+              if (moon > score) score = moon;
+            }
+          }
+
+          if (score > bestScore) { bestScore = score; bestSub = [p0, p1, p2]; }
+        }
+      }
+    }
+    return bestSub;
+  }
+
+  // The 3 cards to pass. Facile gives 3 highest; Moyen uses per-card danger; Difficile evaluates all 286 subsets.
   function choosePass(G, seat, level, rnd = decisionRnd(G, 10 + seat)) {
     const hand = G.hands[seat];
     if (level === 'facile') {
       return shuffle(hand.slice(), rnd).sort((a, b) => power(b) - power(a)).slice(0, 3);
     }
+    if (level === 'fort') return choosePassFort(G, seat);
     const spades = hand.filter(c => suit(c) === SPADES);
     const lowSpades = spades.filter(c => power(c) < 12).length;
     const danger = c => {

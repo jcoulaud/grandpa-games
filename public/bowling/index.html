@@ -80,6 +80,9 @@ html:is(.low,.card-tight) #stats>span:last-child {line-height:1.05;text-align:le
 #deckInset {position:absolute;top:8px;right:8px;box-sizing:border-box;border:2px solid #fff2ce;border-radius:10px;
   box-shadow:0 2px 7px #161327aa;overflow:hidden;cursor:default;background:transparent}
 #deckInset span {display:block;background:#28233d;color:#fff2ce;font:600 20px/26px var(--ui);padding:0 9px}
+#oilBadge {position:absolute;top:8px;left:8px;box-sizing:border-box;border:2px solid #fff2ce;border-radius:10px;
+  box-shadow:0 2px 7px #161327aa;background:#28233d;color:#fff2ce;font:600 20px/26px var(--ui);padding:0 10px;pointer-events:none}
+#oilBadge[hidden] {display:none}
 #console {grid-column:3;grid-row:1/span 2;align-self:start;display:flex;flex-direction:column;gap:14px;padding:16px;container-type:inline-size}
 #console h2 {font-size:26px;color:var(--ink);margin:0}
 .controls {min-width:0}
@@ -180,6 +183,7 @@ html.low .bw-pins {width:130px}
  /* The plan is a display, not a target, so its pins can shrink on a phone. */
  .pin {width:30px;height:30px;font-size:15px}
  #strip {font-size:13px}
+ #oilBadge {font-size:14px;line-height:20px;padding:0 7px}
 }
 @media(min-width:700px) {
  html.short:not(.low) #console {gap:6px;padding:8px 12px}
@@ -221,6 +225,7 @@ html.low .bw-pins {width:130px}
  <div id="strip" aria-label="Feuille de score"></div>
  <div id="stage"><canvas aria-label="La piste de bowling. Réglez votre lancer dans « Votre lancer »."></canvas>
  <div id="deckInset" hidden><span>Les quilles</span></div>
+ <div id="oilBadge" hidden></div>
  <div id="confetti"></div><div id="ribbon"></div></div>
  <aside id="console" aria-labelledby="panelTitle">
  <h2 id="panelTitle">Votre lancer</h2>
