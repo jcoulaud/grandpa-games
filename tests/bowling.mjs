@@ -401,6 +401,12 @@ try {
       assert.ok(release ? (at.x - stage.x - stage.width / 2) * release > 0 : Math.abs(at.x - stage.x - stage.width / 2) < 1);
       const inset = await page.locator('#deckInset').boundingBox();
       assert.equal(Boolean(inset), stage.width / zoom >= 420);
+      const oil = await page.locator('#oilBadge').boundingBox();
+      assert.equal(Boolean(oil), level === 'fort');
+      if (oil) {
+        assert.ok(oil.x >= stage.x && oil.x + oil.width <= stage.x + stage.width + 1);
+        if (inset) assert.ok(oil.x + oil.width < inset.x, 'oilBadge must not overlap deckInset');
+      }
       if (level === 'facile' && zoom === 1)
         console.log(width, height, 'stage', stage.width, stage.height, 'inset', inset?.width || 0, inset?.height || 0);
       if (inset)

@@ -339,12 +339,18 @@ for (const d of document.querySelectorAll('#help .dg')) {
   }
 }
 
-// The levels of the computer. Facile searches one ply and sometimes picks a weaker move, but never
-// one that loses much more. Moyen and Fort search deeper. The hint always plays its best.
+// The levels of the computer. Facile searches two plies and sometimes picks a weaker move, but never
+// one that loses much more. Moyen searches deeper with a simpler evaluation; Fort uses the full
+// evaluation, deeper search and classic openings. The hint always plays its best.
 const LEVELS = {
-  facile: { time: 150, depth: 1, spread: 140, chance: 0.6 },
-  moyen: { time: 450, depth: 5 },
-  fort: { time: 1500 },
+  facile: { time: 150, depth: 2, spread: 110, chance: 0.5, simple: true },
+  moyen: { time: 350, depth: 6, simple: true },
+  fort: { time: 1500, book: true },
+};
+const LEVEL_NOTES = {
+  facile: 'L’ordinateur laisse des chances',
+  moyen: 'Un adversaire attentif',
+  fort: 'Réflexion poussée et ouvertures',
 };
 const HINT = { time: 1000 };
 
@@ -698,7 +704,7 @@ function showHint() {
 }
 
 function askNewGame() {
-  Kit.chooseLevel(level, started && !G.result, newGame);
+  Kit.chooseLevel(level, started && !G.result, newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   cancelAll();

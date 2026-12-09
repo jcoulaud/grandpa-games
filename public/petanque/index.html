@@ -29,9 +29,11 @@ button.game {--accent:#A8472B} button.game:hover {background:#923b22}
 #card,#console {color:var(--ink);background:var(--paper);border-radius:18px;box-shadow:0 6px 18px rgba(var(--shade),.55)}
 /* The card: the mène, the two players with their points and the boules still in hand, then who has the point. */
 #card {grid-column:1;align-self:start;max-height:100%;overflow:hidden;box-sizing:border-box;padding:12px 10px;display:grid;gap:8px;border-top:6px solid var(--accent)}
-#meneLine {display:flex;flex-direction:column;align-items:center;line-height:1.15;text-align:center}
+#meneLine {display:flex;flex-direction:column;align-items:center;gap:4px;line-height:1.15;text-align:center}
 #mene {font-size:26px;white-space:nowrap}
 #goalLine {color:#4b5546}
+#slopeLine {padding:3px 8px;border-radius:10px;background:#efe2c2;border:2px solid #c9b58a;color:#3d2f18;font:700 20px/1.15 var(--ui);text-align:center;box-sizing:border-box;max-width:100%}
+#slopeLine[hidden] {display:none}
 .player {display:grid;grid-template-columns:46px minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:2px 8px;padding:8px;border-radius:14px;background:#f1e6cc;border:3px solid transparent}
 .player img {grid-row:1/span 2;width:46px;height:46px;border-radius:50%;background:#e6d7b6}
 .player .name {font-size:21px;line-height:1.1;min-width:0}
@@ -100,6 +102,7 @@ html.tighter #styles {gap:4px}
 html.tighter #console button {min-height:44px}
 html.tighter #console #shoot {min-height:50px}
 html.tighter #card {gap:5px;padding:8px}
+html.tighter #slopeLine {padding:2px 6px}
 html.tighter .player {padding:5px 6px}
 html.tighter #ranking li:nth-child(n+3) {display:none}
 html.tightest #ranking {display:none}
@@ -146,7 +149,9 @@ html.low .pt-pic {padding-block:8px}
 @media (max-width:699px) {
  #table {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:5px;margin:0 5px 5px;font-size:14px}
  #card {grid-column:1;grid-template-columns:1fr 1fr;align-items:center;gap:4px 6px;padding:4px 6px 6px;border-top-width:3px}
- #meneLine {grid-column:1/-1;flex-direction:row;justify-content:center;gap:8px;font-size:14px}
+ #meneLine {grid-column:1/-1;flex-direction:row;align-items:center;justify-content:center;gap:8px;font-size:14px}
+ #card.sloped #goalLine {display:none}
+ #slopeLine {font-size:14px;padding:1px 6px;border-width:1px}
  #mene {font-size:16px}
  .player {grid-template-columns:30px minmax(0,1fr) auto;padding:4px 5px 3px;gap:0 5px}
  .player img {width:30px;height:30px}
@@ -193,7 +198,7 @@ html.low .pt-pic {padding-block:8px}
 <div id="say"><div id="msg" aria-live="polite"></div></div>
 <main id="table">
  <aside id="card" aria-label="Le score">
-  <div id="meneLine"><b id="mene">Mène 1</b><span id="goalLine">Partie en 13 points</span></div>
+  <div id="meneLine"><b id="mene">Mène 1</b><span id="goalLine">Partie en 13 points</span><span id="slopeLine" hidden></span></div>
   <section class="player" id="pYou"><img src="../lib/avatars/vous.webp" alt=""><span class="name">Vous</span><b class="pts">0</b><div class="left" aria-hidden="true"><i></i><i></i><i></i></div></section>
   <section class="player" id="pCpu"><img src="../lib/avatars/marcel.webp" alt=""><span class="name">Marius</span><b class="pts">0</b><div class="left" aria-hidden="true"><i></i><i></i><i></i></div></section>
   <section id="pointBox" hidden aria-live="polite"><b id="pointText"></b><ol id="ranking"></ol></section>

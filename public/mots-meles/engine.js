@@ -17,8 +17,8 @@
   const LEVELS = {
     facile: { sizes: [8, 9], words: 6, min: 4, max: 6, dirs: [RIGHT, DOWN] },
     moyen: { sizes: [11], words: 9, min: 4, max: 8, dirs: [RIGHT, DOWN, DOWN_RIGHT, UP_RIGHT] },
-    // Difficile was 13 by 13 at first: a grid of that size still loads, and new grids are 11 by 11.
-    fort: { sizes: [11], loads: [11, 13], words: 12, min: 5, max: 10, dirs: ALL },
+    // Difficile was 13 by 13 and 11 by 11 (12 words of 5 to 10 letters) before: old saves still load.
+    fort: { sizes: [12], loads: [11, 12, 13], words: 14, loadsWords: [12, 14], min: 4, max: 9, loadsMax: 10, dirs: ALL },
   };
 
   // A word as the grid writes it: capitals without accents. "Châtaigne" becomes CHATAIGNE.
@@ -88,25 +88,47 @@
   // The themes that can fill a grid of this level.
   const themesFor = level => THEMES().filter(t => chooseWords(t, LEVELS[level], () => 0));
 
-  // Places the words one by one, the longest first, each at random among the places where it fits.
-  // Returns the letters and the words, or null when a word finds no place.
-  function place(words, size, dirs, rnd) {
+  // Places the words one by one, the longest first. In Difficile, weights placements to reward crossings
+  // and balance diagonal and backwards directions. Returns the letters and the words, or null when a word
+  // finds no place.
+  function place(words, size, dirs, rnd, hard = false) {
     const grid = new Array(size * size).fill('');
     const placed = [];
-    for (const word of [...words].sort((a, b) => key(b).length - key(a).length)) {
+    const sorted = [...words].sort((a, b) => key(b).length - key(a).length);
+    for (const word of sorted) {
       const k = key(word), spots = [];
-      for (const [dr, dc] of dirs) for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-        const er = r + dr * (k.length - 1), ec = c + dc * (k.length - 1);
-        if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
-        let fits = true;
-        for (let i = 0; i < k.length && fits; i++) {
-          const x = grid[(r + i * dr) * size + c + i * dc];
-          fits = x === '' || x === k[i];
+      let totalWeight = 0;
+      for (const [dr, dc] of dirs) {
+        const isDiag = dr !== 0 && dc !== 0;
+        const isBack = dc < 0 || (!dc && dr < 0);
+        const dirBoost = !hard ? 1 : (isDiag ? (dc < 0 ? 3.8 : 2.6) : (isBack ? 1.5 : 1));
+        for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+          const er = r + dr * (k.length - 1), ec = c + dc * (k.length - 1);
+          if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
+          let fits = true, shared = 0;
+          for (let i = 0; i < k.length && fits; i++) {
+            const x = grid[(r + i * dr) * size + c + i * dc];
+            if (x === k[i]) shared++;
+            else if (x !== '') fits = false;
+          }
+          if (!fits) continue;
+          const w = hard ? dirBoost * (shared ? 1 + shared * 12 : 1) : 1;
+          totalWeight += w;
+          spots.push({ r, c, dr, dc, w });
         }
-        if (fits) spots.push({ r, c, dr, dc });
       }
       if (!spots.length) return null;
-      const s = pick(spots, rnd), w = { word, key: k, ...s };
+      let s;
+      if (!hard) s = pick(spots, rnd);
+      else {
+        let pickAt = rnd() * totalWeight;
+        s = spots[spots.length - 1];
+        for (const sp of spots) {
+          pickAt -= sp.w;
+          if (pickAt <= 0) { s = sp; break; }
+        }
+      }
+      const w = { word, key: k, r: s.r, c: s.c, dr: s.dr, dc: s.dc };
       cells(w, size).forEach((i, n) => { grid[i] = k[n]; });
       placed.push(w);
     }
@@ -115,14 +137,59 @@
     return { grid, words: placed };
   }
 
+  // Plants truncated prefixes and 1-letter-off near-misses into free cells for Difficile, before filling the
+  // remaining blanks. The cleanup pass below guarantees no decoy ever becomes a second copy or a rude word.
+  function plantDecoys(out, words, size, rnd) {
+    const order = shuffle([...words], rnd);
+    let planted = 0;
+    const goal = 6 + Math.floor(rnd() * 3); // 6 to 8 false starts
+    for (const w of order) {
+      if (planted >= goal) break;
+      const k = w.key;
+      let frag;
+      if (k.length <= 6 && rnd() < 0.35) {
+        // Near-miss: full length with one changed letter near the end.
+        const pos = k.length - 1 - Math.floor(rnd() * 2);
+        let alt = pick(FILLER, rnd);
+        while (alt === k[pos]) alt = pick(FILLER, rnd);
+        frag = k.slice(0, pos) + alt + k.slice(pos + 1);
+      } else {
+        const len = Math.min(k.length - 1, k.length >= 6 && rnd() < 0.5 ? 4 : 3);
+        frag = k.slice(0, Math.max(3, len));
+      }
+      const dirs = shuffle([...ALL], rnd);
+      let done = false;
+      for (let t = 0; t < 24 && !done; t++) {
+        const [dr, dc] = dirs[t % dirs.length];
+        const r = Math.floor(rnd() * size), c = Math.floor(rnd() * size);
+        const er = r + dr * (frag.length - 1), ec = c + dc * (frag.length - 1);
+        if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
+        let ok = true, blanks = 0;
+        const idx = [];
+        for (let i = 0; i < frag.length && ok; i++) {
+          const p = (r + i * dr) * size + c + i * dc;
+          if (out[p] === '') blanks++;
+          else if (out[p] !== frag[i]) ok = false;
+          idx.push(p);
+        }
+        if (!ok || blanks < 2) continue;
+        idx.forEach((p, i) => { out[p] = frag[i]; });
+        planted++;
+        done = true;
+      }
+    }
+  }
+
   // Fills the free cells, then draws again any free cell that spells a second copy of a word of the list
   // or a blocked word. Returns null when a second copy, or a blocked word across two words, is made only
   // of letters of the list. A blocked word inside one word of the list is part of that word: it stays.
-  function fill(grid, words, size, rnd) {
+  function fill(grid, words, size, rnd, hard = false) {
     const own = new Set(grid.map((x, i) => x ? i : -1).filter(i => i >= 0));
     const homes = words.map(w => new Set(cells(w, size)));
     const pool = FILLER + words.map(w => w.key).join('');
-    const out = grid.map(x => x || pick(pool, rnd));
+    const out = grid.slice();
+    if (hard) plantDecoys(out, words, size, rnd);
+    for (let i = 0; i < out.length; i++) if (!out[i]) out[i] = pick(pool, rnd);
     for (let round = 0; round < 400; round++) {
       let clean = true;
       const s = out.join('');
@@ -150,10 +217,21 @@
     return null;
   }
 
+  // Counts how many word-cell slots overlap an already placed word.
+  function sharedCells(words, size) {
+    const seen = new Set();
+    let shared = 0;
+    for (const w of words) for (const i of cells(w, size)) {
+      if (seen.has(i)) shared++;
+      else seen.add(i);
+    }
+    return shared;
+  }
+
   // A new grid of this level. avoid: the titles of the last themes played, not to be taken again soon.
   function newGame(level, seed, avoid = []) {
     level = LEVELS[level] ? level : 'facile';
-    const L = LEVELS[level], rnd = random(seed);
+    const L = LEVELS[level], rnd = random(seed), hard = level === 'fort';
     const themes = themesFor(level);
     const fresh = themes.filter(t => !avoid.includes(t.title));
     const theme = pick(fresh.length ? fresh : themes, rnd);
@@ -163,9 +241,15 @@
       const letters = words.reduce((n, w) => n + key(w).length, 0);
       const size = L.sizes.length > 1 && letters <= 30 ? L.sizes[0] : L.sizes[L.sizes.length - 1];
       for (let tries = 0; tries < 30; tries++) {
-        const p = place(words, size, L.dirs, rnd);
-        if (p && level === 'fort' && p.words.filter(w => w.dc < 0 || (!w.dc && w.dr < 0)).length < 6) continue;
-        const grid = p && fill(p.grid, p.words, size, rnd);
+        const p = place(words, size, L.dirs, rnd, hard);
+        if (!p) continue;
+        if (hard) {
+          const back = p.words.filter(w => w.dc < 0 || (!w.dc && w.dr < 0)).length;
+          const diag = p.words.filter(w => w.dr !== 0 && w.dc !== 0).length;
+          const revDiag = p.words.filter(w => w.dr !== 0 && w.dc < 0).length;
+          if (back < 6 || diag < 4 || revDiag < 2 || sharedCells(p.words, size) < 4) continue;
+        }
+        const grid = fill(p.grid, p.words, size, rnd, hard);
         if (grid) return { level, size, theme: theme.title, grid, words: p.words, found: [], result: '' };
       }
     }
@@ -268,7 +352,7 @@
   // A save without its level, or with a level this file does not know, takes the level of its size and its number of words.
   function withLevel(G) {
     if (!G || typeof G !== 'object' || Object.hasOwn(LEVELS, G.level)) return G;
-    const level = Object.keys(LEVELS).find(k => (LEVELS[k].loads || LEVELS[k].sizes).includes(G.size) && G.words?.length === LEVELS[k].words);
+    const level = Object.keys(LEVELS).find(k => (LEVELS[k].loads || LEVELS[k].sizes).includes(G.size) && (LEVELS[k].loadsWords || [LEVELS[k].words]).includes(G.words?.length));
     return level ? { ...G, level } : G;
   }
 
@@ -278,11 +362,12 @@
     if (!L || !(L.loads || L.sizes).includes(G.size) || typeof G.theme !== 'string' || typeof G.grid !== 'string') return false;
     const n = G.size;
     if (G.grid.length !== n * n || !/^[A-Z]+$/.test(G.grid)) return false;
-    if (!Array.isArray(G.words) || G.words.length !== L.words) return false;
+    if (!Array.isArray(G.words) || !(L.loadsWords || [L.words]).includes(G.words.length)) return false;
     const keys = new Set();
+    const maxLen = L.loadsMax || L.max;
     for (const w of G.words) {
       if (!w || typeof w.word !== 'string' || key(w.word) !== w.key || !/^[A-Z]+$/.test(w.key)) return false;
-      if (w.key.length < L.min || w.key.length > L.max || keys.has(w.key)) return false;
+      if (w.key.length < L.min || w.key.length > maxLen || keys.has(w.key)) return false;
       keys.add(w.key);
       if (![w.r, w.c, w.dr, w.dc].every(Number.isInteger)) return false;
       if (!L.dirs.some(([dr, dc]) => dr === w.dr && dc === w.dc)) return false;

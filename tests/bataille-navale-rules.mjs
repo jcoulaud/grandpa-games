@@ -10,22 +10,24 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const row = i => Math.floor(i / 10), col = i => i % 10;
 
-// 1. Fleets: five straight ships of 5, 4, 3, 3 and 2 squares, inside the sea, that never touch.
+// 1. Fleets: five straight ships of 5, 4, 3, 3 and 2 squares, inside the sea, that never touch (all levels).
 let fleetsOk = true;
-for (let seed = 1; seed <= 500; seed++) {
-  for (const fleet of B.newGame('facile', seed).fleets) {
-    const owner = new Map();
-    fleet.forEach((ship, s) => {
-      if (ship.length !== B.FLEET[s].size) fleetsOk = false;
-      const across = ship.every(i => row(i) === row(ship[0])) && ship.every((i, k) => i === ship[0] + k);
-      const down = ship.every(i => col(i) === col(ship[0])) && ship.every((i, k) => i === ship[0] + 10 * k);
-      if (!across && !down) fleetsOk = false;
-      for (const i of ship) { if (owner.has(i) || i < 0 || i > 99) fleetsOk = false; owner.set(i, s); }
-    });
-    for (const [i, s] of owner) for (const j of B.AROUND[i]) if (owner.has(j) && owner.get(j) !== s) fleetsOk = false;
+for (const lv of ['facile', 'fort']) {
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const fleet of B.newGame(lv, seed).fleets) {
+      const owner = new Map();
+      fleet.forEach((ship, s) => {
+        if (ship.length !== B.FLEET[s].size) fleetsOk = false;
+        const across = ship.every(i => row(i) === row(ship[0])) && ship.every((i, k) => i === ship[0] + k);
+        const down = ship.every(i => col(i) === col(ship[0])) && ship.every((i, k) => i === ship[0] + 10 * k);
+        if (!across && !down) fleetsOk = false;
+        for (const i of ship) { if (owner.has(i) || i < 0 || i > 99) fleetsOk = false; owner.set(i, s); }
+      });
+      for (const [i, s] of owner) for (const j of B.AROUND[i]) if (owner.has(j) && owner.get(j) !== s) fleetsOk = false;
+    }
   }
 }
-ok(fleetsOk, 'every fleet has five straight ships of the right sizes that never touch, on 1000 fleets');
+ok(fleetsOk, 'every fleet has five straight ships of the right sizes that never touch, on 1200 fleets (facile + fort)');
 ok(JSON.stringify(B.newGame('moyen', 77)) === JSON.stringify(B.newGame('moyen', 77)), 'the same seed gives the same game');
 const g0 = B.newGame('facile', 3);
 const moved = B.replace(g0, 99);
@@ -180,7 +182,7 @@ for (const [what, G] of Object.entries(broken)) ok(!B.check(G), `a save with ${w
 ok(B.aim({ ...good, shots: ['o'.repeat(100), good.shots[1]] }) === -1, 'the computer has no shot on a sea fired all over');
 
 // 7. The hint: always a new square while the game goes on, and following it wins every game.
-let hintBad = 0, shots = 0;
+let hintBad = 0, shots = 0, hardShots = 0;
 for (let seed = 1; seed <= 300; seed++) {
   let G = B.newGame('facile', seed * 31);
   let n = 0;
@@ -192,7 +194,33 @@ for (let seed = 1; seed <= 300; seed++) {
   if (G.result !== 'won') hintBad++;
   shots += n;
 }
+for (let seed = 1; seed <= 300; seed++) {
+  let G = B.newGame('fort', seed * 31);
+  let n = 0;
+  while (!G.result && n <= 100) {
+    const h = B.hint(G);
+    G = B.fire(G, 1, h.cell).G; n++;
+  }
+  hardShots += n;
+}
 ok(!hintBad, `following the hint wins every game, in ${(shots / 300).toFixed(1)} shots on average`);
+ok(hardShots / 300 > shots / 300 + 2, `Difficile AI fleet resists center-out hunting: ${(hardShots / 300).toFixed(1)} shots vs ${(shots / 300).toFixed(1)}`);
+
+// 8. Difficile aim stays fast (< 25 ms/shot) and respects pairwise non-touching joint constraints.
+{
+  let worst = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    let G = B.newGame('fort', seed * 997);
+    while (!G.result) {
+      G = { ...G, turn: 'them' };
+      const t0 = performance.now();
+      const i = B.aim(G);
+      worst = Math.max(worst, performance.now() - t0);
+      G = B.fire(G, 0, i).G;
+    }
+  }
+  ok(worst < 25, `Difficile slowest shot took ${worst.toFixed(1)} ms`);
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

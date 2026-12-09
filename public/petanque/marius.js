@@ -75,7 +75,7 @@ const STAND = {
   px: 0, py: 0.9, pz: 0.01, sb: 0.1, st: 0, ss: 0, sh: 0, hp: 0.12, hy: 0, hr: 0,
   ra: 0.03, rb: 0.12, re: 0.32, rw: 0.08, rq: -0.6, rc: 0.95,
   la: 0.02, lb: -0.06, le: 0.28, lw: 0.1, lq: 1.25, lc: 0.45,
-  lfs: -0.085, lff: 0.01, rfs: 0.085, rff: -0.01, lfp: 0, rfp: 0, ks: 0.06
+  lfs: -0.07, lff: 0.01, rfs: 0.08, rff: -0.01, lfp: 0, rfp: 0, ks: 0.06
 };
 const KEYS = Object.keys(STAND);
 const pose = (over) => ({ ...STAND, ...over });

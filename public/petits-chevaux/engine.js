@@ -192,61 +192,253 @@
   /* ---------- The computer players ---------- */
   // How far a horse has come, in squares: 8 for leaving the stable, 1 a square, 6 a step of the ladder.
   const worth = pos => pos < 0 ? 0 : pos <= FOOT ? 8 + pos : 66 + 6 * (pos - FOOT);
-  // The chance that another colour lands on player p's horse at pos with its next throw: each
-  // horse behind it within 6 squares, and a stable whose start square it stands on (with a 6),
-  // gives that player the throws that hit it.
-  function risk(horses, p, pos) {
+  const POP6 = new Uint8Array(64);
+  for (let i = 1; i < 64; i++) POP6[i] = POP6[i >> 1] + (i & 1);
+  // The chance that opponents in oppMask land on player p's horse at pos on their next turn:
+  // direct throws (1/6 each), plus chained 6 + d throws (1/36 each, including leaving the stable
+  // on 6 and hitting 1..6 ahead, moving +6 and hitting 7..12 ahead, or keeping an existing threat
+  // when another horse moves or passes on 6).
+  function riskFrom(horses, p, pos, oppMask) {
     if (pos < 0 || pos > FOOT) return 0;
     const at = abs(p, pos);
     let safe = 1;
-    horses.forEach((hs, q) => {
-      if (q === p) return;
-      const hits = new Set();
-      hs.forEach(x => {
-        if (x < 0) { if (START[q] === at) hits.add(6); return; }
-        if (x >= FOOT) return;
-        const d = (at - abs(q, x) + TRACK_LEN) % TRACK_LEN;
-        if (d >= 1 && d <= 6 && x + d <= FOOT) hits.add(d);
-      });
-      safe *= 1 - hits.size / 6;
-    });
+    for (let q = 0; q < 4; q++) {
+      if (q === p || !(oppMask & (1 << q))) continue;
+      const hs = horses[q], startQ = START[q], n = hs.length;
+      let hits1 = 0, hits2 = 0, can6 = 0;
+      for (let i = 0; i < n; i++) {
+        const x = hs[i];
+        if (x < 0) {
+          can6++;
+          if (startQ === at) hits1 |= 32;
+        } else if (x < FOOT) {
+          if (x + 6 <= FOOT) can6++;
+          const d = (at - ((startQ + x) % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
+          if (d >= 1 && d <= 6 && x + d <= FOOT) hits1 |= 1 << (d - 1);
+        } else if (x === 60) {
+          can6++;
+        }
+      }
+      let pq = POP6[hits1] / 6;
+      if (!(hits1 & 32)) {
+        for (let i = 0; i < n; i++) {
+          const x = hs[i];
+          if (x < 0) {
+            const d = (at - startQ + TRACK_LEN) % TRACK_LEN;
+            if (d >= 1 && d <= 6) hits2 |= 1 << (d - 1);
+          } else if (x < FOOT && x + 6 < FOOT) {
+            const d = (at - ((startQ + x) % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
+            if (d >= 7 && d <= 12 && x + d <= FOOT) hits2 |= 1 << (d - 7);
+          }
+        }
+        if (hits1) {
+          if (can6 === 0) hits2 |= hits1;
+          else for (let i = 0; i < n; i++) {
+            const x = hs[i];
+            if (x < 0 || x >= FOOT) continue;
+            const d = (at - ((startQ + x) % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
+            if (d >= 1 && d <= 6 && x + d <= FOOT && can6 > (x + 6 <= FOOT ? 1 : 0)) hits2 |= 1 << (d - 1);
+          }
+        }
+        if (hits2) pq += POP6[hits2] / 36;
+      }
+      if (pq > 0) safe *= 1 - pq;
+    }
     return 1 - safe;
   }
-  // How many turns a player needs, on average, to bring its two horses to the centre, alone on the
-  // board and playing its best: TURNS_LEFT[a + 1][b + 1] for horses at a and b. Each move only takes a
-  // horse forward, so one pass from the horses furthest along to the stable fills the table. A
-  // throw that no horse can use costs a turn; a 6 gives another throw in the same turn.
-  const TURNS_LEFT = (() => {
-    const N = ARRIVED + 2, V = Array.from({ length: N }, () => new Float64Array(N));
+  const risk = (horses, p, pos) => riskFrom(horses, p, pos, 15);
+  // How many turns a player needs (mean and variance) to bring its two horses to the centre, alone
+  // on the board and playing its best: TURNS_LEFT[a + 1][b + 1] and TURNS_VAR[a + 1][b + 1] for
+  // horses at a and b. Each move only takes a horse forward, so one pass fills both tables.
+  const [TURNS_LEFT, TURNS_VAR] = (() => {
+    const N = ARRIVED + 2;
+    const V = Array.from({ length: N }, () => new Float64Array(N));
+    const M2 = Array.from({ length: N }, () => new Float64Array(N));
+    const VAR = Array.from({ length: N }, () => new Float64Array(N));
     for (let sum = 2 * ARRIVED - 1; sum >= -2; sum--) for (let a = Math.max(-1, sum - ARRIVED); a <= Math.min(ARRIVED, sum + 1); a++) {
       const b = sum - a;
-      let moved = 0, stuck = 0, stuck6 = 0;
+      let moved = 0, stuck = 0, stuck6 = 0, m2Moved = 0;
       for (let d = 1; d <= 6; d++) {
-        const ta = target(a, d), tb = target(b, d), next = [];
-        if (ta !== null) next.push(ta === ARRIVED && b === ARRIVED ? 0 : V[ta + 1][b + 1]);
-        if (tb !== null) next.push(a === ARRIVED && tb === ARRIVED ? 0 : V[a + 1][tb + 1]);
-        if (!next.length) { stuck++; if (d === 6) stuck6 = 1; continue; }
-        moved += Math.max(0, Math.min(...next) - (d === 6 ? 1 : 0));
+        const ta = target(a, d), tb = target(b, d);
+        let bestV = Infinity, bestM2 = 0, bestTerm = false;
+        if (ta !== null) {
+          const term = ta === ARRIVED && b === ARRIVED;
+          const v = term ? 0 : V[ta + 1][b + 1];
+          if (v < bestV) { bestV = v; bestM2 = term ? 0 : M2[ta + 1][b + 1]; bestTerm = term; }
+        }
+        if (tb !== null) {
+          const term = a === ARRIVED && tb === ARRIVED;
+          const v = term ? 0 : V[a + 1][tb + 1];
+          if (v < bestV) { bestV = v; bestM2 = term ? 0 : M2[a + 1][tb + 1]; bestTerm = term; }
+        }
+        if (bestV === Infinity) { stuck++; if (d === 6) stuck6 = 1; continue; }
+        if (bestTerm) {
+          m2Moved += 1;
+        } else if (d === 6) {
+          moved += Math.max(0, bestV - 1);
+          m2Moved += bestM2;
+        } else {
+          moved += bestV;
+          m2Moved += 1 + 2 * bestV + bestM2;
+        }
       }
-      V[a + 1][b + 1] = (6 + moved - stuck6) / (6 - stuck);
+      const denom = 6 - stuck;
+      const mean = (6 + moved - stuck6) / denom;
+      const m2 = ((stuck - stuck6) * (1 + 2 * mean) + m2Moved) / denom;
+      V[a + 1][b + 1] = mean;
+      M2[a + 1][b + 1] = m2;
+      VAR[a + 1][b + 1] = Math.max(0, m2 - mean * mean);
     }
-    return V;
+    return [V, VAR];
   })();
   const turnsLeft = hs => TURNS_LEFT[hs[0] + 1][hs[1] + 1];
-  // Difficile, with two horses each, weighs a position for player p in turns: the turns it still
-  // needs, less what each horse may lose to a capture, against the turns the others need, the most
-  // for the player in the lead (the weights come from simulated games against Moyen).
-  function value2(horses, p) {
-    const mine = turnsLeft(horses[p]);
-    let v = -mine;
-    horses[p].forEach((x, h) => {
-      const r = risk(horses, p, x);
-      if (r) { const back = horses[p].slice(); back[h] = -1; v -= r * (turnsLeft(back) - mine); }
-    });
-    const others = [0, 1, 2, 3].filter(q => q !== p).map(q => turnsLeft(horses[q]));
-    const lead = Math.min(...others);
-    for (const t of others) v += (t === lead ? .6 : .3) * t;
-    return v;
+  const SQRT3 = 1.7320508075688772, LOGIT = 1.702;
+  // Smooth normal/logistic 3-point Gauss-Hermite approximation of P(T_p < min(T_0, T_1, T_2)).
+  function winProb(muP, varP, m0, s0, m1, s1, m2, s2) {
+    const sigP = Math.sqrt(varP);
+    const t0 = muP - SQRT3 * sigP, t1 = muP, t2 = muP + SQRT3 * sigP;
+    const p0 = (1 / (1 + Math.exp(-LOGIT * (m0 - t0) * s0)))
+      * (1 / (1 + Math.exp(-LOGIT * (m1 - t0) * s1)))
+      * (1 / (1 + Math.exp(-LOGIT * (m2 - t0) * s2)));
+    const p1 = (1 / (1 + Math.exp(-LOGIT * (m0 - t1) * s0)))
+      * (1 / (1 + Math.exp(-LOGIT * (m1 - t1) * s1)))
+      * (1 / (1 + Math.exp(-LOGIT * (m2 - t1) * s2)));
+    const p2 = (1 / (1 + Math.exp(-LOGIT * (m0 - t2) * s0)))
+      * (1 / (1 + Math.exp(-LOGIT * (m1 - t2) * s1)))
+      * (1 / (1 + Math.exp(-LOGIT * (m2 - t2) * s2)));
+    return (p0 + 4 * p1 + p2) / 6;
+  }
+  // Difficile, with two horses each, estimates player p's win probability P(myTurns < min oppTurns)
+  // given who moves next (nextTurn): handles correlated double-capture when both own horses share a
+  // track square, 6+d chained threats, offensive stalking weighted naturally toward the race leader,
+  // and exact solitaire mean + variance.
+  function value2(horses, p, nextTurn = (p + 1) % 4) {
+    const ha = horses[p][0], hb = horses[p][1];
+    if (ha === ARRIVED && hb === ARRIVED) return 1;
+    let oppMask = 0;
+    for (let t = nextTurn; t !== p; t = (t + 1) % 4) oppMask |= 1 << t;
+    const pBit = 1 << p;
+    let m0 = 0, s0 = 0, m1 = 0, s1 = 0, m2 = 0, s2 = 0, idx = 0;
+    for (let q = 0; q < 4; q++) {
+      if (q === p) continue;
+      const qa = horses[q][0], qb = horses[q][1];
+      if (qa === ARRIVED && qb === ARRIVED) return 0;
+      const beforeP = (oppMask & (1 << q)) !== 0;
+      const baseMu = TURNS_LEFT[qa + 1][qb + 1];
+      let mu = baseMu + (beforeP ? -0.5 : 0.5);
+      let v = TURNS_VAR[qa + 1][qb + 1];
+      // Offensive stalking by p: immediate threat if p rolls before q, discounted if q rolls first.
+      const stalkW = beforeP ? 0.20 : 0.40;
+      if (qa === qb && qa >= 0 && qa <= FOOT) {
+        const rq = riskFrom(horses, q, qa, pBit);
+        if (rq > 0) {
+          const loss = TURNS_LEFT[0][0] - baseMu;
+          const eff = stalkW * rq;
+          mu += eff * loss;
+          v += eff * (1 - eff) * loss * loss;
+        }
+      } else {
+        if (qa >= 0 && qa <= FOOT) {
+          const rq = riskFrom(horses, q, qa, pBit);
+          if (rq > 0) {
+            const loss = TURNS_LEFT[0][qb + 1] - baseMu;
+            const eff = stalkW * rq;
+            mu += eff * loss;
+            v += eff * (1 - eff) * loss * loss;
+          }
+        }
+        if (qb >= 0 && qb <= FOOT) {
+          const rq = riskFrom(horses, q, qb, pBit);
+          if (rq > 0) {
+            const loss = TURNS_LEFT[qa + 1][0] - baseMu;
+            const eff = stalkW * rq;
+            mu += eff * loss;
+            v += eff * (1 - eff) * loss * loss;
+          }
+        }
+      }
+      const invSig = 1 / Math.max(1, Math.sqrt(v));
+      if (idx === 0) { m0 = mu; s0 = invSig; }
+      else if (idx === 1) { m1 = mu; s1 = invSig; }
+      else { m2 = mu; s2 = invSig; }
+      idx++;
+    }
+    let wp;
+    if (ha === hb && ha >= 0 && ha <= FOOT) {
+      // Both own horses share one track square: a single capture sends both back to [-1, -1].
+      const r = oppMask ? riskFrom(horses, p, ha, oppMask) : 0;
+      const wpStay = winProb(TURNS_LEFT[ha + 1][ha + 1], TURNS_VAR[ha + 1][ha + 1], m0, s0, m1, s1, m2, s2);
+      wp = r > 0 ? (1 - r) * wpStay + r * winProb(TURNS_LEFT[0][0], TURNS_VAR[0][0], m0, s0, m1, s1, m2, s2) : wpStay;
+    } else {
+      const ra = oppMask ? riskFrom(horses, p, ha, oppMask) : 0;
+      const rb = oppMask ? riskFrom(horses, p, hb, oppMask) : 0;
+      const wp0 = winProb(TURNS_LEFT[ha + 1][hb + 1], TURNS_VAR[ha + 1][hb + 1], m0, s0, m1, s1, m2, s2);
+      if (ra === 0 && rb === 0) wp = wp0;
+      else if (rb === 0) wp = (1 - ra) * wp0 + ra * winProb(TURNS_LEFT[0][hb + 1], TURNS_VAR[0][hb + 1], m0, s0, m1, s1, m2, s2);
+      else if (ra === 0) wp = (1 - rb) * wp0 + rb * winProb(TURNS_LEFT[ha + 1][0], TURNS_VAR[ha + 1][0], m0, s0, m1, s1, m2, s2);
+      else wp = (1 - ra) * (1 - rb) * wp0
+        + ra * (1 - rb) * winProb(TURNS_LEFT[0][hb + 1], TURNS_VAR[0][hb + 1], m0, s0, m1, s1, m2, s2)
+        + (1 - ra) * rb * winProb(TURNS_LEFT[ha + 1][0], TURNS_VAR[ha + 1][0], m0, s0, m1, s1, m2, s2)
+        + ra * rb * winProb(TURNS_LEFT[0][0], TURNS_VAR[0][0], m0, s0, m1, s1, m2, s2);
+    }
+    return wp - 0.006 * TURNS_LEFT[ha + 1][hb + 1] + 1e-5 * Math.min(m0, m1, m2);
+  }
+  // Fast move application on a 4x2 horse array (no intermediate objects).
+  function step2(horses, p, h, to) {
+    const out = [horses[0].slice(), horses[1].slice(), horses[2].slice(), horses[3].slice()];
+    out[p][h] = to;
+    if (to >= 0 && to <= FOOT) {
+      const at = (START[p] + to) % TRACK_LEN;
+      for (let q = 0; q < 4; q++) {
+        if (q === p) continue;
+        const hq = out[q], sq = START[q];
+        if (hq[0] >= 0 && hq[0] <= FOOT && (sq + hq[0]) % TRACK_LEN === at) hq[0] = -1;
+        if (hq[1] >= 0 && hq[1] <= FOOT && (sq + hq[1]) % TRACK_LEN === at) hq[1] = -1;
+      }
+    }
+    return out;
+  }
+  // Best move for player q on a 2-horse board for die d (maximizing q's own win probability).
+  function bestReply2(horses, q, d, nextTurn) {
+    const qa = horses[q][0], qb = horses[q][1];
+    const ta = target(qa, d), tb = target(qb, d);
+    if (ta === null && tb === null) return null;
+    if (ta === null) return step2(horses, q, 1, tb);
+    if (tb === null || qa === qb) return step2(horses, q, 0, ta);
+    const ha = step2(horses, q, 0, ta), hb = step2(horses, q, 1, tb);
+    return value2(ha, q, nextTurn) >= value2(hb, q, nextTurn) ? ha : hb;
+  }
+  // 1-ply expectimax over the next player's turn (including 6-bonus chain).
+  function expectNext2(horses, p) {
+    const q = (p + 1) % 4, afterQ = (p + 2) % 4;
+    let sum = 0, pass6 = false;
+    for (let d = 1; d <= 6; d++) {
+      const h2 = bestReply2(horses, q, d, d === 6 ? q : afterQ);
+      if (h2 === null) {
+        if (d === 6) pass6 = true;
+        else sum += value2(horses, p, afterQ);
+        continue;
+      }
+      if (h2[q][0] === ARRIVED && h2[q][1] === ARRIVED) continue; // loss: +0
+      if (d < 6) {
+        sum += value2(h2, p, afterQ);
+      } else {
+        // q rolled a 6 and gets a bonus roll in the same turn.
+        let sum2 = 0, pass6b = false;
+        for (let d2 = 1; d2 <= 6; d2++) {
+          const h3 = bestReply2(h2, q, d2, d2 === 6 ? q : afterQ);
+          if (h3 === null) {
+            if (d2 === 6) pass6b = true;
+            else sum2 += value2(h2, p, afterQ);
+            continue;
+          }
+          if (h3[q][0] === ARRIVED && h3[q][1] === ARRIVED) continue;
+          sum2 += value2(h3, p, d2 === 6 ? q : afterQ);
+        }
+        sum += sum2 / (pass6b ? 5 : 6);
+      }
+    }
+    return sum / (pass6 ? 5 : 6);
   }
   // Difficile, in an older save with four horses each, weighs a position for player p (the weights
   // come from simulated games against Moyen):
@@ -305,7 +497,40 @@
       return list[Math.floor(r * list.length)].horse;
     }
     if (level === 'moyen') return best(list, m => moyenScore(G, m)).horse;
-    const weigh = G.horses[G.turn].length === 2 ? value2 : value;
+    const p = G.turn;
+    if (G.horses[p].length === 2) {
+      if (list.length === 1 || list[0].from === list[1].from) return list[0].horse;
+      const evalMove = m => {
+        const h1 = step2(G.horses, p, m.horse, m.to);
+        if (h1[p][0] === ARRIVED && h1[p][1] === ARRIVED) return 2;
+        if (G.die !== 6) return expectNext2(h1, p);
+        let sum = 0, pass6 = false;
+        for (let d2 = 1; d2 <= 6; d2++) {
+          const ha = h1[p][0], hb = h1[p][1];
+          const ta = target(ha, d2), tb = target(hb, d2);
+          if (ta === null && tb === null) {
+            if (d2 === 6) pass6 = true;
+            else sum += expectNext2(h1, p);
+            continue;
+          }
+          const scoreSub = (horse, to) => {
+            const h2 = step2(h1, p, horse, to);
+            if (h2[p][0] === ARRIVED && h2[p][1] === ARRIVED) return 2;
+            return d2 === 6 ? value2(h2, p, p) : expectNext2(h2, p);
+          };
+          let bestVal = -Infinity;
+          if (ta !== null) bestVal = scoreSub(0, ta);
+          if (tb !== null && (ta === null || ha !== hb)) {
+            const vb = scoreSub(1, tb);
+            if (vb > bestVal) bestVal = vb;
+          }
+          sum += bestVal;
+        }
+        return sum / (pass6 ? 5 : 6);
+      };
+      return best(list, evalMove).horse;
+    }
+    const weigh = value;
     if (G.die !== 6 || list.length === 1) return best(list, m => weigh(after(G, m), G.turn)).horse;
     // A six gives another turn. Consider each possible throw before choosing which horse to move.
     return best(list, m => {
@@ -375,5 +600,5 @@
   }
 
   root.PetitsChevaux = { COLORS, LEVELS, TRACK, LADDER, STABLE, START, FOOT, ARRIVED, TRACK_LEN, HORSES, PACE,
-    pads, newGame, roll, moves, play, pass, blocked, choose, advice, computerTurn, valid, point, path, abs, risk, worth };
+    TURNS_LEFT, TURNS_VAR, pads, newGame, roll, moves, play, pass, blocked, choose, advice, computerTurn, valid, point, path, abs, risk, worth };
 })(typeof self !== 'undefined' ? self : globalThis);

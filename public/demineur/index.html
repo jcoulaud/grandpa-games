@@ -116,6 +116,13 @@ const plural = (n, one, many) => n === 1 ? `1 ${one}` : `${n} ${many}`;
 const playing = () => G.first >= 0 && !G.result;
 // Facile guides him: the squares the numbers prove are marked, the reason is shown after each move, and a guess is refused.
 const guided = () => !!D.LEVELS[G.level].guided;
+// In Difficile, hitting a mine ends the game without post-boom undo.
+const canUndo = () => undo.length > 0 && !(G.result === 'lost' && G.level === 'fort');
+const LEVEL_NOTES = {
+  facile: 'Grille 9×9 avec cases guidées',
+  moyen: 'Grille 14×10, 24 mines',
+  fort: 'Une mine finit la partie',
+};
 
 /* ---------- Saves ---------- */
 async function save() {
@@ -131,8 +138,11 @@ async function save() {
 }
 function valid(g) {
   const L = g && D.LEVELS[g.level];
-  return !!L && g.w === L.w && g.h === L.h && typeof g.cells === 'string' && g.cells.length === L.w * L.h
-    && (g.first < 0 ? !g.layout : Array.isArray(g.layout) && g.layout.length === L.mines);
+  if (!L || typeof g.cells !== 'string') return false;
+  // Unstarted games must match current level dimensions; in-progress saves keep backward compatibility (e.g. old 20x10 / 36 boards).
+  if (g.first < 0) return g.w === L.w && g.h === L.h && g.mines === L.mines && g.cells.length === L.w * L.h && !g.layout;
+  return Number.isInteger(g.w) && Number.isInteger(g.h) && g.w >= 5 && g.w <= 30 && g.h >= 5 && g.h <= 30
+    && g.cells.length === g.w * g.h && Array.isArray(g.layout) && Number.isInteger(g.mines) && g.layout.length === g.mines;
 }
 function load() {
   try {
@@ -174,6 +184,7 @@ function tap(i, how) {
   if (Kit.isOpen()) return;
   if (arming) { how = 'flag'; setArming(false); }
   if (G.result) return say(G.result === 'won' ? 'Cette partie est gagnée : cliquez sur « Nouvelle partie » pour en commencer une autre.'
+    : G.level === 'fort' ? 'Une mine a sauté : la partie est terminée. Cliquez sur « Nouvelle partie » pour rejouer.'
     : 'Une mine a sauté : cliquez sur « Annuler le dernier coup » pour reprendre juste avant, ou commencez une nouvelle partie.');
   const c = G.cells[i];
   if (how === 'flag') {
@@ -240,6 +251,13 @@ function finish(show) {
     Kit.gameOver(true);
     if (show) after(() => Kit.dialog('Bravo, vous avez gagné !', `Vous avez trouvé les ${G.mines} mines sans en toucher une.${!wonNow ? '' : stats.won === 1 ? " C'est votre première victoire." : ` C'est votre ${stats.won}e victoire.`}`,
       [['Nouvelle partie', askNewGame, true], ['Retour aux jeux', home]], true), 600);
+  } else if (G.level === 'fort') {
+    say('Perdu : il y avait une mine sous cette case. Cliquez sur « Nouvelle partie » pour rejouer.');
+    delete $('undoBtn').dataset.nudge;
+    Kit.gameOver(true);
+    if (show && !still) explode();
+    if (show) after(() => Kit.dialog('Une mine a sauté', 'Il y avait une mine sous cette case. Au niveau difficile, la partie s’arrête ici.',
+      [['Nouvelle partie', askNewGame, true], ['Retour aux jeux', home]]), 1400);
   } else {
     say('Perdu : il y avait une mine sous cette case. Cliquez sur « Annuler le dernier coup » pour reprendre juste avant.');
     // The game can go on from just before: "Annuler" is the next thing to press, before "Nouvelle partie".
@@ -255,7 +273,7 @@ const home = Kit.home;
 /* ---------- Buttons ---------- */
 function later(fn, ms) { const t = setTimeout(() => { timers = timers.filter(x => x !== t); fn(); }, ms); timers.push(t); return t; }
 function doUndo() {
-  if (!undo.length) return;
+  if (!canUndo()) { if ($('undoBtn').dataset.why) Kit.tell($('undoBtn').dataset.why); return; }
   timers.forEach(clearTimeout); timers = []; clearBlast();
   Kit.closeDialog();
   G = JSON.parse(undo.pop()); hint = null; lastTap = null; setArming(false);
@@ -285,11 +303,24 @@ function hintText(h) {
         : `Le ${na} entouré n'a plus que ${k} cases fermées pour ${k} mines : ${flagIt}.`;
     }
     // Two numbers: two short sentences, the comparison, then the squares and what to do.
-    case 'safe-two': return `Il manque autant de mines au ${nb2} qu'au ${na}, tous deux entourés. Les cases fermées du ${na} touchent toutes le ${nb2} : ${them}.`;
+    case 'safe-two':
+      if (h.overlap) {
+        const d = left(h.a) - left(h.b);
+        return `Il manque ${plural(d, 'mine', 'mines')} de plus au ${na} qu'au ${nb2}, tous deux entourés. Leurs cases communes ont déjà toutes les mines du ${nb2} : ${them}.`;
+      }
+      return `Il manque autant de mines au ${nb2} qu'au ${na}, tous deux entourés. Les cases fermées du ${na} touchent toutes le ${nb2} : ${them}.`;
     case 'mine-two': {
       const d = left(h.b) - left(h.a);
       return `Il manque ${plural(d, 'mine', 'mines')} de plus au ${nb2} qu'au ${na}, tous deux entourés. Seule${many ? 's les cases encadrées touchent' : ' la case encadrée touche'} le ${nb2}, pas le ${na} : ${flagIt}.`;
     }
+    case 'safe-group':
+      return h.byCount
+        ? `Les chiffres entourés prennent déjà toutes les mines qui restent : ${them}.`
+        : `En combinant les chiffres entourés, aucune mine ne peut être ici : ${them}.`;
+    case 'mine-group':
+      return h.byCount
+        ? `Avec les chiffres entourés et les mines restantes, il n'y a plus qu'une place : ${flagIt}.`
+        : `En combinant les chiffres entourés, une seule place marche pour les mines : ${flagIt}.`;
     case 'safe-count': return `Toutes les mines ont leur drapeau : ${them}.`;
     case 'mine-count': return `Il reste ${plural(h.left, 'mine', 'mines')} et ${plural(h.left, 'case fermée', 'cases fermées')} : ${flagIt}.`;
     default: return `La case encadrée est sûre : ouvrez-la.`;
@@ -304,7 +335,7 @@ function showHint(lead = '') {
   if (arming && h.kind !== 'mine' && h.kind !== 'wrong') { setArming(false); lead = 'Drapeau annulé. ' + lead; }
   if (h.kind === 'start') { hint = null; render(); coach(); return say("Cliquez sur n'importe quelle case : la première ne cache jamais de mine."); }
   if (h.kind === 'wrong') { hint = { cells: [h.cell] }; render(); coach(h.cell); return say(lead + "Il n'y a pas de mine sous le drapeau encadré : cliquez dessus pour le retirer."); }
-  hint = { cells: h.cells, ring: [h.a, h.b].filter(x => x >= 0) };
+  hint = { cells: h.cells, ring: h.clues ? h.clues : [h.a, h.b].filter(x => x >= 0) };
   render();
   coach(h.cell);
   say(lead + hintText(h));
@@ -318,7 +349,7 @@ function coach(i = -1) {
 }
 
 function askNewGame() {
-  Kit.chooseLevel(level, playing(), newGame);
+  Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   timers.forEach(clearTimeout); timers = []; clearBlast();

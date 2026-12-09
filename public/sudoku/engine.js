@@ -10,8 +10,10 @@
 //   1, singles: a cell with one possible digit, or a digit with one possible cell in a row, column or block.
 //   2, locked candidates (pointing and claiming), naked and hidden pairs, naked triples.
 //   3, hidden triples, quads, the X-wing, the swordfish, the XY-wing and the XYZ-wing.
-// Facile needs level 1 only, with 38 to 42 givens. Moyen needs level 2 at least twice, Difficile level 3
-// at least twice.
+//   4, skyscraper, 2-string kite, W-wing, finned X-wing and empty rectangle.
+// Facile needs level 1 only, with 38 to 42 givens. Moyen needs level 2 at least twice.
+// Difficile targets 22 to 26 givens and requires either a level-4 step or at least 4 level-3 steps
+// (with at least 7 non-single steps in total).
 (function factory(root) {
   'use strict';
 
@@ -271,14 +273,264 @@
     }
     return null;
   }
+
+  // ---------- Level-4 expert techniques ----------
+  // Skyscraper: two rows (or columns) each have digit d in exactly 2 cells, sharing one column (or row).
+  // The other two endpoints (the roof) cannot both miss d, so any cell seeing both loses d.
+  function skyscraper(g, cand) {
+    for (let d = 1; d <= 9; d++) {
+      const m = 1 << d;
+      for (const byRow of [true, false]) {
+        const pairs = [];
+        for (let a = 0; a < 9; a++) {
+          const u = byRow ? a : 9 + a;
+          const where = [];
+          for (const j of UNITS[u]) if (!g[j] && (cand[j] & m)) where.push(j);
+          if (where.length === 2) pairs.push([u, where[0], where[1]]);
+        }
+        for (let x = 0; x < pairs.length; x++) for (let y = x + 1; y < pairs.length; y++) {
+          const [u1, a1, a2] = pairs[x], [u2, b1, b2] = pairs[y];
+          const cross = byRow ? COL : ROW;
+          const configs = [
+            [a1, b1, a2, b2], [a1, b2, a2, b1],
+            [a2, b1, a1, b2], [a2, b2, a1, b1],
+          ];
+          for (const [baseA, baseB, roofA, roofB] of configs) {
+            if (cross(baseA) !== cross(baseB) || cross(roofA) === cross(roofB)) continue;
+            const list = [];
+            for (const i of PEERS[roofA]) {
+              if (!g[i] && i !== baseA && i !== baseB && i !== roofB && sees(i, roofB)) list.push([i, m, !!(cand[i] & m)]);
+            }
+            if (!list.some(([, , has]) => has)) continue;
+            const need = [];
+            for (const j of UNITS[u1]) if (!g[j] && j !== a1 && j !== a2) need.push([j, m]);
+            for (const j of UNITS[u2]) if (!g[j] && j !== b1 && j !== b2) need.push([j, m]);
+            const step = removal(list, 'skyscraper', 4, [baseA, roofA, baseB, roofB], need);
+            if (step) return step;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // 2-String Kite: a row and a column each hold digit d in exactly 2 cells, with one cell of each
+  // sharing a block. Their other two endpoints cannot both miss d, so a cell seeing both loses d.
+  function twoStringKite(g, cand) {
+    for (let d = 1; d <= 9; d++) {
+      const m = 1 << d;
+      const rowPairs = [], colPairs = [];
+      for (let r = 0; r < 9; r++) {
+        const w = UNITS[r].filter(j => !g[j] && (cand[j] & m));
+        if (w.length === 2) rowPairs.push([r, w[0], w[1]]);
+      }
+      for (let c = 0; c < 9; c++) {
+        const w = UNITS[9 + c].filter(j => !g[j] && (cand[j] & m));
+        if (w.length === 2) colPairs.push([9 + c, w[0], w[1]]);
+      }
+      for (const [ur, r1, r2] of rowPairs) for (const [uc, c1, c2] of colPairs) {
+        if (r1 === c1 || r1 === c2 || r2 === c1 || r2 === c2) continue;
+        const configs = [
+          [r1, c1, r2, c2], [r1, c2, r2, c1],
+          [r2, c1, r1, c2], [r2, c2, r1, c1],
+        ];
+        for (const [inR, inC, outR, outC] of configs) {
+          if (BOX(inR) !== BOX(inC) || BOX(outR) === BOX(inR) || BOX(outC) === BOX(inC)) continue;
+          const list = [];
+          for (const i of PEERS[outR]) {
+            if (!g[i] && i !== inR && i !== inC && i !== outC && sees(i, outC)) list.push([i, m, !!(cand[i] & m)]);
+          }
+          if (!list.some(([, , has]) => has)) continue;
+          const need = [];
+          for (const j of UNITS[ur]) if (!g[j] && j !== r1 && j !== r2) need.push([j, m]);
+          for (const j of UNITS[uc]) if (!g[j] && j !== c1 && j !== c2) need.push([j, m]);
+          const step = removal(list, 'kite', 4, [inR, outR, inC, outC], need);
+          if (step) return step;
+        }
+      }
+    }
+    return null;
+  }
+
+  // W-Wing: two identical bi-value cells {x, y} linked through a strong link on x in some unit.
+  // One of the two bi-value cells must be y, so any cell seeing both loses y.
+  function wWing(g, cand) {
+    const bival = [];
+    for (let i = 0; i < 81; i++) if (!g[i] && bits(cand[i]) === 2) bival.push(i);
+    if (bival.length < 2) return null;
+    // Precompute strong links per digit across all 27 units.
+    const links = Array.from({ length: 10 }, () => []);
+    for (let d = 1; d <= 9; d++) {
+      const m = 1 << d;
+      for (let u = 0; u < 27; u++) {
+        let a = -1, b = -1, n = 0;
+        for (const j of UNITS[u]) if (!g[j] && (cand[j] & m)) { if (n === 0) a = j; else if (n === 1) b = j; n++; }
+        if (n === 2) links[d].push([u, a, b]);
+      }
+    }
+    for (let i = 0; i < bival.length; i++) for (let j = i + 1; j < bival.length; j++) {
+      const p = bival[i], q = bival[j];
+      if (cand[p] !== cand[q] || sees(p, q)) continue;
+      const [d1, d2] = digitsOf(cand[p]);
+      for (const [x, y] of [[d1, d2], [d2, d1]]) {
+        const mx = 1 << x, my = 1 << y;
+        // Quick check: is there any cell seeing both p and q with candidate y?
+        const targets = [];
+        for (const t of PEERS[p]) if (!g[t] && t !== q && sees(t, q) && (cand[t] & my)) targets.push(t);
+        if (!targets.length) continue;
+        for (const [u, s1, s2] of links[x]) {
+          if (s1 === p || s1 === q || s2 === p || s2 === q) continue;
+          const okLink = (sees(p, s1) && sees(q, s2)) || (sees(p, s2) && sees(q, s1));
+          if (!okLink) continue;
+          const need = [[p, ALL & ~cand[p]], [q, ALL & ~cand[q]]];
+          for (const k of UNITS[u]) if (!g[k] && k !== s1 && k !== s2) need.push([k, mx]);
+          const step = removal(targets.map(t => [t, my, true]), 'wwing', 4, [p, q, s1, s2], need);
+          if (step) return step;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Finned (and Sashimi) X-Wing: one clean base line has d in 2 cross-lines {c1, c2}; another base line
+  // has d only in {c1, c2} plus 1-2 fins inside the same block as one corner. Any cell in that block
+  // on that cross-line (outside both base lines) loses d.
+  function finnedXWing(g, cand) {
+    for (let d = 1; d <= 9; d++) {
+      const m = 1 << d;
+      for (const byRow of [true, false]) {
+        const clean = [], finned = [];
+        for (let a = 0; a < 9; a++) {
+          const w = [];
+          for (let b = 0; b < 9; b++) {
+            const i = byRow ? a * 9 + b : b * 9 + a;
+            if (!g[i] && (cand[i] & m)) w.push(b);
+          }
+          if (w.length === 2 && Math.floor(w[0] / 3) !== Math.floor(w[1] / 3)) clean.push([a, w[0], w[1]]);
+          if (w.length >= 2 && w.length <= 4) finned.push([a, w]);
+        }
+        for (const [a1, c1, c2] of clean) {
+          for (const [a2, w2] of finned) {
+            if (a2 === a1 || Math.floor(a2 / 3) === Math.floor(a1 / 3)) continue;
+            for (const [finC, otherC] of [[c1, c2], [c2, c1]]) {
+              const finBand = Math.floor(finC / 3);
+              let hasFin = false, valid = true;
+              for (const c of w2) {
+                if (c === c1 || c === c2) continue;
+                if (Math.floor(c / 3) === finBand) hasFin = true;
+                else { valid = false; break; }
+              }
+              if (!valid || !hasFin) continue;
+              // Must also have the non-fin column (or if absent, finned cells alone still force it,
+              // but requiring at least one cell in otherC avoids degenerate locked candidates).
+              if (!w2.includes(otherC)) continue;
+              const finBox = BOX(byRow ? a2 * 9 + finC : finC * 9 + a2);
+              const list = [];
+              for (let a = 0; a < 9; a++) {
+                if (a === a1 || a === a2) continue;
+                const i = byRow ? a * 9 + finC : finC * 9 + a;
+                if (!g[i] && BOX(i) === finBox) list.push([i, m, !!(cand[i] & m)]);
+              }
+              if (!list.some(([, , has]) => has)) continue;
+              const at = [
+                byRow ? a1 * 9 + c1 : c1 * 9 + a1,
+                byRow ? a1 * 9 + c2 : c2 * 9 + a1,
+                ...w2.map(b => byRow ? a2 * 9 + b : b * 9 + a2),
+              ];
+              const need = [];
+              for (let b = 0; b < 9; b++) {
+                if (b !== c1 && b !== c2) {
+                  const i1 = byRow ? a1 * 9 + b : b * 9 + a1;
+                  if (!g[i1]) need.push([i1, m]);
+                }
+                if (b !== c1 && b !== c2 && Math.floor(b / 3) !== finBand) {
+                  const i2 = byRow ? a2 * 9 + b : b * 9 + a2;
+                  if (!g[i2]) need.push([i2, m]);
+                }
+              }
+              const step = removal(list, 'finnedxwing', 4, at, need);
+              if (step) return step;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // Empty Rectangle: inside a block, all candidates for d lie in one row + one column (an L/T shape).
+  // Coupled with a conjugate pair for d on a line outside the block, it eliminates d at the opposite corner.
+  function emptyRectangle(g, cand) {
+    for (let d = 1; d <= 9; d++) {
+      const m = 1 << d;
+      const rowPairs = [], colPairs = [];
+      for (let r = 0; r < 9; r++) {
+        const w = UNITS[r].filter(j => !g[j] && (cand[j] & m));
+        if (w.length === 2) rowPairs.push([r, w[0], w[1]]);
+      }
+      for (let c = 0; c < 9; c++) {
+        const w = UNITS[9 + c].filter(j => !g[j] && (cand[j] & m));
+        if (w.length === 2) colPairs.push([9 + c, w[0], w[1]]);
+      }
+      for (let b = 0; b < 9; b++) {
+        const erCells = UNITS[18 + b].filter(j => !g[j] && (cand[j] & m));
+        if (erCells.length < 2) continue;
+        const br0 = Math.floor(b / 3) * 3, bc0 = (b % 3) * 3;
+        for (let dr = 0; dr < 3; dr++) for (let dc = 0; dc < 3; dc++) {
+          const erRow = br0 + dr, erCol = bc0 + dc;
+          let offRow = false, offCol = false, ok = true;
+          for (const j of erCells) {
+            const onR = ROW(j) === erRow, onC = COL(j) === erCol;
+            if (!onR && !onC) { ok = false; break; }
+            if (!onR) offRow = true;
+            if (!onC) offCol = true;
+          }
+          if (!ok || !offRow || !offCol) continue;
+          // Conjugate pair in a column outside block b.
+          for (const [uc, p1, p2] of colPairs) {
+            const col = uc - 9;
+            if (col >= bc0 && col < bc0 + 3) continue;
+            for (const [inLine, other] of [[p1, p2], [p2, p1]]) {
+              if (ROW(inLine) !== erRow || BOX(other) === b) continue;
+              const target = ROW(other) * 9 + erCol;
+              if (BOX(target) === b || g[target] || !(cand[target] & m)) continue;
+              const need = [];
+              for (const j of UNITS[18 + b]) if (!g[j] && ROW(j) !== erRow && COL(j) !== erCol) need.push([j, m]);
+              for (const j of UNITS[uc]) if (!g[j] && j !== p1 && j !== p2) need.push([j, m]);
+              const step = removal([[target, m, true]], 'emptyrect', 4, [...erCells, p1, p2], need);
+              if (step) return step;
+            }
+          }
+          // Conjugate pair in a row outside block b.
+          for (const [ur, p1, p2] of rowPairs) {
+            if (ur >= br0 && ur < br0 + 3) continue;
+            for (const [inLine, other] of [[p1, p2], [p2, p1]]) {
+              if (COL(inLine) !== erCol || BOX(other) === b) continue;
+              const target = erRow * 9 + COL(other);
+              if (BOX(target) === b || g[target] || !(cand[target] & m)) continue;
+              const need = [];
+              for (const j of UNITS[18 + b]) if (!g[j] && ROW(j) !== erRow && COL(j) !== erCol) need.push([j, m]);
+              for (const j of UNITS[ur]) if (!g[j] && j !== p1 && j !== p2) need.push([j, m]);
+              const step = removal([[target, m, true]], 'emptyrect', 4, [...erCells, p1, p2], need);
+              if (step) return step;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   const FINDERS = [
     nakedSingle, hiddenSingle,
     locked, (g, c) => nakedSubset(g, c, 2, 2), (g, c) => hiddenSubset(g, c, 2, 2), (g, c) => nakedSubset(g, c, 3, 2),
     (g, c) => hiddenSubset(g, c, 3, 3), (g, c) => fish(g, c, 2), (g, c) => wing(g, c, false), (g, c) => wing(g, c, true),
     (g, c) => fish(g, c, 3), (g, c) => nakedSubset(g, c, 4, 3), (g, c) => hiddenSubset(g, c, 4, 3),
+    skyscraper, twoStringKite, wWing, finnedXWing, emptyRectangle,
   ];
-  function nextStep(g, cand) {
-    for (const f of FINDERS) { const s = f(g, cand); if (s) return s; }
+  const L3_END = 13;
+  function nextStep(g, cand, maxFinders = FINDERS.length) {
+    for (let i = 0; i < maxFinders; i++) { const s = FINDERS[i](g, cand); if (s) return s; }
     return null;
   }
   function apply(g, cand, s) {
@@ -287,15 +539,16 @@
   }
   // Solves a grid by reasoning only. Returns { solved, level, steps: the steps of each level, stuck: the
   // first empty cell when it is stuck, grid: how far it got }.
-  function grade(grid) {
+  function grade(grid, maxLevel = 4) {
     const g = toArray(grid), cand = candidates(g);
-    const steps = [0, 0, 0, 0];
+    const steps = [0, 0, 0, 0, 0];
+    const maxFinders = maxLevel <= 3 ? L3_END : FINDERS.length;
     let level = 0;
     for (;;) {
       if (g.every(Boolean)) return { solved: true, level, steps, grid: toString(g) };
       // A cell with no candidate: the grid has no solution.
       if (g.some((d, i) => !d && !cand[i])) return { solved: false, level, steps, stuck: g.indexOf(0), grid: toString(g) };
-      const s = nextStep(g, cand);
+      const s = nextStep(g, cand, maxFinders);
       if (!s) return { solved: false, level, steps, stuck: g.indexOf(0), grid: toString(g) };
       apply(g, cand, s);
       steps[s.level]++;
@@ -308,7 +561,7 @@
   const LEVELS = {
     facile: { level: 1, givens: [38, 42] },
     moyen: { level: 2, steps: 2 },
-    fort: { level: 3, steps: 2 },
+    fort: { level: 4, minLevel: 3 },
   };
   // Only the three keys: a save with "toString" or "constructor" is not a level.
   const isLevel = k => typeof k === 'string' && Object.hasOwn(LEVELS, k);
@@ -317,16 +570,77 @@
     search(g, 1, rnd);
     return g;
   }
-  // Makes the grid of a level from a seed: { givens, solution, tries }. It takes empty cells out two at a
-  // time, opposite each other through the centre, as long as the grid keeps one solution. For Facile it
-  // stops at 38 to 42 givens. For Moyen and Difficile it goes as far as it can, then puts back the digits
-  // where the reasoning gets stuck until the grid needs exactly the level.
+
+  // Isomorphic symmetry transformation (digit permutation, band/stack/row/col swaps, transpose).
+  // Preserves uniqueness, clue count, and exact logical difficulty while yielding billions of grids.
+  function permuteGrid(givens, solution, rnd) {
+    const digits = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9], rnd);
+    const dmap = [0, ...digits];
+    const bands = shuffle([0, 1, 2], rnd);
+    const stacks = shuffle([0, 1, 2], rnd);
+    const rmap = bands.flatMap(b => shuffle([0, 1, 2], rnd).map(r => b * 3 + r));
+    const cmap = stacks.flatMap(s => shuffle([0, 1, 2], rnd).map(c => s * 3 + c));
+    const trans = rnd() < 0.5;
+    const ng = new Array(81), ns = new Array(81);
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+      const sr = rmap[r], sc = cmap[c];
+      const src = sr * 9 + sc;
+      const dst = trans ? c * 9 + r : r * 9 + c;
+      ng[dst] = dmap[+givens[src]];
+      ns[dst] = dmap[+solution[src]];
+    }
+    return { givens: toString(ng), solution: toString(ns) };
+  }
+
+  // Verified hard Difficile base grids (22-26 givens, each requiring >= 1 Level-4 step and >= 7 non-single steps,
+  // zero guesses). Used with full seeded Sudoku symmetry transforms if live generation exceeds maxTries.
+  const HARD_POOL = [
+    ['500000000002198000000000670036027000200050003000930860081000007000509100000000004', '549376218762198435813245679436827591298651743157934862981462357374589126625713984'],
+    ['000006800002051000000080470005009083600000005390200000010040000000090630004500000', '149376852782451369536982471425769183671834295398215746913647528257198634864523917'],
+    ['040200070050000200000807500008703000004002700200500600001308000007000090090006020', '846251379753649218912837564568713942134962785279584631621398457387425196495176823'],
+    ['800009003005040020090008000000015300084000160007430000000900070010000600200600900', '842569713635147829791328456926815347384792165157436298463981572519273684278654931'],
+    ['000003000800960007701000060007009520400000006036000800000100605600720008000500000', '569473281823961457741852369187649523452387916936215874274138695695724138318596742'],
+    ['000006090000005000905400080010007000600000003000310064090001370000200000520904000', '134786295286195437975423681312647958647859123859312764498561372761238549523974816'],
+    ['600000320001004090000010000090081003806300000100640070000090000040803500003000008', '654978321781234695329516487495781263876329154132645879518492736947863512263157948'],
+    ['075000600000087400020300050090000005002709000400000080050000040001230000009000103', '875142639936587421124396857693428715582719364417653982358971246761234598249865173'],
+    ['100020050809700003000000068000037000600000001000540000260000000900000405038050006', '146328957829765143753914268582137694674892531391546872265471389917683425438259716'],
+    ['200700090907000600000005008000301000760504089000906000800100000002000705430000000', '256738194987412653143695278598371426761524389324986517875163942612849735439257861'],
+    ['000030000500700380900001000001006703090000020205100600000680005060007009000020000', '682435917514792386973861452841256793796348521235179648329684175468517239157923864'],
+    ['900000004020005000057400009003500807080000020100006400600001940000900050700000002', '916732584824695173357418269463529817589147326172386495635271948248963751791854632'],
+    ['700009654004060000001002000057000009000803000006000030000900300000070400925600080', '732189654894765213561342978357216849149853726286497531478921365613578492925634187'],
+    ['000500020302090800400008000000000001104803205500000030000900086001020403070000000', '789536124362491857415278369638752941194863275527149638243915786851627493976384512'],
+    ['003060001009001600760000000200780000000406000000012003000000064004900700180040500', '523869471849371625761254398295783146318496257476512983937125864654938712182647539'],
+    ['000000004052600803300100000003000970600080002021004300007002006506003080000000000', '768935124152647893394128657483261975675389412921574368817492536546713289239856741'],
+    ['000705001001060000000000730403501000000000000000907206095000000000070800710002000', '342795681571368492689214735463521978927486513158937246895643127236179854714852369'],
+    ['048000007000000006007206400302050000010000000000070903006705300205000000100000870', '648539127921847536537216489362958741719463258854172963486795312275381694193624875'],
+    ['027010000100607000405000001000008060500000003740200000600090705000402000002080010', '827314659139657482465829371213948567598761243746235198684193725951472836372586914'],
+    ['000000006087003000000000940090030500000070008006040010051000000300590120900400000', '239154786487963251165782943894631572513279468726845319651327894348596127972418635'],
+    ['902006000004105000008000001209000000040090070060001308100000800000304500000500900', '912876453374125689658439721239758146841693275567241398125967834796384512483512967'],
+    ['000610050900040800005002900060290008000307000700061090006900200000000007020078000', '284619753917543826635782914563294178198357642742861395476935281859126437321478569'],
+    ['502071000780005001000060000000000680020507040007000000400050000100300090000900508', '592871436786435921314269875935142687621587349847693152469758213158326794273914568'],
+    ['002047800000000070800500063000070290000305000081020000610000009020000000004850300', '932647851156983472847512963463178295279365148581429637615234789328796514794851326'],
+    ['600003400049001000300200100000090608000000000704020003001000006000600740008409000', '617983452249561387385247169153794628826135974794826513471352896932618745568479231'],
+    ['005300000000200400000000905100709000040000070000406309607000003008002500000005600', '485391762396257481721864935163729854849513276572486319657948123918632547234175698'],
+    ['930000208082040000500000000806017000000405009000630002000000005000080430005000017', '934751268782346591561892743826917354173425689459638172648173925217589436395264817'],
+    ['900100000000502040020060300010004200006000100008900050007090060050401090004007000', '975143628863572941421869375719354286546728139238916754187295463652431897394687512'],
+    ['002003005800000067010000400000035000100409002005120000009000080230000009600800300', '962743815843251967517986423724635198186479532395128746459367281238514679671892354'],
+    ['908000000103702000070900000305608000000000200000107504000005080010209700000000109', '928461375153782496674953821345628917761594238289137564497315682816249753532876149'],
+    ['000004030006250000000760080000000070604000501850000000302076000000021800040900000', '528194736736258914491763285213549678674832591859617423382476159965321847147985362'],
+    ['016000700300058000700000059024000000900070008000600400490000003000830006000100590', '516923784349758261782416359624381975935274618178695432491567823257839146863142597'],
+  ];
+
+  const isHardFort = (r, givenCount) => r.solved && r.level >= 3
+    && (r.steps[4] >= 1 || r.steps[3] >= 4)
+    && (r.steps[2] + r.steps[3] + r.steps[4] >= 7)
+    && givenCount <= 26;
+
+  // Makes the grid of a level from a seed: { givens, solution, tries }.
   function make(level, seed) {
-    const L = LEVELS[isLevel(level) ? level : 'facile'];
+    const key = isLevel(level) ? level : 'facile';
+    const L = LEVELS[key];
     const rnd = random(seed);
-    let fallback;
-    for (let tries = 1; ; tries++) {
-      if (fallback && tries > fallback.tries + 12) return fallback;
+    const maxTries = key === 'fort' ? 12 : Infinity;
+    for (let tries = 1; tries <= maxTries; tries++) {
       const solution = fullGrid(rnd);
       const g = solution.slice();
       const target = L.givens ? L.givens[0] + Math.floor(rnd() * (L.givens[1] - L.givens[0] + 1)) : 0;
@@ -341,27 +655,44 @@
         if (count === target) break;
       }
       if (L.givens && count !== target) continue;
-      let r = grade(toString(g));
-      // Too hard: give back the digit where the reasoning stopped, and its opposite.
+      // For Difficile: also try asymmetric single-cell removals so grids reach 22-26 givens instead of stalling at 28-32.
+      if (key === 'fort') {
+        const filledIdx = [];
+        for (let i = 0; i < 81; i++) if (g[i]) filledIdx.push(i);
+        for (const i of shuffle(filledIdx, rnd)) {
+          if (count <= 22) break;
+          const keep = g[i]; g[i] = 0;
+          if (search(g.slice(), 2) === 1) count--;
+          else g[i] = keep;
+        }
+      }
+      const maxL = key === 'fort' ? 4 : 3;
+      let r = grade(toString(g), maxL);
+      // Too hard: put back digits where the reasoning stopped. For Difficile, put back 1 cell at a time!
       while (!r.solved || r.level > L.level) {
         let at = r.solved ? -1 : r.stuck;
         if (r.solved) {
-          // Solved, but with a technique above the level: give back an empty cell at random.
           const empty = g.map((d, i) => d ? -1 : i).filter(i => i >= 0);
           at = empty[Math.floor(rnd() * empty.length)];
         }
-        g[at] = solution[at]; g[80 - at] = solution[80 - at];
-        r = grade(toString(g));
+        g[at] = solution[at];
+        if (key !== 'fort') g[80 - at] = solution[80 - at];
+        r = grade(toString(g), maxL);
       }
+      const gCount = g.filter(Boolean).length;
       // Facile: the digits given back must not take it past its most givens.
-      if (L.givens && g.filter(Boolean).length > L.givens[1]) continue;
-      if (r.level === L.level && r.steps[L.level] >= (L.steps || 0)) {
-        const puzzle = { givens: toString(g), solution: toString(solution), tries };
-        if (L.level < 3 || r.steps[3] >= 3) return puzzle;
-        // Keep this verified puzzle while looking for one with another advanced deduction.
-        fallback ??= puzzle;
+      if (L.givens && gCount > L.givens[1]) continue;
+      if (key === 'fort') {
+        if (isHardFort(r, gCount)) {
+          return { givens: toString(g), solution: toString(solution), tries };
+        }
+      } else if (r.level === L.level && r.steps[L.level] >= (L.steps || 0)) {
+        return { givens: toString(g), solution: toString(solution), tries };
       }
     }
+    const base = HARD_POOL[Math.floor(rnd() * HARD_POOL.length)];
+    const p = permuteGrid(base[0], base[1], rnd);
+    return { givens: p.givens, solution: p.solution, tries: maxTries };
   }
 
   // ---------- The game ----------
@@ -425,15 +756,6 @@
   //   { kind: 'naked', cell, digit }               only this digit fits this cell
   //   { kind: 'hidden', cell, digit, unit }        in this row, column or block, the digit fits only here
   //   { kind: 'deep', cell, digit, technique, via, unit, removed, cells, steps }
-  //       the next digit a longer reasoning finds. via 'naked': the reasoning took the digits removed out of
-  //       this cell. via 'hidden': it took the digit out of the other cells of this unit. cells: the cells
-  //       whose candidates did it. steps: the reasoning in order, only the steps the digit needs, each
-  //       { name, cells, targets, digits, unit, subset }: because of its cells, its digits leave its
-  //       targets. A step relies on the visible board and the steps before it only. With one step, cells
-  //       and removed say it all; with more, the page shows them one at a time.
-  // The steps of used that a conclusion needs, in order: a step counts when it took out a digit the
-  // conclusion or a later step relies on (need). A step that took different digits out of different cells
-  // splits in one step for each set of digits, so each sentence is true for each cell it names.
   function chain(used, need) {
     const want = new Int32Array(81), out = [];
     for (const [j, m] of need) want[j] |= m;
@@ -489,8 +811,6 @@
 
   // ---------- Saves ----------
   const grid81 = s => typeof s === 'string' && /^[0-9]{81}$/.test(s);
-  // A save read back must be a game this file could have made: a full solution that keeps every rule,
-  // givens that are part of it with one solution, and his digits only in the empty cells.
   function valid(G) {
     if (!G || typeof G !== 'object' || !isLevel(G.level)) return false;
     if (!grid81(G.givens) || !grid81(G.solution) || !grid81(G.cells)) return false;
@@ -503,9 +823,6 @@
     if (countSolutions(G.givens) !== 1) return false;
     return G.result === finish(G).result;
   }
-  // Reads back a save: { G, undo, level, stats, wonNow }, or null for a save that cannot be played.
-  // A save without a known level takes Facile; a missing result is filled in. The game had notes once:
-  // the notes of an old save are left out, with the steps of the undo that only changed notes.
   function restore(data) {
     if (!data || typeof data !== 'object' || !data.G || typeof data.G !== 'object') return null;
     const g = { ...data.G };
@@ -514,18 +831,14 @@
     if (g.result === undefined) g.result = finish(g).result;
     if (!Number.isInteger(g.seed)) g.seed = 0;
     try { if (!valid(g)) return null; } catch (e) { return null; }
-    // Each step of the undo is { cells } of the same grid. A broken step drops itself and the steps
-    // before it, so an undo never jumps over a gap.
     const undo = [];
     for (const s of Array.isArray(data.undo) ? data.undo : []) {
       let u;
       try { u = typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { u = null; }
       if (!u || !grid81(u.cells) || ![...u.cells].every((c, i) => c === '0' || g.givens[i] === '0')
-        // A won grid takes no more moves, so it is never the grid before a move.
         || finish({ ...g, cells: u.cells }).result) { undo.length = 0; continue; }
       undo.push(u.cells);
     }
-    // A step with the same digits as the grid after it was a move on notes only: it goes.
     const steps = undo.filter((c, k) => c !== (k + 1 < undo.length ? undo[k + 1] : g.cells)).map(cells => JSON.stringify({ cells }));
     const won = data.stats && Number.isInteger(data.stats.won) && data.stats.won >= 0 ? data.stats.won : 0;
     return { G: g, undo: steps, level: g.level, stats: { won }, wonNow: !!data.wonNow && g.result === 'won' };
@@ -540,7 +853,7 @@
     valid, restore, snapshot, back, digitsOf,
     source: '(' + factory.toString() + ')(self);',
   };
-  // In the worker: make the grid asked for. Difficile can take 0.2 s, so the page never waits for it.
+  // In the worker: make the grid asked for, so the page never waits for it.
   if (typeof WorkerGlobalScope !== 'undefined' && root instanceof WorkerGlobalScope)
     root.onmessage = e => root.postMessage({ id: e.data.id, G: newGame(e.data.level, e.data.seed) });
 })(typeof window !== 'undefined' ? window : globalThis);

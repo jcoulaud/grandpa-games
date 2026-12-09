@@ -65,13 +65,21 @@
   const name = i => 'ABCDEFGHIJ'[i % N] + (Math.floor(i / N) + 1);
 
   // Every way to lay a ship of a given size: a row or a column of squares.
-  const LINES = {};
+  const LINES = {}, HALO_LINES = {};
   function lines(size) {
     if (LINES[size]) return LINES[size];
     const out = [];
     for (let r = 0; r < N; r++) for (let c = 0; c <= N - size; c++) out.push([...Array(size)].map((_, k) => r * N + c + k));
     for (let c = 0; c < N; c++) for (let r = 0; r <= N - size; r++) out.push([...Array(size)].map((_, k) => (r + k) * N + c));
     return (LINES[size] = out);
+  }
+  function haloLines(size) {
+    if (HALO_LINES[size]) return HALO_LINES[size];
+    return (HALO_LINES[size] = lines(size).map(cells => {
+      const set = new Set(cells);
+      for (const i of cells) for (const j of AROUND[i]) set.add(j);
+      return { cells: Uint8Array.from(cells), halo: Uint8Array.from(set), sz: size };
+    }));
   }
 
   // A fleet at random: the largest ship first, each on free squares that touch no other ship.
@@ -89,10 +97,35 @@
     }
   }
 
+  // Empty-board independent density: highest in the center, lowest along the edges and corners.
+  const EMPTY_DENSITY = (() => {
+    const sc = new Float64Array(SIZE);
+    for (const { size } of FLEET) for (const l of lines(size)) for (const i of l) sc[i]++;
+    return sc;
+  })();
+
+  // Difficile's AI fleet: generates 28 valid random fleets and picks uniformly from the 7 least
+  // center-biased ones (with extra care to keep the smaller ships out of the high-density center).
+  // Still 100% fair and unpredictable, while resisting standard center-out hunting.
+  function placeHard(rand) {
+    const cands = [];
+    for (let k = 0; k < 28; k++) {
+      const fl = place(rand);
+      let sc = 0;
+      for (let s = 0; s < fl.length; s++) {
+        const w = s >= 2 ? 1.4 : 1.0;
+        for (const i of fl[s]) sc += EMPTY_DENSITY[i] * w;
+      }
+      cands.push({ fl, sc });
+    }
+    cands.sort((a, b) => a.sc - b.sc);
+    return cands[Math.floor(rand() * 7)].fl;
+  }
+
   function newGame(level, seed) {
     const rand = random(seed);
-    return { level, seed: seed >>> 0, fleets: [place(rand), place(rand)], shots: ['.'.repeat(SIZE), '.'.repeat(SIZE)],
-      turn: 'me', last: [-1, -1], result: null };
+    return { level, seed: seed >>> 0, fleets: [place(rand), level === 'fort' ? placeHard(rand) : place(rand)],
+      shots: ['.'.repeat(SIZE), '.'.repeat(SIZE)], turn: 'me', last: [-1, -1], result: null };
   }
   function replace(G, seed) {
     return { ...G, fleets: [place(random(seed)), G.fleets[1]] };
@@ -176,11 +209,262 @@
     return rand ? pick(out, rand) : out[0];
   }
 
+  /* Joint-fleet posterior for Difficile: accounts for all hits, misses, sunk halos AND pairwise
+     no-diagonal-touching across all ships still afloat.
+     - 1 or 2 ships left: exact joint enumeration (zero variance).
+     - 3+ ships left, hunt mode: Rao-Blackwellized SMC sampling complete valid non-touching fleets,
+       blended smoothly with exact normalized per-ship probability to eliminate MC tie noise.
+     - 3+ ships left, target mode: exact enumeration of hit-covering placements verified for joint
+       feasibility of the remaining ships (or randomized backtracking when 2+ hit groups exist). */
+  const BLOCKED = new Uint8Array(SIZE);
+  const AVAIL = new Int16Array(200);
+  function canPlaceJoint(ln) {
+    const c = ln.cells;
+    for (let i = 0; i < c.length; i++) if (BLOCKED[c[i]]) return false;
+    return true;
+  }
+  function markJoint(ln, delta) {
+    const h = ln.halo;
+    for (let i = 0; i < h.length; i++) BLOCKED[h[i]] += delta;
+  }
+
+  function jointPosterior(v, sizes, rand, samples = 360) {
+    const hitGroups = groups(v);
+    const G = hitGroups.length;
+    const fullMask = (1 << G) - 1;
+    const groupOf = new Int8Array(SIZE).fill(-1);
+    hitGroups.forEach((g, idx) => g.forEach(cell => { groupOf[cell] = idx; }));
+
+    const validBySize = {};
+    for (const sz of new Set(sizes)) {
+      const list = [];
+      for (const ln of haloLines(sz)) {
+        let ok = true, mask = 0, hits = 0;
+        const cs = ln.cells;
+        for (let i = 0; i < cs.length; i++) {
+          const cell = cs[i], ch = v[cell];
+          if (ch === 'x') { mask |= (1 << groupOf[cell]); hits++; }
+          else if (ch !== '.') { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (G > 0) {
+          const h = ln.halo;
+          for (let i = 0; i < h.length; i++) {
+            const cell = h[i];
+            if (v[cell] === 'x') {
+              let inside = false;
+              for (let j = 0; j < cs.length; j++) if (cs[j] === cell) { inside = true; break; }
+              if (!inside) { ok = false; break; }
+            }
+          }
+          if (!ok) continue;
+        }
+        list.push({ cells: cs, halo: ln.halo, mask, hits, sz });
+      }
+      validBySize[sz] = list;
+    }
+
+    const sorted = sizes.slice().sort((a, b) => b - a);
+    const K = sorted.length;
+    const score = new Float64Array(SIZE);
+    let found = 0;
+
+    if (K === 1) {
+      for (const ln of validBySize[sorted[0]]) {
+        if (ln.mask !== fullMask) continue;
+        found++;
+        const w = G > 0 ? ln.hits * ln.hits : 1;
+        for (let i = 0; i < ln.cells.length; i++) if (v[ln.cells[i]] === '.') score[ln.cells[i]] += w;
+      }
+      return { score, found };
+    }
+
+    if (K === 2) {
+      const L0 = validBySize[sorted[0]], L1 = validBySize[sorted[1]];
+      if (L0.length * L1.length <= 16000) {
+        BLOCKED.fill(0);
+        const w0 = G === 0 ? 1 / sorted[0] : 1;
+        const w1 = G === 0 ? 1 / sorted[1] : 1;
+        for (let i = 0; i < L0.length; i++) {
+          const a = L0[i];
+          markJoint(a, 1);
+          let cntB = 0;
+          for (let j = 0; j < L1.length; j++) {
+            const b = L1[j];
+            if (G > 0 && ((a.mask & b.mask) !== 0 || (a.mask | b.mask) !== fullMask)) continue;
+            if (!canPlaceJoint(b)) continue;
+            cntB++;
+            if (G === 0 || b.mask) {
+              const wb = G > 0 ? b.hits * b.hits : w1;
+              for (let k = 0; k < b.cells.length; k++) if (v[b.cells[k]] === '.') score[b.cells[k]] += wb;
+            }
+          }
+          if (cntB > 0) {
+            found += cntB;
+            if (G === 0 || a.mask) {
+              const wa = (G > 0 ? a.hits * a.hits : w0) * cntB;
+              for (let k = 0; k < a.cells.length; k++) if (v[a.cells[k]] === '.') score[a.cells[k]] += wa;
+            }
+          }
+          markJoint(a, -1);
+        }
+        return { score, found };
+      }
+    }
+
+    const chosen = new Array(K);
+    if (G === 0) {
+      const lastCand = validBySize[sorted[K - 1]];
+      const lastW = 1 / sorted[K - 1];
+      const maxTries = samples * 2;
+      for (let t = 0; t < maxTries && found < samples; t++) {
+        BLOCKED.fill(0);
+        let ok = true;
+        for (let s = 0; s < K - 1; s++) {
+          const cand = validBySize[sorted[s]];
+          let nAvail = 0;
+          for (let i = 0; i < cand.length; i++) if (canPlaceJoint(cand[i])) AVAIL[nAvail++] = i;
+          if (nAvail === 0) { ok = false; break; }
+          const picked = cand[AVAIL[Math.floor(rand() * nAvail)]];
+          chosen[s] = picked;
+          markJoint(picked, 1);
+        }
+        if (!ok) continue;
+        let nLast = 0;
+        for (let i = 0; i < lastCand.length; i++) if (canPlaceJoint(lastCand[i])) AVAIL[nLast++] = i;
+        if (nLast === 0) continue;
+        found++;
+        for (let s = 0; s < K - 1; s++) {
+          const ln = chosen[s], w = 1 / ln.sz;
+          for (let i = 0; i < ln.cells.length; i++) score[ln.cells[i]] += w;
+        }
+        const lw = lastW / nLast;
+        for (let j = 0; j < nLast; j++) {
+          const cs = lastCand[AVAIL[j]].cells;
+          for (let i = 0; i < cs.length; i++) score[cs[i]] += lw;
+        }
+      }
+      if (found >= 15) {
+        const exact = new Float64Array(SIZE);
+        for (const sz of sorted) {
+          const list = validBySize[sz];
+          if (!list.length) continue;
+          const w = 1 / (list.length * sz);
+          for (const ln of list) for (let i = 0; i < ln.cells.length; i++) exact[ln.cells[i]] += w;
+        }
+        let sJ = 0, sE = 0;
+        for (let i = 0; i < SIZE; i++) { sJ += score[i]; sE += exact[i]; }
+        if (sJ > 0 && sE > 0) {
+          for (let i = 0; i < SIZE; i++) {
+            score[i] = score[i] > 0 ? 0.25 * (score[i] / sJ) + 0.75 * (exact[i] / sE) : 0;
+          }
+        }
+      }
+      return { score, found };
+    }
+
+    if (G === 1) {
+      const freeBySize = sorted.map(sz => validBySize[sz].filter(l => l.mask === 0));
+      const M = 10;
+      for (let s = 0; s < K; s++) {
+        const sz = sorted[s];
+        const hitLines = validBySize[sz].filter(l => l.mask === 1);
+        for (const ln of hitLines) {
+          let succ = 0;
+          for (let m = 0; m < M; m++) {
+            BLOCKED.fill(0);
+            markJoint(ln, 1);
+            let ok = true;
+            for (let q = 0; q < K; q++) {
+              if (q === s) continue;
+              const cand = freeBySize[q];
+              let nAvail = 0;
+              for (let i = 0; i < cand.length; i++) if (canPlaceJoint(cand[i])) AVAIL[nAvail++] = i;
+              if (nAvail === 0) { ok = false; break; }
+              markJoint(cand[AVAIL[Math.floor(rand() * nAvail)]], 1);
+            }
+            if (ok) succ++;
+          }
+          if (succ > 0) {
+            found += succ;
+            const w = (succ / M) * ln.hits * ln.hits;
+            for (let i = 0; i < ln.cells.length; i++) if (v[ln.cells[i]] === '.') score[ln.cells[i]] += w;
+          }
+        }
+      }
+      return { score, found };
+    }
+
+    // Multiple hit groups (G >= 2) with 3+ ships afloat: randomized backtracking.
+    const hitLinesBySize = sorted.map(sz => validBySize[sz].filter(l => l.mask !== 0));
+    const freeLinesBySize = sorted.map(sz => validBySize[sz].filter(l => l.mask === 0));
+    const usedShip = new Uint8Array(K);
+    let steps = 0;
+    function bt(coveredMask) {
+      if (++steps > 60) return false;
+      if (coveredMask === fullMask) {
+        for (let s = 0; s < K; s++) {
+          if (usedShip[s]) continue;
+          const cand = freeLinesBySize[s];
+          let nAvail = 0;
+          for (let i = 0; i < cand.length; i++) if (canPlaceJoint(cand[i])) AVAIL[nAvail++] = i;
+          if (nAvail === 0) return false;
+          const picked = cand[AVAIL[Math.floor(rand() * nAvail)]];
+          chosen[s] = picked;
+          markJoint(picked, 1);
+        }
+        return true;
+      }
+      let bestG = -1, bestCount = 1e9;
+      for (let g = 0; g < G; g++) {
+        if ((coveredMask >> g) & 1) continue;
+        let cnt = 0;
+        for (let s = 0; s < K; s++) if (!usedShip[s]) {
+          for (const ln of hitLinesBySize[s]) if (((ln.mask >> g) & 1) && (ln.mask & coveredMask) === 0 && canPlaceJoint(ln)) cnt++;
+        }
+        if (cnt === 0) return false;
+        if (cnt < bestCount) { bestCount = cnt; bestG = g; }
+      }
+      const opts = [];
+      for (let s = 0; s < K; s++) {
+        if (usedShip[s]) continue;
+        for (const ln of hitLinesBySize[s]) {
+          if (((ln.mask >> bestG) & 1) && (ln.mask & coveredMask) === 0 && canPlaceJoint(ln)) opts.push([s, ln]);
+        }
+      }
+      for (let i = opts.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = opts[i]; opts[i] = opts[j]; opts[j] = tmp;
+      }
+      for (const [s, ln] of opts) {
+        usedShip[s] = 1; chosen[s] = ln; markJoint(ln, 1);
+        if (bt(coveredMask | ln.mask)) return true;
+        markJoint(ln, -1); usedShip[s] = 0;
+      }
+      return false;
+    }
+    const maxTries = samples * 2;
+    for (let t = 0; t < maxTries && found < samples; t++) {
+      BLOCKED.fill(0); usedShip.fill(0); steps = 0;
+      if (bt(0)) {
+        found++;
+        for (let s = 0; s < K; s++) {
+          const ln = chosen[s];
+          if (!ln.mask) continue;
+          const w = ln.hits * ln.hits;
+          for (let i = 0; i < ln.cells.length; i++) if (v[ln.cells[i]] === '.') score[ln.cells[i]] += w;
+        }
+      }
+    }
+    return { score, found };
+  }
+
   // The computer fires on his sea. It knows only its own shots and the ships it sank.
-  //   Facile   fires at random on squares not fired yet; after a hit, half the time beside it.
-  //   Moyen    finishes a hit ship along its line, else fires on one colour of a chessboard,
-  //            and never beside a sunk ship.
-  //   Difficile  fires where the ships still afloat can lie in the most ways (density above).
+  //   Facile     fires at random on squares not fired yet; after a hit, half the time beside it.
+  //   Moyen      finishes a hit ship along its line, else fires on one colour of a chessboard,
+  //              and never beside a sunk ship.
+  //   Difficile  computes the joint-fleet posterior over all valid non-touching layouts of the
+  //              remaining ships, and in hunt mode picks the tightest diagonal parity phase.
   // The same position always gets the same shot, so a game reloaded goes on the same way.
   function aim(G) {
     const fired = [...G.shots[0]].filter(x => x !== '.').length;
@@ -202,12 +486,28 @@
       const even = open.filter(i => (Math.floor(i / N) + i) % 2 === 0);
       return pick(even.length ? even : open, rand);
     }
-    const sizes = afloat(G, 0), score = density(v, sizes);
-    if (!v.includes('x')) {
-      // Every remaining ship crosses this diagonal stripe at least once.
+    const sizes = afloat(G, 0);
+    const { score: joint, found } = jointPosterior(v, sizes, rand, 360);
+    const score = found >= 10 ? joint : density(v, sizes);
+    if (!v.includes('x') && sizes.length >= 2) {
+      // Evaluate all diagonal stripe phases of stride = min(sizes) and pick the tightest cover.
       const stride = Math.min(...sizes);
-      const stripe = open.filter(i => score[i] && (Math.floor(i / N) + i % N + G.seed) % stride === 0);
-      if (stripe.length) return best(score, stripe, rand);
+      let bestList = null, bestLen = Infinity, bestSum = -1;
+      for (const dir of (stride === 2 ? [1] : [1, -1])) {
+        for (let ph = 0; ph < stride; ph++) {
+          const stripe = [];
+          let sum = 0;
+          for (const i of open) {
+            if (score[i] <= 0) continue;
+            if ((Math.floor(i / N) + dir * (i % N) + 10 * stride) % stride === ph) { stripe.push(i); sum += score[i]; }
+          }
+          if (!stripe.length) continue;
+          if (stripe.length < bestLen || (stripe.length === bestLen && sum > bestSum)) {
+            bestLen = stripe.length; bestSum = sum; bestList = stripe;
+          }
+        }
+      }
+      if (bestList) return best(score, bestList, rand);
     }
     return best(score, open, rand);
   }

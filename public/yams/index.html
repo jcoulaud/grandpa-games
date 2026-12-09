@@ -790,7 +790,12 @@ function showHint() {
   say(p ? `Marquez ${ptsText(p)} en ${boxName(a.box)} : cliquez sur la case encadrée.`
     : `Aucune bonne case pour ces dés : barrez la case ${boxName(a.box)}, encadrée. C'est celle qui vous coûte le moins.`);
 }
-function askNewGame() { Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: 'Garde les dés les plus simples',
+  moyen: 'Vise les bonnes combinaisons',
+  fort: 'Calcul optimal et fin serrée',
+};
+function askNewGame() { Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   calm();
   if (lv) level = lv;

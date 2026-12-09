@@ -224,11 +224,14 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // The timings of the motions, shared with the style sheet. A card turns up in UP_MS. Two cards that do
 // not match stay up SHOW_MS once readable, or until his next click, then turn back in DOWN_MS. A pair
 // lifts for PAIR_MS. The deal and the win wave spread over SPREAD_MS from one side to the other.
-const UP_MS = 520, DOWN_MS = 700, SHOW_MS = 2600, PAIR_MS = 440, WAVE_MS = 400, SPREAD_MS = 240;
+const UP_MS = 520, DOWN_MS = 700, SHOW_BY_LEVEL = { facile: 2600, moyen: 2200, fort: 1800 }, PAIR_MS = 440, WAVE_MS = 400, SPREAD_MS = 240;
+const showMs = () => SHOW_BY_LEVEL[level] || 2600;
+const LEVEL_NOTES = { facile: '6 paires · faciles à retenir', moyen: '10 paires · un peu de mémoire', fort: '18 paires · images semblables' };
 const WIN_DIALOG_MS = UP_MS + PAIR_MS + SPREAD_MS + WAVE_MS + 120;
 const motion = ms => reducedMotion.matches ? 0 : ms;
-for (const [name, ms] of Object.entries({ up: UP_MS, down: DOWN_MS, show: SHOW_MS, pair: PAIR_MS, wave: WAVE_MS }))
+for (const [name, ms] of Object.entries({ up: UP_MS, down: DOWN_MS, show: SHOW_BY_LEVEL.facile, pair: PAIR_MS, wave: WAVE_MS }))
   document.documentElement.style.setProperty(`--${name}-ms`, ms + 'ms');
+const syncShow = () => document.documentElement.style.setProperty('--show-ms', showMs() + 'ms');
 
 /* ---------- State ----------
    G: the game (see engine.js). shown: the two cards of a miss, face up for a moment. just: the pair
@@ -266,7 +269,8 @@ function load() {
     const best = {};
     if (v.stats && v.stats.best && typeof v.stats.best === 'object') for (const [k, L] of Object.entries(P.LEVELS)) {
       const n = v.stats.best[k];
-      if (Number.isInteger(n) && n >= L.cols * L.rows / 2) best[k] = n;
+      const minTurns = L.cols * L.rows / 2;
+      if (Number.isInteger(n) && n >= minTurns) best[k] = n;
     }
     if (v.stats && Number.isInteger(v.stats.won) && v.stats.won >= 0) stats = { won: v.stats.won, best: v.stats.won ? best : {} };
     return true;
@@ -352,7 +356,7 @@ async function tap(i) {
   if (G !== r.G) return;
   if (r.event === 'miss') {
     shown = { a: r.a, b: r.b, at: performance.now() };
-    missTimer = setTimeout(() => { hideShown(); render(); }, motion(UP_MS) + SHOW_MS);
+    missTimer = setTimeout(() => { hideShown(); render(); }, motion(UP_MS) + showMs());
   }
   // The pair keeps its lift until it ends, even if he turns the next card meanwhile.
   if (r.event === 'pair' && !G.result) later(() => window.Sound?.play('good'), motion(UP_MS));
@@ -408,10 +412,11 @@ function showHint() {
   if (Kit.coaching()) Kit.point(cards[h.cells[0]]);
 }
 
-function askNewGame() { stopAll(); render(); Kit.chooseLevel(level, playing(), newGame); }
+function askNewGame() { stopAll(); render(); Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   stopAll(); clearTimeout(lineTimer); lastTap = null;
   if (lv) level = lv;
+  syncShow();
   Kit.showLevel(level);
   G = P.newGame(level, crypto.getRandomValues(new Uint32Array(1))[0]);
   shown = null; just = null; hint = null; wonNow = false;
@@ -510,6 +515,7 @@ addEventListener('resize', render);
 
 // The first visit starts a game at Facile at once, with the coach (lib/kit.js).
 if (load()) {
+  syncShow();
   Kit.showLevel(level);
   render();
   if (G.result) finish(false);

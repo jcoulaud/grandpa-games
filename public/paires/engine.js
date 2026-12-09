@@ -14,12 +14,19 @@
     ['canard', 'un canard', 'canards'], ['lapin', 'un lapin', 'lapins'], ['tournesol', 'un tournesol', 'tournesols'],
     ['pomme', 'une pomme', 'pommes'], ['cerises', 'des cerises', 'cerises'], ['poire', 'une poire', 'poires'],
     ['carotte', 'une carotte', 'carottes'], ['tracteur', 'un tracteur', 'tracteurs'], ['arrosoir', 'un arrosoir', 'arrosoirs'],
+    ['fraise', 'une fraise', 'fraises'], ['poule', 'une poule', 'poules'], ['marguerite', 'une marguerite', 'marguerites'],
   ].map(([id, one, many]) => ({ id, one, many }));
   // The key 'fort' shows as "Difficile" (lib/kit.js).
   const LEVELS = {
     facile: { cols: 4, rows: 3 },
     moyen: { cols: 5, rows: 4 },
-    fort: { cols: 6, rows: 5 },
+    fort: { cols: 9, rows: 4 },
+  };
+  // Legacy saves of Difficile used 6x5 (30 cards).
+  const ALLOWED_SIZES = {
+    facile: [[4, 3]],
+    moyen: [[5, 4]],
+    fort: [[9, 4], [6, 5]],
   };
 
   // A small seeded random source (mulberry32), so a seed always gives the same deal.
@@ -47,15 +54,48 @@
     const n = L.cols * L.rows / 2;
     const pics = shuffle(PICTURES.map((p, k) => k), rnd).slice(0, n);
     let cards = shuffle([...pics, ...pics], rnd);
-    // In reading order, nearby twins are easier to remember as the board fills.
-    const distance = deck => pics.reduce((sum, pic) => sum + deck.lastIndexOf(pic) - deck.indexOf(pic), 0);
+    // 2D Manhattan distance between twins on the canonical grid; in Difficile, also avoid adjacent twins.
+    const metric = (deck, cols) => {
+      let sum = 0, adj = 0;
+      for (const pic of pics) {
+        const a = deck.indexOf(pic), b = deck.lastIndexOf(pic);
+        const dr = Math.abs(Math.floor(a / cols) - Math.floor(b / cols));
+        const dc = Math.abs((a % cols) - (b % cols));
+        sum += dr + dc;
+        if (Math.max(dr, dc) <= 1) adj++;
+      }
+      return { sum, adj };
+    };
+    const scoreOf = deck => {
+      const m = metric(deck, L.cols);
+      if (level === 'facile') return -m.sum;
+      const m2 = level === 'fort' ? metric(deck, 6) : { sum: 0, adj: 0 };
+      return m.sum * 2 + m2.sum - m.adj * 40 - m2.adj * 15;
+    };
     if (level === 'facile' || level === 'fort') {
-      let score = distance(cards);
-      for (let i = 0; i < 7; i++) {
-        const candidate = shuffle([...pics, ...pics], rnd), next = distance(candidate);
-        if (level === 'facile' ? next < score : next > score) {
+      let score = scoreOf(cards);
+      const tries = level === 'fort' ? 40 : 12;
+      for (let i = 0; i < tries; i++) {
+        const candidate = shuffle([...pics, ...pics], rnd), next = scoreOf(candidate);
+        if (next > score) {
           cards = candidate;
           score = next;
+        }
+      }
+      // In Difficile, remove any remaining adjacent twin on the 9x4 grid via targeted swaps.
+      if (level === 'fort') {
+        const near9 = (i, j) => Math.max(Math.abs(Math.floor(i / 9) - Math.floor(j / 9)), Math.abs((i % 9) - (j % 9))) <= 1;
+        for (let pass = 0; pass < 3; pass++) {
+          for (const pic of pics) {
+            const a = cards.indexOf(pic), b = cards.lastIndexOf(pic);
+            if (!near9(a, b)) continue;
+            for (let k = 0; k < cards.length; k++) {
+              if (k === a || k === b || near9(a, k)) continue;
+              const other = cards[k];
+              const o = cards.indexOf(other) === k ? cards.lastIndexOf(other) : cards.indexOf(other);
+              if (!near9(b, o)) { [cards[b], cards[k]] = [cards[k], cards[b]]; break; }
+            }
+          }
         }
       }
     }
@@ -113,14 +153,17 @@
   // A save without its level takes the level of its number of cards.
   function withLevel(G) {
     if (!G || typeof G !== 'object' || G.level !== undefined || !Array.isArray(G.cards)) return G;
-    const key = Object.keys(LEVELS).find(k => LEVELS[k].cols * LEVELS[k].rows === G.cards.length);
-    return key ? { ...G, level: key, cols: LEVELS[key].cols, rows: LEVELS[key].rows } : G;
+    for (const [k, sizes] of Object.entries(ALLOWED_SIZES)) {
+      const match = sizes.find(([c, r]) => c * r === G.cards.length);
+      if (match) return { ...G, level: k, cols: match[0], rows: match[1] };
+    }
+    return G;
   }
 
   // A save read back must be a game this file could have made.
   function valid(G) {
-    const L = G && LEVELS[G.level];
-    if (!L || G.cols !== L.cols || G.rows !== L.rows || !Array.isArray(G.cards) || G.cards.length !== L.cols * L.rows) return false;
+    const sizes = G && ALLOWED_SIZES[G.level];
+    if (!sizes || !sizes.some(([c, r]) => G.cols === c && G.rows === r) || !Array.isArray(G.cards) || G.cards.length !== G.cols * G.rows) return false;
     const count = {};
     for (const c of G.cards) {
       if (!Number.isInteger(c) || c < 0 || c >= PICTURES.length) return false;

@@ -350,13 +350,27 @@ ok(await g(() => document.getElementById('count').textContent === 'Grille finie'
 await page.reload(); await wait(400);
 ok(await g(() => G.result === 'won' && !Kit.isOpen()) && /Bravo, la grille est finie/.test(await msg()), 'a reload after the win shows it without the dialog');
 
-// 10. A new game, then broken saves.
+// 10. A new game, level-specific validation feedback (Moyen & Difficile), then broken saves.
 await g(() => { GG.track = (game, kind) => window.sent(kind); });
 await page.click('#newBtn');
 await page.getByRole('button', { name: 'Moyen', exact: true }).click();
 await wait(300);
 ok(sent.start === 1 && await g(() => G.level === 'moyen' && G.cols === 11 && G.rows === 8 && !G.result), 'a new Moyen grid starts, 11 by 8, and is counted');
 ok(await g(() => played.moyen.length === 1 && played.moyen[0] === G.n), 'the grid is remembered, so it does not come back soon');
+// Moyen: green locking stays, but wrong-word feedback drops the exact wrong-letter count.
+{
+  const mw = await g(() => { const w = M.wordsOf(G)[0]; word = 0; at = w.cells[0]; render(); return { cells: w.cells, word: w.word }; });
+  for (let idx = 0; idx < mw.cells.length; idx++) {
+    const ch = idx === mw.cells.length - 1 ? (mw.word[idx] === 'Z' ? 'Y' : 'Z') : mw.word[idx];
+    await page.keyboard.press(ch);
+  }
+  await wait(200);
+  ok(/Ce mot ne va pas encore/.test(await msg()) && !/une lettre de ce mot/.test(await msg()), 'Moyen drops the exact wrong-letter count in almost(): ' + await msg());
+  await g(([i, L]) => { at = i; }, [mw.cells[mw.cells.length - 1], mw.word[mw.cells.length - 1]]);
+  await page.keyboard.press(mw.word[mw.cells.length - 1]);
+  await wait(200);
+  ok(await g(c => c.every(i => document.querySelector(`#grid [data-i="${i}"]`).classList.contains('found')), mw.cells), 'Moyen still locks a correct word in green');
+}
 await g(() => { const v = GG.load('mots-fleches'); v.G.grid = 'A' + v.G.grid.slice(1); return GG.save('mots-fleches', v); });
 await page.reload(); await wait(400);
 ok(await g(() => !Kit.isOpen() && G.level === 'facile' && stats.won === 1), 'a broken save starts a new grid at Facile and keeps the count');
@@ -365,6 +379,32 @@ for (const [label, cols] of [['Difficile', 13]]) {
   await page.locator('#overBtns button', { hasText: label }).click();
   await wait(300);
   ok(await g(c => G.cols === c && G.level === 'fort' && G.defs.length === M.wordsOf(G).length, cols), `${label} has ${cols} columns`);
+}
+// Difficile: NO automatic green word-locking and NO almost() wrong-letter feedback; manual Vérifier and Hint still work.
+{
+  const fw = await g(() => { const w = M.wordsOf(G)[0]; word = 0; at = w.cells[0]; render(); return { cells: w.cells, word: w.word }; });
+  // Type the exact right word -> must NOT lock green or say Bravo!
+  for (const ch of fw.word) await page.keyboard.press(ch);
+  await wait(250);
+  ok(await g(c => c.every(i => !document.querySelector(`#grid [data-i="${i}"]`).classList.contains('found')), fw.cells)
+    && await g(() => !document.querySelector('#grid .part[data-w="0"]').classList.contains('done'))
+    && !/^Bravo/.test(await msg()), 'Difficile disables automatic green word-locking when a word is right');
+  ok(/\d+ \/ \d+ cases/.test(await g(() => document.getElementById('count').textContent)), 'Difficile counts filled cells without revealing correctness');
+  // Overwriting a right blue-pen letter still works (not locked!) and typing a wrong letter gives NO almost() spoiler or checkBtn nudge!
+  const wrongCh = fw.word[0] === 'Z' ? 'Y' : 'Z';
+  await g(i => { word = 0; at = i; render(); }, fw.cells[0]);
+  await page.keyboard.press(wrongCh);
+  await wait(200);
+  ok(await g(([i, ch]) => G.typed[i] === ch, [fw.cells[0], wrongCh])
+    && !/Presque|ne va pas/.test(await msg())
+    && await g(() => !('nudge' in document.getElementById('checkBtn').dataset)), 'Difficile lets blue-pen letters be edited freely and hides almost() / check nudge');
+  // Manual Vérifier still flags wrong letters in red
+  await page.click('#checkBtn'); await page.mouse.move(5, 5); await wait(200);
+  ok(await g(i => document.querySelector(`#grid [data-i="${i}"]`).classList.contains('wrong'), fw.cells[0]), 'Difficile manual « Vérifier » still marks wrong letters in red');
+  // Manual Hint still fixes a wrong letter
+  await g(i => { word = 0; at = i; render(); }, fw.cells[0]);
+  await page.click('#hintBtn'); await page.mouse.move(5, 5); await wait(200);
+  ok(await g(([i, ch]) => G.typed[i] === ch && G.given[i] === '1', [fw.cells[0], fw.word[0]]), 'Difficile manual « Que jouer maintenant ? » still fills a right letter');
 }
 // A save written by the page before this design has the same shape: it loads, with its letters, and the
 // words it had right show as found.

@@ -746,7 +746,7 @@ function doUndo() {
 function showHint() {
   if (busy || stale || Kit.isOpen()) return;
   if (G.phase === 'pass') {
-    picks = choosePass(G, 0, 'moyen'); hint = picks.slice();
+    picks = choosePass(G, 0, 'fort'); hint = picks.slice();
     say('Voici 3 cartes à donner : cliquez sur « Donner ces 3 cartes ».');
     render(); save(); coach();
     return;
@@ -764,8 +764,13 @@ function showHint() {
   }, 40);
 }
 
+const LEVEL_NOTES = {
+  facile: 'Pour commencer en douceur',
+  moyen: 'Adversaires attentifs',
+  fort: 'Adversaires très stratèges',
+};
 function askNewGame() {
-  Kit.chooseLevel(level, started && G.phase !== 'over', newGame);
+  Kit.chooseLevel(level, started && G.phase !== 'over', newGame, LEVEL_NOTES);
 }
 async function newGame(lv) {
   cancelAll();

@@ -77,14 +77,15 @@ ok([7533, 2899].every(seed => givens(S.newGame('facile', seed).givens) <= 42), '
   const F = made.facile, M = made.moyen, D = made.fort;
   ok(F.every(({ G, r }) => r.level === 1 && givens(G.givens) >= 38 && givens(G.givens) <= 42), 'Facile: singles only, 38 to 42 givens');
   ok(M.every(({ r }) => r.level === 2 && r.steps[2] >= 2), 'Moyen: needs pairs or pointing at least twice, nothing harder');
-  ok(D.every(({ r }) => r.level === 3 && r.steps[3] >= 2), 'Difficile: needs an X-wing, a wing or a triple at least twice, never a guess');
+  ok(D.every(({ r }) => r.level >= 3 && (r.steps[4] >= 1 || r.steps[3] >= 4) && (r.steps[2] + r.steps[3] + r.steps[4] >= 7)),
+    'Difficile: needs level-4 or >= 4 level-3 steps and >= 7 non-single steps, never a guess');
   const avg = (list, f) => list.reduce((s, x) => s + f(x), 0) / list.length;
-  const hard = ({ r }) => r.steps[2] + 2 * r.steps[3];
+  const hard = ({ r }) => r.steps[2] + 2 * r.steps[3] + 3 * (r.steps[4] || 0);
   const gv = list => avg(list, ({ G }) => givens(G.givens));
   console.log(`     givens on average: Facile ${gv(F).toFixed(1)}, Moyen ${gv(M).toFixed(1)}, Difficile ${gv(D).toFixed(1)}`);
-  console.log(`     steps beyond singles (level 3 counts twice): Facile ${avg(F, hard).toFixed(1)}, Moyen ${avg(M, hard).toFixed(1)}, Difficile ${avg(D, hard).toFixed(1)}`);
+  console.log(`     steps beyond singles (L3×2, L4×3): Facile ${avg(F, hard).toFixed(1)}, Moyen ${avg(M, hard).toFixed(1)}, Difficile ${avg(D, hard).toFixed(1)}`);
   ok(avg(F, hard) < avg(M, hard) && avg(M, hard) < avg(D, hard), 'each level needs more reasoning beyond singles than the one below');
-  ok(gv(F) > gv(M), 'Facile gives more digits than Moyen');
+  ok(gv(F) > gv(M) && gv(M) > gv(D) && gv(D) <= 26.5, 'Facile gives more digits than Moyen, and Difficile gives 22-26 on average');
 }
 
 // 6. The moves.
@@ -167,6 +168,66 @@ function falseStep(g, h) {
         ? ds(p).length === 2 && !has(p, z) && (cand[a] | cand[c]) === (cand[p] | 1 << z)
         : ds(p).length === 3 && has(p, z) && (cand[a] | cand[c]) === cand[p])
         && s.targets.every(j => sees(j, a) && sees(j, c) && (s.name === 'xywing' || sees(j, p)));
+    } else if (s.name === 'skyscraper') {
+      const [baseA, roofA, baseB, roofB] = s.cells, [d] = s.digits;
+      for (const [line, cross, uOff] of [[S.ROW, S.COL, 0], [S.COL, S.ROW, 9]]) {
+        if (line(baseA) === line(roofA) && line(baseB) === line(roofB) && line(baseA) !== line(baseB)
+          && cross(baseA) === cross(baseB) && cross(roofA) !== cross(roofB)) {
+          const u1 = S.UNITS[uOff + line(baseA)], u2 = S.UNITS[uOff + line(baseB)];
+          const only1 = u1.filter(j => has(j, d)), only2 = u2.filter(j => has(j, d));
+          if (only1.length === 2 && only2.length === 2 && s.targets.every(t => sees(t, roofA) && sees(t, roofB))) good = true;
+        }
+      }
+    } else if (s.name === 'kite') {
+      const [inR, outR, inC, outC] = s.cells, [d] = s.digits;
+      if (S.ROW(inR) === S.ROW(outR) && S.COL(inC) === S.COL(outC) && S.BOX(inR) === S.BOX(inC)) {
+        const rOnly = S.UNITS[S.ROW(inR)].filter(j => has(j, d));
+        const cOnly = S.UNITS[9 + S.COL(inC)].filter(j => has(j, d));
+        if (rOnly.length === 2 && cOnly.length === 2 && s.targets.every(t => sees(t, outR) && sees(t, outC))) good = true;
+      }
+    } else if (s.name === 'wwing') {
+      const [p, q, s1, s2] = s.cells, [y] = s.digits, ds = j => S.digitsOf(cand[j]);
+      if (ds(p).length === 2 && cand[p] === cand[q] && has(p, y)) {
+        const x = ds(p).find(d => d !== y);
+        const strong = S.UNITS.some(u => u.includes(s1) && u.includes(s2) && u.filter(j => has(j, x)).length === 2);
+        const linked = (sees(p, s1) && sees(q, s2)) || (sees(p, s2) && sees(q, s1));
+        if (strong && linked && s.targets.every(t => sees(t, p) && sees(t, q))) good = true;
+      }
+    } else if (s.name === 'finnedxwing') {
+      const [d] = s.digits;
+      for (const [line, cross, uOff] of [[S.ROW, S.COL, 0], [S.COL, S.ROW, 9]]) {
+        const lines = [...new Set(s.cells.map(line))];
+        if (lines.length !== 2) continue;
+        for (const [l1, l2] of [[lines[0], lines[1]], [lines[1], lines[0]]]) {
+          const w1 = S.UNITS[uOff + l1].filter(j => has(j, d)).map(cross);
+          if (w1.length !== 2) continue;
+          const [c1, c2] = w1;
+          const w2 = S.UNITS[uOff + l2].filter(j => has(j, d)).map(cross);
+          for (const finC of [c1, c2]) {
+            const finBand = Math.floor(finC / 3);
+            const finBox = S.BOX(uOff === 0 ? l2 * 9 + finC : finC * 9 + l2);
+            if (w2.some(c => c !== c1 && c !== c2 && Math.floor(c / 3) === finBand)
+              && w2.every(c => c === c1 || c === c2 || Math.floor(c / 3) === finBand)
+              && s.targets.every(t => cross(t) === finC && S.BOX(t) === finBox && line(t) !== l1 && line(t) !== l2)) good = true;
+          }
+        }
+      }
+    } else if (s.name === 'emptyrect') {
+      const [d] = s.digits;
+      const p1 = s.cells.at(-2), p2 = s.cells.at(-1), erCells = s.cells.slice(0, -2);
+      const b = S.BOX(erCells[0]);
+      const inBox = S.UNITS[18 + b].filter(j => has(j, d));
+      const allIn = inBox.length >= 2 && inBox.every(j => erCells.includes(j));
+      if (allIn && s.targets.length === 1) {
+        const t = s.targets[0];
+        // Either conjugate column (p1, p2) or conjugate row (p1, p2).
+        for (const [a, c] of [[p1, p2], [p2, p1]]) {
+          if (S.COL(a) === S.COL(c) && S.UNITS[9 + S.COL(a)].filter(j => has(j, d)).length === 2
+            && S.ROW(c) === S.ROW(t) && inBox.every(j => S.ROW(j) === S.ROW(a) || S.COL(j) === S.COL(t))) good = true;
+          if (S.ROW(a) === S.ROW(c) && S.UNITS[S.ROW(a)].filter(j => has(j, d)).length === 2
+            && S.COL(c) === S.COL(t) && inBox.every(j => S.COL(j) === S.COL(a) || S.ROW(j) === S.ROW(t))) good = true;
+        }
+      }
     }
     if (!good) return at + ' is false on the board';
     for (const j of s.targets) for (const d of s.digits) cand[j] &= ~(1 << d);

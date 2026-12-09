@@ -711,12 +711,19 @@ function showHint() {
     const pts = h.groups.reduce((a, g) => a + RA.combo(g).pts, 0);
     say(G.opened[0] ? `Choisissez les ${h.cards.length} cartes entourées de jaune, puis cliquez sur « Poser ».`
       : `Vous pouvez ouvrir avec ${pts} points : choisissez les ${h.cards.length} cartes entourées, puis « Poser ».`);
-  } else if (h.type === 'add') say(`Choisissez ${nameOf(h.cards[0])}, puis cliquez sur la combinaison entourée de jaune.`);
+  } else if (h.type === 'add') say(h.cards.length > 1
+    ? `Choisissez les ${h.cards.length} cartes entourées de jaune, puis cliquez sur la combinaison entourée.`
+    : `Choisissez ${nameOf(h.cards[0])}, puis cliquez sur la combinaison entourée de jaune.`);
   else say(`Jetez ${nameOf(h.card)} : choisissez cette carte, puis cliquez sur la défausse.`);
   render();
 }
 
-function askNewGame() { Kit.chooseLevel(level, started && G.phase !== 'over', newGame); }
+const LEVEL_NOTES = {
+  facile: 'Odette joue simplement',
+  moyen: 'Odette joue plus serré',
+  fort: 'Odette rusée, sans regroupement',
+};
+function askNewGame() { Kit.chooseLevel(level, started && G.phase !== 'over', newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   cancelAll();
   if (lv) level = lv;
@@ -862,14 +869,20 @@ function placeMelds(L) {
   return best.places;
 }
 
-// The hand in its order: first the combinations he could lay, each together, then the other cards
-// sorted by colour or by value. Kept while the hand and the sort stay the same.
+// The hand in its order: in Facile and Moyen, first the combinations he could lay, each together,
+// then the other cards sorted by colour or by value. In Difficile, no automatic grouping.
 let groupMemo = { key: '', v: null };
 function handGroups(hand) {
-  const key = sortBy + ':' + hand.slice().sort((a, b) => a - b).join();
+  const raw = level === 'fort';
+  const key = (raw ? 'raw:' : 'grp:') + sortBy + ':' + hand.slice().sort((a, b) => a - b).join();
   if (groupMemo.key === key) return groupMemo.v;
+  const sorted = RA.sortHand(hand, sortBy);
+  if (raw) {
+    groupMemo = { key, v: { groups: [], rest: sorted, pts: 0 } };
+    return groupMemo.v;
+  }
   const pack = hand.length >= 3 ? RA.bestPack(hand, 'pts', false) : null;
-  const sorted = RA.sortHand(hand, sortBy), pos = c => sorted.indexOf(c);
+  const pos = c => sorted.indexOf(c);
   const groups = (pack ? pack.groups : []).map(g => RA.combo(g).slots.map(([c]) => c))
     .sort((a, b) => Math.min(...a.map(pos)) - Math.min(...b.map(pos)));
   const used = new Set(groups.flat());

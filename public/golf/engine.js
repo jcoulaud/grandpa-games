@@ -36,9 +36,9 @@ const ROLL = 1.1, // rolling friction, m/s²
   LIP_LOSS = 0.8;
 
 export const LEVEL = {
-  facile: { slip: [0.07, 0.24], width: [2.7, 3.1], cup: 0.36, catch: 1.15, bend: [18, 30], ramp: 0.18, bridge: 1.3, tunnel: 1.1, gate: 1, mill: 1, bumpers: [2, 3], gap: 0.75, wave: 0.07, boards: 2 },
-  moyen: { slip: [0.05, 0.17], width: [2.2, 2.6], cup: 0.29, catch: 0.95, bend: [28, 42], ramp: 0.26, bridge: 1, tunnel: 0.85, gate: 0.8, mill: 0.8, bumpers: [2, 4], gap: 0.62, wave: 0.09, boards: 2 },
-  fort: { slip: [0.035, 0.12], width: [1.85, 2.2], cup: 0.24, catch: 0.8, bend: [34, 48], ramp: 0.32, bridge: 0.85, tunnel: 0.72, gate: 0.6, mill: 0.66, bumpers: [3, 4], gap: 0.52, wave: 0.11, boards: 3 }
+  facile: { slip: [0.07, 0.24], width: [2.7, 3.1], cup: 0.36, catch: 1.15, maxDrop: 3.2, lip: 5.0, bend: [18, 30], ramp: 0.18, bridge: 1.3, tunnel: 1.1, gate: 1, mill: 1, bumpers: [2, 3], gap: 0.75, wave: 0.07, boards: 2 },
+  moyen: { slip: [0.05, 0.17], width: [2.2, 2.6], cup: 0.29, catch: 0.9, maxDrop: 1.9, lip: 3.0, bend: [28, 42], ramp: 0.26, bridge: 1, tunnel: 0.85, gate: 0.8, mill: 0.8, bumpers: [2, 4], gap: 0.62, wave: 0.09, boards: 2 },
+  fort: { slip: [0.035, 0.12], width: [1.85, 2.2], cup: 0.24, catch: 0.65, maxDrop: 1.35, lip: 1.8, bend: [34, 48], ramp: 0.32, bridge: 0.85, tunnel: 0.72, gate: 0.6, mill: 0.66, bumpers: [3, 4], gap: 0.52, wave: 0.11, boards: 3 }
 };
 // Hole types: a lane shape and the obstacles on it, most often two. The level picks the pool; the first
 // hole is gentle and the last one is the showpiece. A hole that the solver cannot fit drops its last
@@ -87,6 +87,7 @@ const POOLS = {
       T('cuvette', 'long', 'dip', 'bumpers'),
       T('terrasse', 'straight', 'ramp', 'rock'),
       T('lacets-portillon', 'ess', 'gate', 'sand'),
+      T('pont', 'long', 'bridge', 'bumpers'),
       T('chicane', 'long', 'chicane', 'sand'),
       T('rocher', 'long', 'rock', 'waves'),
       T('vagues', 'long', 'waves', 'chicane')
@@ -170,6 +171,13 @@ export function height(h, x, z) {
     if (s >= 1) y += r.h;
     else if (s > 0) y += r.h * s * s * (3 - 2 * s);
   }
+  const gs = h.greenSlope;
+  if (gs) {
+    const dx = x - gs.x,
+      dz = z - gs.z,
+      d = Math.hypot(dx, dz);
+    if (d < gs.r) y += (gs.gx * dx + gs.gz * dz) * 0.5 * (1 + Math.cos((Math.PI * d) / gs.r));
+  }
   return y;
 }
 function slope(h, x, z, out) {
@@ -192,6 +200,23 @@ function slope(h, x, z, out) {
       const k = (r.h * 6 * s * (1 - s)) / r.len;
       gx += k * r.dx;
       gz += k * r.dz;
+    }
+  }
+  const gs = h.greenSlope;
+  if (gs) {
+    const dx = x - gs.x,
+      dz = z - gs.z,
+      d = Math.hypot(dx, dz);
+    if (d < gs.r) {
+      const w = 0.5 * (1 + Math.cos((Math.PI * d) / gs.r));
+      gx += gs.gx * w;
+      gz += gs.gz * w;
+      if (d > 1e-9) {
+        const dw = (-0.5 * Math.PI * Math.sin((Math.PI * d) / gs.r)) / (gs.r * d);
+        const dot = gs.gx * dx + gs.gz * dz;
+        gx += dot * dw * dx;
+        gz += dot * dw * dz;
+      }
     }
   }
   out[0] = gx;
@@ -219,15 +244,15 @@ function prepare(h) {
   let P = prepared.get(h);
   if (P) return P;
   const segs = [];
-  const add = (pts, bounce) => {
+  const add = (pts, bounce, water = false) => {
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i],
         b = pts[(i + 1) % pts.length];
-      segs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], bounce });
+      segs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], bounce, water });
     }
   };
   add(h.outline, 0.78);
-  for (const r of h.regions) add(r.pts, r.kind === 'water' ? 0.6 : r.kind === 'board' ? 0.75 : 0.7);
+  for (const r of h.regions) add(r.pts, r.kind === 'water' ? 0.6 : r.kind === 'board' ? 0.75 : 0.7, r.kind === 'water' && h.level !== 'facile');
   let x0 = Infinity,
     z0 = Infinity,
     x1 = -Infinity,
@@ -283,12 +308,31 @@ function pace(len) {
   const tail = (SLOW * SLOW) / (2 * REST);
   return len <= tail ? Math.sqrt(2 * REST * len) : Math.sqrt(2 * ROLL * (len - tail) + SLOW * SLOW);
 }
+// Safe reset spot before a bridge after falling into water; falls back to start if already past or obstructed.
+function waterDrop(h, start) {
+  const br = h.parts.find((p) => p.kind === 'bridge');
+  if (br && (start.x - br.x) * br.dx + (start.z - br.z) * br.dz < 0) {
+    const u = -(br.len / 2 + br.f + 0.45);
+    const p = point(br.x + br.dx * u, br.z + br.dz * u);
+    const g = [0, 0];
+    slope(h, p.x, p.z, g);
+    if (
+      free(h, p.x, p.z) &&
+      SLOPE * Math.hypot(g[0], g[1]) <= REST * 0.9 &&
+      h.bumpers.every((b) => Math.hypot(b.x - p.x, b.z - p.z) >= b.r + radius + 0.15)
+    )
+      return p;
+  }
+  return point(start.x, start.z);
+}
 // The fixed-step simulation. With record, path holds the ball's place at each step of dt.
 export function simulate(h, start, target, record = true) {
   const P = prepare(h),
     g = [0, 0],
     cup = h.cup,
     cupR2 = cup.r * cup.r,
+    lipPull = h.lip ?? LIP,
+    maxDrop = h.maxDrop ?? 3.2,
     m = h.mill,
     vel = [0, 0];
   let x = start.x,
@@ -300,6 +344,7 @@ export function simulate(h, start, target, record = true) {
   const path = record ? [point(x, z)] : null;
   let firstBounce = null,
     sunk = false,
+    water = false,
     over = false,
     step = 0,
     // A ball that a slope holds against a wall shivers in place: it counts as stopped once it travels less
@@ -315,8 +360,8 @@ export function simulate(h, start, target, record = true) {
       edge = cup.r + radius / 2;
     if (d >= edge || d < 1e-6) return;
     const k = d > cup.r ? (edge - d) / (radius / 2) : 1;
-    g[0] += (dx / d) * (LIP / SLOPE) * k;
-    g[1] += (dz / d) * (LIP / SLOPE) * k;
+    g[0] += (dx / d) * (lipPull / SLOPE) * k;
+    g[1] += (dz / d) * (lipPull / SLOPE) * k;
   };
   while (++step <= STEPS) {
     const fx = x,
@@ -394,6 +439,14 @@ export function simulate(h, start, target, record = true) {
             nz = dz / d;
           x = cx + nx * radius;
           z = cz + nz * radius;
+          if (s.water) {
+            if (!free(h, x, z)) {
+              x = ox;
+              z = oz;
+            }
+            water = true;
+            break;
+          }
           vel[0] = vx;
           vel[1] = vz;
           bounce(vel, nx, nz, s.bounce);
@@ -402,6 +455,7 @@ export function simulate(h, start, target, record = true) {
           sz += nz;
           hit = true;
         }
+      if (water) break;
       if (m) {
         // Crossing the plane of the sails while a sail covers the gate: the ball bounces back.
         const u0 = (ox - m.x) * m.dx + (oz - m.z) * m.dz,
@@ -447,7 +501,7 @@ export function simulate(h, start, target, record = true) {
           v = Math.sqrt(v2),
           off = v > 1e-9 ? Math.abs(dx * vz - dz * vx) / v : 0,
           chord = 2 * Math.sqrt(Math.max(0, cupR2 - off * off)),
-          most = Math.max(h.catch, (chord - radius) * FALL);
+          most = Math.min(maxDrop, Math.max(h.catch, (chord - radius) * FALL));
         if (v < most) {
           sunk = true;
           x = cup.x;
@@ -463,7 +517,7 @@ export function simulate(h, start, target, record = true) {
       }
     }
     if (record) path.push(point(x, z));
-    if (sunk) break;
+    if (sunk || water) break;
     travel += Math.hypot(x - fx, z - fz);
     if (touched) contacts++;
     if (step % 120 === 0) {
@@ -471,12 +525,13 @@ export function simulate(h, start, target, record = true) {
       travel = contacts = 0;
     }
   }
-  return { path, end: point(x, z), firstBounce, sunk, steps: step };
+  const end = water ? waterDrop(h, start) : point(x, z);
+  return { path, end, firstBounce, sunk, water, penalty: water ? 1 : 0, steps: step };
 }
 // How much of the path the preview shows. The scene fades the dots out over the last FADE metres, so the
 // end reads as a choice, not a cut. Facile: all of it. Moyen: until 0.7 m after the first bounce, and never
-// less than Difficile. Difficile: the first 1.5 m.
-export const FADE = { facile: 0, moyen: 0.7, fort: 1 };
+// less than Difficile. Difficile: a short 0.95 m direction stub.
+export const FADE = { facile: 0, moyen: 0.7, fort: 0.55 };
 export function reveal(level, shot) {
   const n = shot.path.length - 1;
   if (level === 'facile') return n;
@@ -489,7 +544,7 @@ export function reveal(level, shot) {
     }
     return Math.min(n, i);
   };
-  const first = upTo(0, 1.5);
+  const first = upTo(0, level === 'fort' ? 0.95 : 1.5);
   return level === 'moyen' ? Math.max(first, upTo(shot.firstBounce ?? n, 0.7)) : first;
 }
 
@@ -601,36 +656,48 @@ function search(h, start) {
     aim = (a, d) => point(start.x + Math.cos(a) * d, start.z + Math.sin(a) * d),
     run = (a, d) => simulate(h, start, aim(a, d), false),
     slips = (a, d) => [[a - SLIP_A, d], [a + SLIP_A, d], [a, d * (1 - SLIP_D)], [a, d * (1 + SLIP_D)]];
-  // What is left on average after the shot and its four slips: 0 for a sink.
+  // What is left on average after the shot and its four slips: 0 for a sink, heavy penalty for water.
   const expected = (a, d) => {
     let sum = 0;
     for (const [sa, sd] of [[a, d], ...slips(a, d)]) {
       const r = run(sa, sd);
-      sum += r.sunk ? 0 : geo(r.end.x, r.end.z);
+      sum += r.sunk ? 0 : geo(r.end.x, r.end.z) + (r.water ? 5 : 0);
     }
     return sum / 5;
   };
   const seen = [];
-  // A sink counts only if each slip still sinks: a human plan, not a lucky one. A lucky sink is not
-  // kept as a lag shot either.
+  let cleanSink = null,
+    cleanScore = Infinity;
+  // A sink counts immediately if each slip still sinks: a human plan, not a lucky one.
+  // On tighter cups, also remember the safest clean sink as a fallback.
   const shot = (a, d) => {
     const r = run(a, d);
-    if (r.sunk) return slips(a, d).every(([sa, sd]) => run(sa, sd).sunk) ? aim(a, d) : null;
-    seen.push([geo(r.end.x, r.end.z), a, d]);
+    if (r.sunk) {
+      const slipRes = slips(a, d).map(([sa, sd]) => run(sa, sd));
+      if (slipRes.every((sr) => sr.sunk)) return aim(a, d);
+      const s = slipRes.reduce((acc, sr) => acc + (sr.sunk ? 0 : geo(sr.end.x, sr.end.z) + (sr.water ? 5 : 0)), 0) / 4;
+      if (s < cleanScore && s < 0.75) {
+        cleanScore = s;
+        cleanSink = aim(a, d);
+      }
+      return null;
+    }
+    seen.push([geo(r.end.x, r.end.z) + (r.water ? 5 : 0), a, d]);
     return null;
   };
   const ac = Math.atan2(h.cup.z - start.z, h.cup.x - start.x),
     D = Math.hypot(h.cup.z - start.z, h.cup.x - start.x);
-  for (const k of [0, -1, 1, -2, 2])
-    for (const extra of [0.2, 0.45, 0.8, 1.3, 2.1, 3.2]) {
+  for (const k of [0, -1, 1, -2, 2, -3, 3])
+    for (const extra of [0.06, 0.18, 0.35, 0.65, 1.1, 1.8, 2.8]) {
       const t = shot(ac + k * 0.025, D + extra);
       if (t) return t;
     }
-  for (let i = 0; i < 28; i++)
+  for (let i = 0; i < 36; i++)
     for (const d of [1.3, 2.2, 3.3, 4.6, 6.2, 8, 10.2, 13]) {
-      const t = shot(ac + (i * Math.PI * 2) / 28, d);
+      const t = shot(ac + (i * Math.PI * 2) / 36, d);
       if (t) return t;
     }
+  if (cleanSink) return cleanSink;
   // The safest of the best lag shots, then a finer look around it.
   seen.sort((p, q) => p[0] - q[0]);
   let best = null,
@@ -657,28 +724,39 @@ function search(h, start) {
 // Strokes to sink the ball when each shot follows the hint, the target turned by slip radians and its
 // length scaled by 1 + stretch (signs alternating). Infinity over six.
 export function playout(h, slip = 0, stretch = 0) {
-  let p = h.tee;
-  for (let n = 1; n <= 6; n++) {
+  let p = h.tee,
+    strokes = 0;
+  for (let n = 1; n <= 6 && strokes < 6; n++) {
     const t = hint(h, p),
       sign = n % 2 ? 1 : -1,
       a = Math.atan2(t.z - p.z, t.x - p.x) + sign * slip,
       d = Math.hypot(t.z - p.z, t.x - p.x) * (1 + sign * stretch);
     const shot = simulate(h, p, point(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d), false);
-    if (shot.sunk) return n;
+    strokes += 1 + (shot.penalty || 0);
+    if (shot.sunk) return strokes <= 6 ? strokes : Infinity;
     p = shot.end;
   }
   return Infinity;
 }
-// The par: what a player needs, played twice with slips of the hand (the worse of the two), never under
-// what the hint needs. The slips are larger in Facile and smaller in Difficile: a harder level asks for a
-// steadier hand. Null when the hole is too hard for par 4.
+// The par: generous in Facile (worst-case noisy), balanced in Moyen, tight clean-solver par in Difficile.
+// Null when the hole is too hard.
 function parOf(h) {
   const hinted = playout(h);
   if (hinted > 4) return null;
   const [a, d] = LEVEL[h.level].slip,
-    human = Math.max(playout(h, a, d), playout(h, -a, -d));
-  if (human > 4) return null;
-  return clamp(Math.max(hinted, human), 2, 4);
+    p1 = playout(h, a, d),
+    p2 = playout(h, -a, -d);
+  if (h.level === 'facile') {
+    const human = Math.max(p1, p2);
+    if (human > 4) return null;
+    return clamp(Math.max(hinted, human), 2, 4);
+  }
+  if (h.level === 'moyen') {
+    if (Math.max(p1, p2) > 4) return null;
+    return clamp(Math.max(hinted, Math.min(p1, p2)), 2, 4);
+  }
+  if (Math.min(p1, p2) > 5) return null;
+  return clamp(hinted, 2, 4);
 }
 
 // ---------- Building a hole ----------
@@ -777,9 +855,12 @@ function build(level, type, rnd) {
     bumpers: [],
     bumps: [],
     ramp: null,
+    greenSlope: null,
     mill: null,
     parts: [],
     catch: L.catch,
+    maxDrop: L.maxDrop,
+    lip: L.lip,
     // The longest pull: see h.reach below.
     reach: 0,
     palette: Math.floor(rnd() * 4),
@@ -990,6 +1071,13 @@ function build(level, type, rnd) {
       }
     }
   }
+  // In Difficile, add gentle sloped greens (1.3°–2.3°) around the cup on non-ramp holes.
+  if (level === 'fort' && !h.ramp && rnd() < 0.65) {
+    const tilt = Math.tan(rad(r(1.3, 2.3)));
+    const side = rnd() < 0.5 ? 1 : -1;
+    const ang = Math.atan2(green.dz, green.dx) + side * rad(r(55, 125));
+    h.greenSlope = { x: h.cup.x, z: h.cup.z, r: 2.0, gx: tilt * Math.cos(ang), gz: tilt * Math.sin(ang) };
+  }
   const xs = h.outline.map((p) => p[0]),
     zs = h.outline.map((p) => p[1]);
   // The longest pull: half as far again as the whole hole, so a full pull feels strong and comes back off
@@ -1007,12 +1095,12 @@ function sound(h) {
     free(h, p.x, p.z) && segs.every(([a, b]) => segDistance(a[0], a[1], b[0], b[1], p.x, p.z) >= room) && h.bumpers.every((b) => Math.hypot(b.x - p.x, b.z - p.z) >= b.r + room);
   if (!clear(h.tee, 0.4) || !clear(h.cup, h.cup.r + 0.12)) return false;
   if ([h.tee, h.cup].some((p) => h.sands.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.r + 0.5))) return false;
-  // The cup and the tee sit on flat ground.
+  // The tee sits on flat ground; the cup sits flat in Facile/Moyen and on at most a gentle slope in Difficile.
   const g = [0, 0];
-  for (const p of [h.cup, h.tee]) {
-    slope(h, p.x, p.z, g);
-    if (Math.hypot(g[0], g[1]) > 1e-6) return false;
-  }
+  slope(h, h.tee.x, h.tee.z, g);
+  if (Math.hypot(g[0], g[1]) > 1e-6) return false;
+  slope(h, h.cup.x, h.cup.z, g);
+  if (Math.hypot(g[0], g[1]) > (h.level === 'fort' ? 0.045 : 1e-6)) return false;
   // A raised green starts after the tunnel or the bridge ends.
   const r = h.ramp;
   if (r && h.parts.some((p) => p.len && (p.x - r.x) * r.dx + (p.z - r.z) * r.dz + p.len / 2 + p.f > -0.4)) return false;
@@ -1080,9 +1168,9 @@ export function course(level, seed) {
 
 // ---------- The game and its save ----------
 // Only the seed and the targets are saved. Replaying rebuilds and checks every stroke.
-// Version 3 builds other holes from the same seed, so a save of version 2 starts a fresh course.
+// Version 4 updates cup speed, par, sloped greens and water penalties, so older saves start a fresh course.
 export const fresh = (level = 'facile', finished = 0, seed = 1) => ({
-  v: 3,
+  v: 4,
   level,
   seed: seed >>> 0,
   finished,
@@ -1094,16 +1182,19 @@ const valid = (h, ball, t) => t && Number.isFinite(t.x) && Number.isFinite(t.z) 
 export function current(s, i = s.rounds.length - 1) {
   const h = course(s.level, s.seed)[i];
   let ball = h.tee,
-    done = false;
+    done = false,
+    strokes = 0;
   for (const t of s.rounds[i]) {
     if (done || !valid(h, ball, t)) throw Error('Coup invalide');
     const shot = simulate(h, ball, t, false);
     ball = shot.end;
-    done = shot.sunk;
+    strokes += 1 + (shot.penalty || 0);
+    done = shot.sunk || strokes >= 8;
   }
-  done ||= s.rounds[i].length === 8;
-  return { h, ball: done ? point(h.cup.x, h.cup.z) : ball, done, count: s.rounds[i].length };
+  const count = Math.min(8, strokes);
+  return { h, ball: done ? point(h.cup.x, h.cup.z) : ball, done, count };
 }
+export const totalStrokes = (s) => s.rounds.reduce((n, _, i) => n + current(s, i).count, 0);
 export function play(s, target) {
   const { h, ball, done } = current(s);
   if (done || !valid(h, ball, target)) return null;
@@ -1120,7 +1211,7 @@ export function undo(s) {
 export function restore(raw) {
   try {
     if (
-      raw.v !== 3 ||
+      raw.v !== 4 ||
       !Number.isSafeInteger(raw.seed) ||
       raw.seed < 0 ||
       raw.seed > 0xffffffff ||

@@ -279,17 +279,91 @@ await big.goto(URL); await big.waitForFunction(() => S && !busy);
 console.log('     1920x1000 card: ' + JSON.stringify(await big.evaluate(() => [L.w, L.h])));
 await big.screenshot({ path: `${OUT}/7-start-1920x1000.png` });
 
-// 12. A save from before the library shows its wins on the library tile.
+// 12. A save from before the library shows its wins on the library tile, and a legacy save without S.draw defaults to draw 1.
 const old = await browser.newPage({ viewport: { width: 1366, height: 680 } });
 old.on('pageerror', e => errors.push(e.message));
 await old.goto(URL); await old.waitForFunction(() => S && !busy);
 await old.evaluate(() => {
-  const st = JSON.parse(JSON.stringify(S)); st.moves = 4;
+  const st = JSON.parse(JSON.stringify(S)); st.moves = 4; delete st.draw;
   localStorage.clear();
   localStorage.setItem('solitaire-grand-pere-v2', JSON.stringify({ S: st, undo: [], stats: { won: 3 } }));
 });
 await old.reload(); await old.waitForTimeout(800);
 ok(((await old.evaluate(() => GG.meta('solitaire'))) || {}).summary === 'Partie en cours · 3 victoires', 'an old save shows its wins on the library tile');
+ok(await old.evaluate(() => drawCount() === 1), 'a legacy save without S.draw defaults cleanly to Draw-1');
+await old.close();
+
+// 13. Difficile (Draw-3): fan layout across viewports, only top waste card playable, no mid-game auto-send or checkLost ambush, Draw-3 hint.
+await g(() => newGame('fort'));
+await page.waitForFunction(() => S && !busy && level === 'fort');
+ok(await g(() => S.draw === 3 && drawCount() === 3), 'Difficile starts a Draw-3 deal');
+ok(await g(() => fallbackSeeds.facile.length >= 120 && fallbackSeeds.moyen.length >= 120 && fallbackSeeds.fort.length >= 120), 'each level has a large verified seed pool');
+await g(() => clickStock());
+await page.waitForTimeout(300);
+ok(await g(() => S.waste.length === 3 && S.stock.length === 21), 'clicking stock in Difficile turns 3 cards');
+ok(await g(() => {
+  const [a, b, c] = S.waste.map(x => pos[x.id][0]);
+  return a < b && b < c && c + L.w < foundXY(0)[0];
+}), 'Draw-3 waste fans neatly horizontally without overlapping Rangement');
+ok(await g(() => !selectable(S.waste[0].id) && !selectable(S.waste[1].id) && selectable(S.waste[2].id)), 'only the top waste card is selectable in Draw-3');
+// Clicking an under-waste card explains that only the top card can move.
+const underWastePt = await g(() => { const r = E[S.waste[0].id].getBoundingClientRect(); return [r.left + 8, r.top + 12]; });
+await page.mouse.click(...underWastePt);
+ok((await g(() => document.getElementById('msg').textContent)).startsWith('Seule la carte du dessus'), 'clicking an under-waste card explains only top card moves');
+// Draw-3 hint finds a valid winning move or draw.
+await page.click('#hintBtn');
+await page.waitForFunction(() => !hintPending);
+ok(await g(() => sel !== null || hintStock), 'hint works in Draw-3 Difficile');
+await page.keyboard.press('Escape');
+// In Difficile, mid-game autoStep does NOT auto-send an Ace to foundation when face-down cards remain.
+await g(() => {
+  clearTimeout(autoT); clearSel();
+  const rest = [...Array(52).keys()].filter(id => id !== 0 && id !== 12);
+  S = { stock: rest.map(id => ({ id, up: false })), waste: [], found: [[], [], [], []],
+    tab: [[{ id: 12, up: false }, { id: 0, up: true }], [], [], [], [], [], []],
+    moves: 2, won: false, stuckShown: false, lostShown: false, draw: 3 };
+  render({ instant: true }); autoStep();
+});
+await page.waitForTimeout(600);
+ok(await g(() => S.found[0].length === 0 && last(S.tab[0]).id === 0), 'Difficile does not auto-send cards to foundation mid-game');
+// In Difficile, checkLost() does NOT pop up mid-play while moves remain.
+await g(() => {
+  clearTimeout(autoT); Kit.closeDialog(); clearSel();
+  const x = { f: [7, 6, 8, 8], t: [9, 34], cols: [
+    { d: [], u: [38, 50, 36, 48, 21, 7] }, { d: [], u: [] }, { d: [], u: [51, 24, 10] }, { d: [], u: [12, 37, 49, 35, 8, 20] },
+    { d: [], u: [25] }, { d: [], u: [] }, { d: [19, 47, 11, 22], u: [23] }] };
+  S = { stock: x.t.map(id => ({ id, up: false })), waste: [], moves: 9, won: false, stuckShown: false, lostShown: false, draw: 3,
+    found: x.f.map((n, s) => [...Array(n).keys()].map(r => ({ id: s * 13 + r, up: true }))),
+    tab: x.cols.map(c => [...c.d.map(id => ({ id, up: false })), ...c.u.map(id => ({ id, up: true }))]) };
+  render({ instant: true }); autoStep();
+});
+await page.waitForTimeout(400);
+ok(!(await g(() => dialogOpen())), 'Difficile disables automatic mid-play checkLost ambush');
+// Check Draw-3 fan clearance and level dialog notes across viewports (including 1093x530).
+for (const [vw, vh] of [[1093, 530], [1280, 620], [1920, 1000], [390, 760]]) {
+  const vp = await browser.newPage({ viewport: { width: vw, height: vh }, reducedMotion: 'reduce' });
+  vp.on('pageerror', e => errors.push(e.message));
+  await vp.goto(URL); await vp.waitForFunction(() => S && !busy);
+  await vp.evaluate(() => { newGame('fort'); });
+  await vp.waitForFunction(() => S && !busy && level === 'fort');
+  await vp.evaluate(() => clickStock());
+  const fanOk = await vp.evaluate(() => {
+    const [a, b, c] = S.waste.map(x => pos[x.id][0]);
+    const fanClear = a < b && b < c && c + L.w <= foundXY(0)[0] - 2;
+    const noSideScroll = document.documentElement.scrollWidth <= innerWidth + 1;
+    return fanClear && noSideScroll;
+  });
+  ok(fanOk, `Draw-3 fan fits cleanly at ${vw}x${vh}`);
+  if (vw === 1093) {
+    await vp.click('#newBtn');
+    const dialogOk = await vp.evaluate(() => {
+      const box = document.getElementById('box').getBoundingClientRect();
+      return box.bottom <= innerHeight + 1 && box.top >= -1;
+    });
+    ok(dialogOk, 'level dialog with notes fits cleanly at 1093x530');
+  }
+  await vp.close();
+}
 
 ok(errors.length === 0, 'no page errors ' + errors.join(' | '));
 await browser.close();

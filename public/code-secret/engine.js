@@ -23,14 +23,16 @@
     { id: 'rose', name: 'rose', sym: 'lune', fill: '#F29BC0', ink: '#5A1030' },
   ];
   // The key 'fort' shows as "Difficile" (lib/kit.js).
-  // Facile: 4 holes, 6 colours, each colour once in the code and in a row, 12 rows.
-  // Moyen: 4 holes, 6 colours, a colour may come back, 10 rows.
-  // Difficile: 5 holes, 8 colours, a colour may come back, 8 rows.
+  // Facile: 4 holes, 6 colours, each colour once in the code and in a row, 10 rows.
+  // Moyen: 4 holes, 6 colours, a colour may come back, 8 rows.
+  // Difficile: 5 holes, 8 colours, at least one colour repeats in the code, 7 rows.
   const LEVELS = {
-    facile: { holes: 4, colors: 6, repeat: false, rows: 12 },
-    moyen: { holes: 4, colors: 6, repeat: true, rows: 10 },
-    fort: { holes: 5, colors: 8, repeat: true, rows: 8 },
+    facile: { holes: 4, colors: 6, repeat: false, rows: 10 },
+    moyen: { holes: 4, colors: 6, repeat: true, rows: 8 },
+    fort: { holes: 5, colors: 8, repeat: true, mustRepeat: true, rows: 7 },
   };
+  // Previous row limits kept valid so saves in progress from earlier versions still load cleanly.
+  const ALLOWED_ROWS = { facile: [10, 12], moyen: [8, 10], fort: [7, 8, 10] };
 
   // A small seeded random source (mulberry32), so a seed always gives the same code.
   function random(seed) {
@@ -47,11 +49,14 @@
   function newGame(level, seed) {
     const key = LEVELS[level] ? level : 'facile', L = LEVELS[key];
     const rnd = random(seed);
-    const code = [];
-    while (code.length < L.holes) {
-      const c = Math.floor(rnd() * L.colors);
-      if (L.repeat || !code.includes(c)) code.push(c);
-    }
+    let code;
+    do {
+      code = [];
+      while (code.length < L.holes) {
+        const c = Math.floor(rnd() * L.colors);
+        if (L.repeat || !code.includes(c)) code.push(c);
+      }
+    } while (L.mustRepeat && new Set(code).size === L.holes);
     return { level: key, holes: L.holes, colors: L.colors, rows: L.rows, code, tries: [], cur: Array(L.holes).fill(-1), order: [], result: '' };
   }
 
@@ -111,34 +116,37 @@
     const result = black === G.holes ? 'won' : tries.length >= G.rows ? 'lost' : '';
     return { ...G, tries, cur: Array(G.holes).fill(-1), order: [], result };
   }
-  // Undo: the last peg put in the row, or, with an empty row, the last row given back as it was.
+  // Undo: the last peg put in the row. At Facile only, with an empty row, the last row can be taken back;
+  // at Moyen and Difficile, once a row is validated and its clue is revealed, it cannot be undone.
   // A finished game cannot be undone: the code has been shown.
   function undo(G) {
     if (G.result) return null;
     if (G.order.length) return remove(G, G.order[G.order.length - 1]);
-    if (!G.tries.length) return null;
+    if (!G.tries.length || G.level !== 'facile') return null;
     const last = G.tries[G.tries.length - 1];
     return { ...G, tries: G.tries.slice(0, -1), cur: last.guess.slice(), order: last.guess.map((c, i) => i) };
   }
 
-  // Every code of a level, as arrays. Facile has 360, Moyen 1,296 and Difficile 32,768.
+  // Every code of a level, as arrays. Facile has 360, Moyen 1,296 and Difficile 26,048 (with a repeat).
   const cache = {};
-  function allCodes(key) {
-    if (cache[key]) return cache[key];
+  function allCodes(key, legacy) {
+    const ck = legacy ? key + ':legacy' : key;
+    if (cache[ck]) return cache[ck];
     const L = LEVELS[key], out = [];
     const total = L.colors ** L.holes;
     for (let n = 0; n < total; n++) {
       const code = [];
       let m = n;
       for (let i = 0; i < L.holes; i++) { code.push(m % L.colors); m = Math.floor(m / L.colors); }
-      if (L.repeat || new Set(code).size === L.holes) out.push(code);
+      if ((L.repeat || new Set(code).size === L.holes) && (legacy || !L.mustRepeat || new Set(code).size < L.holes)) out.push(code);
     }
-    return (cache[key] = out);
+    return (cache[ck] = out);
   }
   // The codes that give every clue seen so far: what the secret code can still be.
   function possible(G) {
     const want = G.tries.map(t => t.black * 8 + t.white);
-    return allCodes(G.level).filter(code => G.tries.every((t, k) => key(code, t.guess) === want[k]));
+    const legacy = G.level === 'fort' && G.rows > LEVELS.fort.rows;
+    return allCodes(G.level, legacy).filter(code => G.tries.every((t, k) => key(code, t.guess) === want[k]));
   }
   // Does a row fit every clue seen so far?
   function fits(G, guess) {
@@ -194,10 +202,11 @@
   // A save read back must be a game this file could have made.
   function valid(G) {
     const L = G && LEVELS[G.level];
-    if (!L || G.holes !== L.holes || G.colors !== L.colors || (G.rows !== L.rows && !(G.level === 'fort' && G.rows === 10))) return false;
+    if (!L || G.holes !== L.holes || G.colors !== L.colors || !ALLOWED_ROWS[G.level].includes(G.rows)) return false;
     const row = r => Array.isArray(r) && r.length === L.holes && r.every(c => Number.isInteger(c) && c >= 0 && c < L.colors)
       && (L.repeat || new Set(r).size === L.holes);
-    if (!row(G.code) || !Array.isArray(G.tries) || G.tries.length > G.rows) return false;
+    if (!row(G.code) || (L.mustRepeat && G.rows === L.rows && new Set(G.code).size === L.holes)) return false;
+    if (!Array.isArray(G.tries) || G.tries.length > G.rows) return false;
     for (const t of G.tries) {
       if (!t || !row(t.guess)) return false;
       const [b, w] = score(G.code, t.guess);

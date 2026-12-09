@@ -117,12 +117,16 @@ ok(await g(b => G.word !== b && !G.result && G.level === 'moyen', before), '« M
 
 // 8. The loss: the last petal falls, the word shows in terracotta, the dialog says it kindly.
 await setWord('fort', 'xylophone');
-for (const L of ['A', 'I', 'S', 'R', 'U']) await click(L);
-ok(await g(() => document.getElementById('petals').textContent) === 'Encore 1 pétale', 'Difficile: after 5 misses, 1 petal is left');
-await click('T');
+ok(await g(() => document.getElementById('theme').textContent) === 'Mot mystère', 'Difficile hides the theme clue during play');
+await page.click('#hintBtn');
+ok(!/du thème/.test(await msg()), 'Difficile hint does not mention a hidden theme');
+for (const L of ['A', 'I', 'S', 'R']) await click(L);
+ok(await g(() => document.getElementById('petals').textContent) === 'Encore 1 pétale', 'Difficile: after 4 misses, 1 petal is left');
+await click('U');
 await page.waitForSelector('#over.on', { timeout: 4000 });
 ok(await g(() => document.getElementById('overTitle').textContent) === 'La marguerite a perdu ses pétales' && /XYLOPHONE/.test(await g(() => document.getElementById('overText').textContent)), 'the loss dialog gives the word');
 ok(await page.locator('.tile.missed').count() > 0, 'the letters not found show in terracotta');
+ok(await g(() => document.getElementById('theme').textContent) === 'La musique', 'Difficile reveals the theme once the word is over');
 await page.keyboard.press('Escape');
 
 // 9. No word twice: each new word joins the words played at its level.

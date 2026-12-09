@@ -303,6 +303,12 @@ try {
     await page.reload();
     await ready();
     assert.deepEqual(await page.evaluate(() => document.querySelector('canvas').view.previewShown()), want, level);
+    const slope = await page.evaluate(() => ({ hidden: document.getElementById('slopeLine').hidden, text: document.getElementById('slopeLine').textContent }));
+    if (level === 'facile') assert.equal(slope.hidden, true, 'no slope badge in facile');
+    else {
+      assert.equal(slope.hidden, false, 'slope badge shown in ' + level);
+      assert.match(slope.text, /Pente/, 'slope badge readable in ' + level);
+    }
   }
 
   // A throw seen with motion: the camera keeps the boule on the screen through its flight and roll,

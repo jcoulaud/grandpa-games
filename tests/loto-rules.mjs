@@ -164,12 +164,15 @@ test('the hint: a number to cover, then the call, then the next draw', () => {
   assert.ok(lots / 200 > 1, 'the hint wins more than one lot a partie at Facile: ' + lots / 200);
 });
 
-test('new difficult games give each neighbour four cartons and older games keep three', () => {
-  const G = L.newGame('fort', 17), old = { ...G, v: 1 };
-  assert.ok(L.valid(old));
-  assert.deepEqual(L.setup(old).hall.map(p => p.cartons.length), [3, 3, 3]);
-  assert.deepEqual(L.setup(G).hall.map(p => p.cartons.length), [4, 4, 4]);
-  assert.deepEqual(L.setup(old).order, L.setup(G).order);
+test('new difficult games give each neighbour five cartons and older games keep three or four', () => {
+  const G = L.newGame('fort', 17), v2 = { ...G, v: 2 }, v1 = { ...G, v: 1 };
+  assert.ok(L.valid(v1) && L.valid(v2) && L.valid(G));
+  assert.deepEqual(L.setup(v1).hall.map(p => p.cartons.length), [3, 3, 3]);
+  assert.deepEqual(L.setup(v2).hall.map(p => p.cartons.length), [4, 4, 4]);
+  assert.deepEqual(L.setup(G).hall.map(p => p.cartons.length), [5, 5, 5]);
+  assert.ok(L.setup(G).hall.every(p => p.delay.every(d => d === 0)), 'fort neighbours wait 0 extra clicks');
+  assert.deepEqual(L.setup(v1).order, L.setup(G).order);
+  assert.deepEqual(L.setup(v2).order, L.setup(G).order);
 });
 
 test('a save is checked whole', () => {
@@ -184,7 +187,7 @@ test('a save is checked whole', () => {
   assert.ok(!L.valid({ ...G, covered: [G.covered[0]] }), 'one carton missing');
   assert.ok(!L.valid({ ...G, phase: 1 }), 'a phase without its winner');
   assert.ok(!L.valid(null));
-  assert.ok(!L.valid(JSON.parse(JSON.stringify({ ...G, v: 3 }))));
+  assert.ok(!L.valid(JSON.parse(JSON.stringify({ ...G, v: 4 }))));
 });
 
 // The levels. Each level is harder than the one below:

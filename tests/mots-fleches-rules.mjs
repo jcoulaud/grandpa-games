@@ -68,15 +68,23 @@ for (const level of LEVELS) {
   console.log('     ' + LEVELS.map(l => `${l}: ${JSON.stringify(stats[l])}`).join('\n     '));
   ok(f.cells < m.cells && m.cells < d.cells && f.words < m.words && m.words < d.words && f.letters < m.letters && m.letters < d.letters,
     `the grids grow: ${f.cells}, ${m.cells} and ${d.cells} cells, ${f.words}, ${m.words} and ${d.words} words`);
-  ok(f.tier === 1 && m.tier > f.tier + .2 && d.tier > m.tier + .2, `the words get rarer: average tier ${f.tier}, ${m.tier} and ${d.tier}`);
-  ok(f.len <= m.len && m.len <= d.len + .05, `the words are as long or longer: ${f.len}, ${m.len} and ${d.len} letters`);
-  ok(f.hard === 0 && m.hard === 0 && d.hard >= .5, `Difficile takes the harder definitions: ${Math.round(d.hard * 100)} % of its words`);
+  ok(f.tier === 1 && m.tier > f.tier + .2 && d.tier >= 2.1, `the words get rarer: average tier ${f.tier}, ${m.tier} and ${d.tier}`);
+  ok(f.len <= m.len && m.len < d.len - .3 && d.len >= 4.1, `the words get longer: ${f.len}, ${m.len} and ${d.len} letters`);
+  ok(f.hard === 0 && m.hard === 0 && d.hard >= .90, `Difficile takes the harder definitions: ${Math.round(d.hard * 100)} % of its words`);
   ok(f.given > 10 && m.given === 0 && d.given === 0, `Facile gives the first letter of each word: ${f.given} letters given on average`);
+  ok(M.LEVELS.facile.autoLock && M.LEVELS.moyen.autoLock && !M.LEVELS.fort.autoLock, 'auto-locking is on for Facile and Moyen, off for Difficile');
+  // Verify Difficile tier shares across the full fort grid bank
+  {
+    const bank = M.index('fort').words;
+    let t1 = 0, t3 = 0, tot = 0;
+    for (const g of GRIDS.fort) for (const w of M.words(13, 9, g)) { const t = bank.get(w.word)[1]; if (t === 1) t1++; if (t === 3) t3++; tot++; }
+    ok(t3 / tot >= .35 && t1 / tot <= .32, `Difficile tier mix: ${(t3 / tot * 100).toFixed(1)} % Tier 3, ${(t1 / tot * 100).toFixed(1)} % Tier 1`);
+  }
 }
 
 // 4. The grid maker: a seed always makes the same grid, a sound one, within the limits of its level.
 // The seeds are those of the first grids of grids.js, so the test runs fast.
-const SEEDS = { facile: 1000517, moyen: 1000101, fort: 1000005 };
+const SEEDS = { facile: 1000517, moyen: 1000101, fort: 4000000 };
 for (const level of LEVELS) {
   const L = M.LEVELS[level], t = Date.now();
   const a = M.make(level, SEEDS[level]), b = M.make(level, SEEDS[level]);

@@ -1,4 +1,4 @@
-import { fresh, current, restore, play, undo, course, hint, simulate, oldLevel, oldFinished, radius } from './engine.js';
+import { fresh, current, totalStrokes, restore, play, undo, course, hint, simulate, oldLevel, oldFinished, radius } from './engine.js';
 import { createScene } from './scene.js';
 const $ = (id) => document.getElementById(id);
 const DRAG = 16, // a press that moves less is a click
@@ -16,7 +16,7 @@ addEventListener('gg-stale', () => {
 });
 const holes = () => course(game.level, game.seed);
 const finished = () => game.rounds.length === 9 && current(game).done;
-const sum = () => game.rounds.reduce((n, r) => n + r.length, 0);
+const sum = () => totalStrokes(game);
 const totalPar = () => holes().reduce((n, h) => n + h.par, 0);
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
@@ -91,7 +91,7 @@ function render(message) {
     .map((_, i) => '<th' + (i === h.index ? ' class="now"' : '') + '>' + (i + 1) + '</th>')
     .join('');
   inked.innerHTML = holes()
-    .map((_, i) => '<td' + (i === h.index ? ' class="now"' : '') + '>' + (i < h.index || (i === h.index && done) ? game.rounds[i].length : '') + '</td>')
+    .map((_, i) => '<td' + (i === h.index ? ' class="now"' : '') + '>' + (i < h.index || (i === h.index && done) ? current(game, i).count : '') + '</td>')
     .join('');
   const shoot = $('shoot');
   shoot.disabled = !done;
@@ -279,7 +279,12 @@ async function start(level) {
   busy = false;
 }
 function choose() {
-  if (!busy && !stale) Kit.chooseLevel(game.level, !finished(), start);
+  if (!busy && !stale)
+    Kit.chooseLevel(game.level, !finished(), start, {
+      facile: 'Trace complète, trou large',
+      moyen: 'Trace courte, pénalité d’eau',
+      fort: 'Par serré, greens en pente'
+    });
 }
 // The score card: a paper card, one row per hole. Strokes are written in blue ink, circled under par and
 // boxed over par, as golfers mark them.
@@ -291,7 +296,7 @@ function card(end) {
   let parDone = 0,
     shotsDone = 0;
   const rows = holes().map((h, i) => {
-    const shots = game.rounds[i]?.length ?? 0,
+    const shots = i < game.rounds.length ? current(game, i).count : 0,
       done = i < last || (i === last && current(game).done),
       now = i === last && !done;
     let cls = 'later',
@@ -378,7 +383,7 @@ async function shoot() {
     return ok;
   });
   const [written] = await Promise.all([saved, view.animate(shot)]);
-  const count = game.rounds.at(-1).length,
+  const { count } = current(game),
     // What he sees: the gap between the ball and the edge of the hole, not between their centres.
     away = Math.max(0, Math.hypot(shot.end.x - h.cup.x, shot.end.z - h.cup.z) - h.cup.r - radius);
   if (shot.sunk) {
@@ -390,16 +395,27 @@ async function shoot() {
   }
   // The hole is over: the line ends with the yellow button, « Trou suivant » or « Voir le résultat ».
   const next = ' Cliquez sur « ' + (end ? 'Voir le résultat' : 'Trou suivant') + ' ».';
+  const br = shot.water ? h.parts.find((p) => p.kind === 'bridge') : null;
+  const beforeBridge =
+    br &&
+    Math.hypot(
+      shot.end.x - (br.x - br.dx * (br.len / 2 + br.f + 0.45)),
+      shot.end.z - (br.z - br.dz * (br.len / 2 + br.f + 0.45))
+    ) < 0.05;
   render(
     shot.sunk
       ? (count === 1
           ? 'Du premier coup, dans le trou : bravo !'
           : 'Dans le trou en ' + count + ' coups, pour un par de ' + h.par + (count <= h.par ? ' : bravo !' : '.')) + next
-      : count === 8
+      : count >= 8
         ? 'Après huit coups, la balle est posée dans le trou.' + next
-        : 'La balle s’arrête à ' +
-          (away < 1 ? Math.max(1, Math.round(away * 100)) + ' cm' : String(Math.round(away * 10) / 10).replace('.', ',') + ' m') +
-          ' du trou. Visez à nouveau : cliquez sur le gazon.'
+        : shot.water
+          ? (beforeBridge
+              ? 'Dans l’eau ! +1 coup, la balle revient avant le pont.'
+              : 'Dans l’eau ! +1 coup, la balle revient à son point de départ.') + ' Visez à nouveau : cliquez sur le gazon.'
+          : 'La balle s’arrête à ' +
+            (away < 1 ? Math.max(1, Math.round(away * 100)) + ' cm' : String(Math.round(away * 10) / 10).replace('.', ',') + ' m') +
+            ' du trou. Visez à nouveau : cliquez sur le gazon.'
   );
   if (written) {
     if (end && sum() <= totalPar()) window.Sound?.play('win');

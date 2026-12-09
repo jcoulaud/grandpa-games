@@ -465,12 +465,14 @@ export function previewPath(balls, shot) {
   return { cue: path(0), object: path(sim.firstHit), hit: sim.firstHit, potted: pocket !== null, pocket };
 }
 
-export function fresh(level, wins, seed) {
+export function fresh(level, wins, seed, starter = 'player') {
   seed >>>= 0;
+  const lv = levels.includes(level) ? level : 'facile';
+  const turn = lv === 'fort' && starter === 'cpu' ? 'cpu' : 'player';
   return {
-    v: 1, level: levels.includes(level) ? level : 'facile',
+    v: 1, level: lv,
     wins: Number.isSafeInteger(wins) && wins > 0 ? wins : 0, seed, balls: rack(seed),
-    turn: 'player', groups: { player: null }, ballInHand: false,
+    turn, ...(turn === 'cpu' && { breaker: 'cpu' }), groups: { player: null }, ballInHand: false,
     behindLine: false, broken: false, shots: 0, over: null, history: []
   };
 }
@@ -568,7 +570,8 @@ export function play(g, shot, record = false) {
   const eightLegal = canHit(g, shooter, 8);
   const sim = simulate(g.balls, shot, record);
   const down = sim.pocketed.map((p) => p.id), eight = down.includes(8);
-  const foul = down.includes(0) ? 'scratch' : sim.firstHit === null ? 'miss' : !canHit(g, shooter, sim.firstHit) ? 'wrong' : null;
+  const noRail = g.level === 'fort' && !down.length && sim.cushionHits === 0;
+  const foul = down.includes(0) ? 'scratch' : sim.firstHit === null ? 'miss' : !canHit(g, shooter, sim.firstHit) ? 'wrong' : noRail ? 'norail' : null;
   const assigned = !foul && !group ? down.map(groupOf).find(Boolean) ?? null : null;
   if (assigned) g.groups.player = shooter === 'player' ? assigned : oppositeGroup(assigned);
   const own = down.filter((id) => groupOf(id) && (group ?? assigned) === groupOf(id));
@@ -630,7 +633,7 @@ function separateRest(balls) {
   return false;
 }
 
-function readPosition(raw, atLegacySpot) {
+function readPosition(raw, atLegacySpot, level) {
   if (!raw || !validSide(raw.turn) || !Array.isArray(raw.balls) || raw.balls.length > 16 ||
       !Number.isSafeInteger(raw.wins) || raw.wins < 0 || !Number.isSafeInteger(raw.shots) || raw.shots < 0 ||
       typeof raw.ballInHand !== 'boolean' || typeof raw.behindLine !== 'boolean' || typeof raw.broken !== 'boolean' ||
@@ -666,7 +669,7 @@ function readPosition(raw, atLegacySpot) {
     if (!ids.has(0) && reason !== '8-foul') return null;
     over = { winner, reason };
   } else if (!ids.has(8) || ids.has(0) === raw.ballInHand) return null;
-  if (!raw.broken && (balls.length !== 16 || raw.turn !== 'player' || player !== null)) return null;
+  if (!raw.broken && (balls.length !== 16 || (raw.turn !== 'player' && level !== 'fort') || player !== null)) return null;
   if (needsSeparation && !separateRest(balls)) return null;
   return snapshot({ ...raw, balls, groups: { player }, over });
 }
@@ -680,13 +683,13 @@ export function restore(raw, seed) {
     legacy ??= rackLayout(raw.seed);
     return legacy.some(({ id, x, y }) => id === ball.id && x === ball.x && y === ball.y);
   };
-  const position = readPosition(raw, atLegacySpot);
+  const position = readPosition(raw, atLegacySpot, raw.level);
   if (!position) return reset;
   const history = [];
   const won = position.over?.winner === 'player' ? 1 : 0;
   let lastShot = -1, previousIds = null;
   for (const entry of raw.history) {
-    const s = readPosition(entry, atLegacySpot);
+    const s = readPosition(entry, atLegacySpot, raw.level);
     if (!s || s.over || s.turn !== 'player' || s.shots <= lastShot || s.shots >= position.shots ||
         s.wins !== position.wins - won ||
         (previousIds && s.balls.some((b) => b.id && !previousIds.has(b.id)))) return reset;
@@ -695,7 +698,7 @@ export function restore(raw, seed) {
     previousIds = new Set(s.balls.map((b) => b.id));
   }
   if (previousIds && position.balls.some((b) => b.id && !previousIds.has(b.id))) return reset;
-  return { ...reset, ...position, seed: raw.seed, history };
+  return { ...reset, ...position, ...(raw.breaker === 'cpu' && raw.level === 'fort' && { breaker: 'cpu' }), seed: raw.seed, history };
 }
 
 // Clear a swept ball-width lane. The caller handles the pocket and the target separately.
@@ -814,13 +817,54 @@ function basis(g, shot) {
   return shot.place ? [{ id: 0, ...shot.place }, ...g.balls.filter((b) => b.id !== 0)] : g.balls;
 }
 
+function bihCandidates(g, who) {
+  const routes = routesFor(g, who, true), choices = [];
+  const angles = [0, -15 * Math.PI / 180, 15 * Math.PI / 180, -30 * Math.PI / 180, 30 * Math.PI / 180];
+  const basePlaces = placements(g, routes);
+  for (const route of routes) {
+    const ghost = point(route.target.x - diameter * Math.cos(route.angle), route.target.y - diameter * Math.sin(route.angle));
+    const perRoute = [];
+    const seen = new Set();
+    const tryPlace = (p, bucket) => {
+      if (!canPlace(g, p.x, p.y)) return;
+      const shot = candidate(g, p, route, p);
+      if (!shot) return;
+      const prev = perRoute.find((e) => e.bucket === bucket);
+      if (!prev) perRoute.push({ bucket, shot });
+      else if (shot.difficulty < prev.shot.difficulty) prev.shot = shot;
+    };
+    for (const [idx, a] of angles.entries()) {
+      const dir = route.angle + a;
+      for (const spacing of a === 0 ? [0.16, 0.30, 0.44] : [0.25, 0.40]) {
+        tryPlace(point(ghost.x - spacing * Math.cos(dir), ghost.y - spacing * Math.sin(dir)), idx);
+      }
+    }
+    if (!perRoute.length) {
+      let best = null;
+      for (const place of basePlaces) {
+        const shot = candidate(g, place, route, place);
+        if (shot && (!best || shot.difficulty < best.difficulty)) best = shot;
+      }
+      if (best) choices.push(best);
+    } else {
+      perRoute.sort((a, b) => a.shot.difficulty - b.shot.difficulty);
+      for (const entry of perRoute.slice(0, 4)) {
+        const k = Math.round(entry.shot.place.x * 50) + ',' + Math.round(entry.shot.place.y * 50);
+        if (!seen.has(k)) { seen.add(k); choices.push(entry.shot); }
+      }
+    }
+  }
+  return choices.sort((a, b) => a.difficulty - b.difficulty);
+}
+
 function trial(g, who, shot, fallbacks) {
   // Same physics as simulate(), without updating the ball orientations.
   const sim = run(basis(g, shot), shot, false, false);
   const scratch = sim.pocketed.some((b) => b.id === 0);
   const eight = sim.pocketed.some((b) => b.id === 8);
   const firstLegal = canHit(g, who, sim.firstHit);
-  const legal = firstLegal && !scratch && (!eight || !g.broken || canHit(g, who, 8));
+  const railOk = g.level !== 'fort' || sim.pocketed.length > 0 || sim.cushionHits > 0;
+  const legal = firstLegal && !scratch && railOk && (!eight || !g.broken || canHit(g, who, 8));
   if (firstLegal && fallbacks) fallbacks.push({ shot, sim, legal });
   return { sim, legal };
 }
@@ -928,13 +972,16 @@ function safety(g, who, level, fallbacks) {
       const angle = direct + spread * fraction;
       const aim = aimLine(balls, angle);
       if (aim.hit === null || !canHit(g, who, aim.hit)) continue;
-      const power = powerAt(Math.sqrt((dist(cue, aim.contact) + (fraction ? 0.24 : 0.15)) / 2.65));
-      const shot = { angle, power, target: aim.hit, ...(place && { place }) };
-      const { legal, sim } = trial(g, who, shot, fallbacks);
-      if (legal) {
-        const checked = { shot, sim, legal };
-        if (ownPot(sim)) return describe(checked);
-        consider(checked);
+      const basePower = powerAt(Math.sqrt((dist(cue, aim.contact) + (fraction ? 0.24 : 0.15)) / 2.65));
+      for (const power of g.level === 'fort' ? [basePower, Math.min(10, basePower + 2.2), 5.5] : [basePower]) {
+        const shot = { angle, power, target: aim.hit, ...(place && { place }) };
+        const { legal, sim } = trial(g, who, shot, fallbacks);
+        if (legal) {
+          const checked = { shot, sim, legal };
+          if (ownPot(sim)) return describe(checked);
+          consider(checked);
+          break;
+        }
       }
       if (++attempts >= budget) break;
     }
@@ -982,25 +1029,28 @@ function safety(g, who, level, fallbacks) {
 }
 
 function indirectRoutes(g, who, hard = false) {
-  const cue = g.balls.find((b) => b.id === 0);
+  const place = g.ballInHand ? suggestPlace(g) : null;
+  const balls = basis(g, { place });
+  const cue = balls.find((b) => b.id === 0);
   if (!cue) return [];
+  const state = place ? { ...g, balls, ballInHand: false } : g;
   const choices = [];
-  for (const route of routesFor(g, who, true)) {
+  for (const route of routesFor(state, who, true)) {
     const end = point(route.target.x - diameter * Math.cos(route.angle), route.target.y - diameter * Math.sin(route.angle));
-    for (const first of g.balls) {
-      if (first.id === route.target.id || first.id === 8 || !canHit(g, who, first.id)) continue;
+    for (const first of balls) {
+      if (first.id === route.target.id || first.id === 8 || !canHit(state, who, first.id)) continue;
       const approach = toward(first, end), transfer = Math.cos(approach - route.angle);
       if (transfer < 0.6 || !inside(end.x, end.y) ||
-          !clearLane(first, end, g.balls.filter((b) => b.id !== route.target.id), first.id)) continue;
+          !clearLane(first, end, balls.filter((b) => b.id !== route.target.id), first.id)) continue;
       const lead = { ...route, target: first, angle: approach,
         distance: dist(first, end) + (route.distance + 0.07) / (0.7 * transfer ** 2) };
-      const shot = candidate(g, cue, lead);
+      const shot = candidate(state, cue, lead, place);
       if (shot) choices.push({ ...shot, target: route.target.id, bank: false });
     }
   }
-  if (hard) choices.push(...railPots(g, who, cue));
-  for (const target of g.balls) {
-    if (!canHit(g, who, target.id)) continue;
+  if (hard) choices.push(...railPots(state, who, cue).map((s) => (place ? { ...s, place } : s)));
+  for (const target of balls) {
+    if (!canHit(state, who, target.id)) continue;
     for (const p of pockets) {
       const end = point(p.x + p.nx * p.capture, p.y + p.ny * p.capture);
       for (const image of [point(2 * R - end.x, end.y), point(2 * (L - R) - end.x, end.y),
@@ -1009,8 +1059,8 @@ function indirectRoutes(g, who, hard = false) {
         const bounce = surfaceTime(target.x, target.y, dx, dy, dist(target, image));
         const rail = point(target.x + bounce * dx, target.y + bounce * dy);
         if (bounce < 0.035 || !inside(rail.x, rail.y) ||
-            !clearLane(target, rail, g.balls, target.id) || !clearLane(rail, end, g.balls, target.id)) continue;
-        const shot = candidate(g, cue, { target, angle, pocket: p, offset: 0, distance: bounce + dist(rail, end) / 0.54 });
+            !clearLane(target, rail, balls, target.id) || !clearLane(rail, end, balls, target.id)) continue;
+        const shot = candidate(state, cue, { target, angle, pocket: p, offset: 0, distance: bounce + dist(rail, end) / 0.54 }, place);
         if (shot) choices.push({ ...shot, bank: true });
       }
     }
@@ -1161,9 +1211,8 @@ function currentRisk(g, who, shot, nominalLeave) {
 function followingPot(g, who, depth = 1) {
   let value = 1.5;
   const ranked = candidates(g, who, false);
-  const probes = depth > 1 ? 6 : 4;
-  for (const { difficulty, ...follow } of distinctPots(ranked).slice(0, probes)) {
-    for (const profile of positionProfiles.slice(0, depth > 1 ? 7 : 5)) {
+  for (const { difficulty, ...follow } of distinctPots(ranked).slice(0, 4)) {
+    for (const profile of positionProfiles.slice(0, 5)) {
       const shot = positionShot(follow, ...profile);
       const { after } = potAfter(g, who, shot);
       if (!after) continue;
@@ -1172,7 +1221,7 @@ function followingPot(g, who, depth = 1) {
       const risk = Number(!potResult(g, who, variedShot(shot, -1, 0.0026, 0.02))) +
         Number(!potResult(g, who, variedShot(shot, 1, 0.0026, 0.02)));
       let total = estimate + 0.45 * risk;
-      if (depth > 1 && follow.target !== 8 && total < value + 0.5) total += 0.55 * followingPot(after, who);
+      if (depth > 1 && follow.target !== 8 && total < value + 0.35) total += 0.55 * followingPot(after, who);
       value = Math.min(value, total);
     }
   }
@@ -1180,7 +1229,7 @@ function followingPot(g, who, depth = 1) {
 }
 
 function hardPot(g, who, fallbacks) {
-  const ranked = candidates(g, who, true);
+  const ranked = g.ballInHand ? bihCandidates(g, who) : candidates(g, who, true);
   const distinct = distinctPots(ranked);
   const choices = [], tried = new Set();
   const examine = (candidate, profiles) => {
@@ -1201,12 +1250,12 @@ function hardPot(g, who, fallbacks) {
   };
   // Simulation budgets depend on counts so a restored game yields the same shot.
   for (const candidate of distinct.slice(0, 10)) examine(candidate, positionProfiles);
-  for (const candidate of ranked.slice(0, 25)) {
+  for (const candidate of ranked.slice(0, g.ballInHand ? 28 : 25)) {
     examine(candidate, positionProfiles.slice(0, 5));
   }
   choices.sort((a, b) => a.value - b.value);
   let best = null, bestScore = Infinity;
-  const endgame = groupFor(g, who) && remaining(g, who).length <= 2;
+  const endgame = groupFor(g, who) && remaining(g, who).length <= 3;
   const byPocket = new Map();
   let examined = 0;
   for (const { shot, after, value } of choices) {
@@ -1219,7 +1268,7 @@ function hardPot(g, who, fallbacks) {
     const risk = currentRisk(g, who, shot, nominalLeave);
     let score = value + risk * 1.25;
     if (shot.target !== 8 && score < bestScore + 0.8) {
-      score += followingPot(after, who, endgame && examined <= 5 ? 2 : 1);
+      score += followingPot(after, who, (endgame && examined <= 5) || examined <= 2 ? 2 : 1);
     }
     if (score < bestScore) {
       bestScore = score;
@@ -1364,13 +1413,22 @@ function hardSafety(g, who, fallbacks) {
   if (!cue) return safety(g, who, 'fort', fallbacks);
   const targets = balls.filter((b) => canHit(g, who, b.id));
   const choices = [];
+  const opp = other(who);
   const examine = (shot) => {
     const { sim, legal } = trial(g, who, shot, fallbacks);
     if (!legal) return;
     const after = positionAfter(g, who, sim);
     const pot = sim.pocketed.find((b) => canHit(g, who, b.id));
-    const value = pot ? 12 - hardLeave(after, who) : 0.56 * hardLeave(after, other(who)) -
-      0.32 * hardLeave(after, who) + 1.7 * spreadScore(after, who);
+    let value;
+    if (pot) {
+      value = 14 - hardLeave(after, who);
+    } else {
+      const oppPots = candidates(after, opp, false);
+      const afterCue = after.balls.find((b) => b.id === 0);
+      const hooked = afterCue && !after.balls.some((b) => canHit(after, opp, b.id) && clearLane(afterCue, b, after.balls, b.id));
+      const deny = oppPots.length === 0 ? 3.5 + (hooked ? 3.0 : 0) : -2.5 / (1 + oppPots[0].difficulty);
+      value = deny + 0.7 * hardLeave(after, opp) - 0.25 * hardLeave(after, who) + 0.4 * spreadScore(after, who);
+    }
     choices.push({
       shot: pot ? { ...shot, target: pot.id, pocket: pot.pocket } : { ...shot, target: sim.firstHit },
       value
@@ -1382,7 +1440,7 @@ function hardSafety(g, who, fallbacks) {
     for (const fraction of [0, -0.53, 0.53, -0.81, 0.81]) {
       const angle = direct + spread * fraction;
       if (aimLine(balls, angle).hit !== target.id) continue;
-      for (const [power, top] of [[2.2, 0], [3.5, 0.7], [4.7, -0.55], [5.6, 0.5], [6.3, -0.6]]) {
+      for (const [power, top] of [[2.8, 0], [3.9, 0.7], [4.9, -0.55], [5.8, 0.5], [6.8, -0.6]]) {
         examine({ angle, power, spin: { side: 0, top }, ...(place && { place }) });
       }
     }
@@ -1393,7 +1451,7 @@ function hardSafety(g, who, fallbacks) {
         const bounce = railRebound(cue, target, rail, 1.2);
         if (!bounce || !clearLane(cue, bounce, balls, target.id)) continue;
         for (const offset of [0, -0.022, 0.022]) {
-          examine({ angle: toward(cue, bounce) + offset, power: 4.8, ...(place && { place }) });
+          examine({ angle: toward(cue, bounce) + offset, power: 5.2, ...(place && { place }) });
         }
       }
     }
@@ -1414,15 +1472,25 @@ function hardSafety(g, who, fallbacks) {
 }
 
 const execution = {
-  facile: { angle: 1.6, power: 0.15 }, moyen: { angle: 0.5, power: 0.07 }, fort: { angle: 0.08, power: 0.018 }
+  facile: { angle: 1.6, power: 0.15 }, moyen: { angle: 0.5, power: 0.07 }, fort: { angle: 0.025, power: 0.01 }
 };
 
 export function cpuShot(g) {
   const next = random(g.seed ^ Math.imul(g.shots + 1, 0x9e3779b9));
   const settings = execution[g.level] ?? execution.facile;
   const who = g.turn, hard = g.level === 'fort', fallbacks = [];
+  if (openingRack(g)) {
+    const { potted, ...shot } = breakHint(g);
+    const gaussian = Math.sqrt(-2 * Math.log(Math.max(tiny, next()))) * Math.cos(2 * Math.PI * next());
+    const aim = { ...shot,
+      angle: shot.angle + gaussian * settings.angle * Math.PI / 180,
+      power: clamp(shot.power + shot.power * settings.power * (2 * next() - 1), 1, 10)
+    };
+    const { legal } = trial(g, who, aim);
+    return legal ? aim : shot;
+  }
   const pot = hard
-    ? hardPot(g, who, fallbacks) ?? (!g.ballInHand ? hardIndirect(g, who, fallbacks) : null)
+    ? hardPot(g, who, fallbacks) ?? hardIndirect(g, who, fallbacks)
     : planPot(g, who, g.level, g.level === 'facile' && next() < 0.64, false, fallbacks);
   const { bank, first, ...shot } = pot ?? (hard ? hardSafety(g, who, fallbacks) : safety(g, who, g.level, fallbacks));
   const gaussian = Math.sqrt(-2 * Math.log(Math.max(tiny, next()))) * Math.cos(2 * Math.PI * next());

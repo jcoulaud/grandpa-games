@@ -110,23 +110,36 @@ export const GRAVEL2 = {
   stone: 1 - Math.exp(-0.008 * 0.1),
   stoneTurn: [3, 2] // degrees: 3 plus up to 2
 };
-// The physics of a game: 2 for a game started since 2026-11-28, 1 before.
-export const physicsOf = (g) => (g?.p === 2 ? 2 : 1);
+// The physics of a game: 3 for a game with terrain slopes and style accuracy, 2 for 2026-11-28, 1 before.
+export const physicsOf = (g) => (g?.p === 3 ? 3 : g?.p === 2 ? 2 : 1);
 // Steel on steel, and steel on wood.
 export const BOUNCE = { boule: 0.7, cochonnet: 0.55 };
 // The hand: one sigma of heading (degrees) and of speed (share), for pointing and for a tir, as a base
-// that each hand scales. At 8 m in demi-portée the base misses by 33 cm in the middle case. Marius's hand
-// is 2.6 times the base at Facile, 1.4 at Moyen and 1.2 at Difficile.
+// that each hand scales. HAND3 moderates tir accuracy so Marius fort hits ~66-72% at 8 m instead of 83%,
+// and STYLE_ERR differentiates roulette (tightest), demi-portée (baseline) and plombée (wider landing error).
 export const HAND = { angle: 1.4, speed: 0.022, tirAngle: 0.3, tirSpeed: 0.0065 };
+export const HAND3 = { angle: 1.4, speed: 0.022, tirAngle: 0.48, tirSpeed: 0.0095 };
+export const STYLE_ERR = { roulette: 0.82, demi: 1, plombee: 1.28, tir: 1, cochonnet: 1 };
 export const LEVEL_HAND = { facile: 2.6, moyen: 1.4, fort: 0.95 };
-// His own hand. A save from before 2026-11-28 (no h: 2) keeps 1.3 at every level, so it replays the same.
-// Since then his hand is steadier at the easier levels: at Facile a demi-portée at 8 m lands within about
-// 6 cm across and 12 cm along of his target (one sigma), at Difficile within 25 and 45 cm. The page draws
-// this spread as a soft zone round his target.
+export const LEVEL_HAND3 = { facile: 2.6, moyen: 1.08, fort: 0.9 };
+// His own hand. Older saves keep their original hand so they replay identically.
+// h: 3 replaces the unfair Difficile handicap with fair, skill-focused hands alongside terrain slopes.
 export const HIS_HAND = 1.3;
 export const YOUR_HAND = { facile: 0.35, moyen: 0.8, fort: 1.3 };
+export const YOUR_HAND2 = { ...YOUR_HAND, moyen: 0.95 };
+export const YOUR_HAND3 = { facile: 0.35, moyen: 0.9, fort: 0.95 };
 // The cochonnet goes straight or up to 1.2 m to a side.
 export const COCHONNET_SIDE = 1.2;
+// Gentle seeded lateral slope (dévers, degrees, + slopes down to the right) for Moyen & Difficile (p >= 3).
+export function terrainOf(g) {
+  if (physicsOf(g) < 3) return { slope: 0 };
+  const level = levelOf(g);
+  if (level === 'facile') return { slope: 0 };
+  const rnd = random(mix((g?.seed ?? 1) >>> 0, 0x7e4a1));
+  const sign = rnd() < 0.5 ? -1 : 1;
+  const mag = level === 'moyen' ? 0.8 + rnd() * 0.6 : 1.4 + rnd() * 1.0;
+  return { slope: Math.round(sign * mag * 10) / 10 };
+}
 
 const radius = (b) => (b.id === 0 ? RC : R);
 const mass = (b) => (b.id === 0 ? MASS_C : MASS);
@@ -147,7 +160,7 @@ function reach(style, u, d, p = 2) {
     a = cochonnet ? GRAVEL.rollC : GRAVEL.roll,
     b = GRAVEL.skid;
   const { down, T } = arc(style, d, r);
-  if (p === 2) {
+  if (p >= 2) {
     const L = LANDING2[style];
     const s = u * L.F * (1 - (0.16 * down * down) / (u * u + down * down));
     const q = L.eta * s + (1 - L.eta) * 2 * Math.PI * r * L.spin;
@@ -178,9 +191,21 @@ export function speedFor(style, d, p = 2) {
   return (lo + hi) / 2;
 }
 const HAND_Z = 0.3; // the hand is above the front of the circle
+// Estimates lateral drift (m) of a pointing throw over distance d on a terrain with lateral slope (°).
+// Because rolling friction opposes total velocity (both z and x), lateral displacement is ~0.24 * ax * tRoll².
+export function driftOf(style, d, slopeDeg, p = 3) {
+  if (!slopeDeg || style === 'tir') return 0;
+  const u = speedFor(style, d, p);
+  const { T } = arc(style, d, style === 'cochonnet' ? RC : R);
+  const rollDist = Math.max(0, d - u * T);
+  const tRoll = Math.sqrt((2 * rollDist) / GRAVEL.roll);
+  const k = style === 'cochonnet' ? GRAVEL.kC : GRAVEL.k;
+  const ax = (0.72 * G * Math.sin((slopeDeg * Math.PI) / 180)) / (1 + k);
+  return 0.24 * ax * tRoll * tRoll;
+}
 // The launch of an action, with the hand's error when rnd is given: { id, owner, style, u, up, yaw, release, p }.
-// p: the physics of the game, 2 unless an old save says 1.
-export function launchOf(action, rnd = null, scale = 1, p = 2) {
+// p: the physics of the game, 3 for new games, 2 or 1 for older saves.
+export function launchOf(action, rnd = null, scale = 1, p = 3) {
   const style = action.kind === 'cochonnet' ? 'cochonnet' : action.style;
   const dx = action.aim.x,
     dz = action.aim.z - HAND_Z;
@@ -193,19 +218,22 @@ export function launchOf(action, rnd = null, scale = 1, p = 2) {
     yaw = Math.atan2(dx, dz);
   if (rnd) {
     const tir = style === 'tir';
-    yaw += (gauss(rnd) * (tir ? HAND.tirAngle : HAND.angle) * scale * Math.PI) / 180;
-    const k = 1 + clamp(gauss(rnd), -3, 3) * (tir ? HAND.tirSpeed : HAND.speed) * scale;
+    const h = p >= 3 ? HAND3 : HAND;
+    const se = p >= 3 ? STYLE_ERR[style] ?? 1 : 1;
+    yaw += (gauss(rnd) * (tir ? h.tirAngle : h.angle * se) * scale * Math.PI) / 180;
+    const k = 1 + clamp(gauss(rnd), -3, 3) * (tir ? h.tirSpeed : h.speed * se) * scale;
     u *= k;
     vy *= k;
   }
   return { id: action.kind === 'cochonnet' ? 0 : action.id, owner: action.who ?? null, style, u, up: vy, yaw, release: LAUNCH[style].release, p };
 }
 // One throw. bodies: what lies on the terrain, [{ id, owner, x, z }] with the cochonnet id 0. rnd: the
-// gravel, or null for the intended path. Returns the bodies at rest, the events, the path of the thrown
-// body and, with record, the place of every body each 1/60 s.
-export function simulate(bodies, launch, rnd = null, record = false) {
+// gravel, or null for the intended path. terrain: { slope } in degrees (+ tilts down to the right).
+export function simulate(bodies, launch, rnd = null, record = false, terrain = null) {
   const p2 = launch.p !== 1;
   const Gr = p2 ? GRAVEL2 : GRAVEL;
+  const slopeDeg = terrain?.slope || 0;
+  const slopeAx = slopeDeg ? 0.72 * G * Math.sin((slopeDeg * Math.PI) / 180) : 0;
   const body = (b, extra) => ({ id: b.id, owner: b.owner ?? null, x: b.x, z: b.z, y: radius(b), vx: 0, vy: 0, vz: 0, qx: 0, qz: 0, air: false, landed: true, dead: false, moved: 0, next: GRAVEL.every, ...extra });
   const list = bodies.map((b) => body(b));
   const ball = body(
@@ -284,6 +312,7 @@ export function simulate(bodies, launch, rnd = null, record = false) {
             uz = sz / slip;
           b.vx -= ux * dv;
           b.vz -= uz * dv;
+          if (slopeAx) b.vx += slopeAx * DT;
           b.qx += (ux * dv) / k;
           b.qz += (uz * dv) / k;
           if (dv < GRAVEL.skid * DT) {
@@ -300,6 +329,7 @@ export function simulate(bodies, launch, rnd = null, record = false) {
             const keep = (v - loss) / v;
             b.vx *= keep;
             b.vz *= keep;
+            if (slopeAx) b.vx += (slopeAx / (1 + k)) * DT;
             b.qx = b.vx;
             b.qz = b.vz;
           }
@@ -429,7 +459,7 @@ export { gauss };
 // ---------- The rules ----------
 // A new game. He throws the cochonnet of the first mène.
 export function fresh(level = 'facile', wins = 0, seed = 1) {
-  return { v: 1, h: 2, p: 2, opponent: 2, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
+  return { v: 1, h: 3, p: 3, opponent: 3, level: GOAL[level] ? level : 'facile', wins, seed: seed >>> 0, actions: [], ack: 0 };
 }
 const levelOf = (g) => (GOAL[g.level] ? g.level : 'facile');
 // Distance from a boule to the cochonnet: from edge to edge, as a tape measures it.
@@ -512,21 +542,31 @@ export function onTerrain(m) {
 }
 // The error of a hand: his, or Marius's at the level of the game.
 // The tests can give his side the hand of a level, to pit two levels of Marius against each other.
-// With the physics of p: 2 his hand at Moyen is 0.95 (GPT-6.2 Astra), so the levels keep their order.
-export const YOUR_HAND2 = { ...YOUR_HAND, moyen: 0.95 };
-const opponentHand = (g, level) => level === 'fort' && g.opponent !== 2 ? 1.2 : LEVEL_HAND[level];
+const opponentHand = (g, level) =>
+  g.opponent === 3 && g.p === 3 ? LEVEL_HAND3[level] : level === 'fort' && g.opponent !== 2 ? 1.2 : LEVEL_HAND[level];
 export const handOf = (g, who) =>
-  who === 'you' ? (g.you ? opponentHand(g, g.you) : g.h === 2 ? (g.p === 2 ? YOUR_HAND2 : YOUR_HAND)[levelOf(g)] : HIS_HAND) : opponentHand(g, levelOf(g));
+  who === 'you'
+    ? g.you
+      ? opponentHand(g, g.you)
+      : g.h === 3
+        ? YOUR_HAND3[levelOf(g)]
+        : g.h === 2
+          ? (g.p === 2 ? YOUR_HAND2 : YOUR_HAND)[levelOf(g)]
+          : HIS_HAND
+    : opponentHand(g, levelOf(g));
 // How far his throw may stray from its target with his hand, one sigma, in metres: across the line of the
 // throw and along it, on empty gravel.
 export function spread(g, choice) {
   const k = handOf(g, 'you');
+  const p = physicsOf(g);
   const tir = choice.style === 'tir';
-  const base = launchOf({ ...choice, kind: 'boule', id: 1, who: 'you' }, null, 1, physicsOf(g));
+  const h = p >= 3 ? HAND3 : HAND;
+  const se = p >= 3 ? STYLE_ERR[choice.style] ?? 1 : 1;
+  const base = launchOf({ ...choice, kind: 'boule', id: 1, who: 'you' }, null, 1, p);
   const d = Math.hypot(choice.aim.x, choice.aim.z - HAND_Z);
-  const across = d * Math.tan(((tir ? HAND.tirAngle : HAND.angle) * k * Math.PI) / 180);
+  const across = d * Math.tan(((tir ? h.tirAngle : h.angle * se) * k * Math.PI) / 180);
   const far = (f) => simulate([], { ...base, u: base.u * f, up: base.up * f }).bodies[0];
-  const dv = (tir ? HAND.tirSpeed : HAND.speed) * k;
+  const dv = (tir ? h.tirSpeed : h.speed * se) * k;
   const a = far(1 - dv),
     b = far(1 + dv);
   return { across, along: tir ? across : Math.abs(Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z)) / 2 };
@@ -536,17 +576,18 @@ function apply(g, s, action, record = false) {
   const m = copyMene(s.mene);
   const before = s;
   const rnd = random(action.seed);
+  const terrain = terrainOf(g);
   let sim;
   if (action.kind === 'cochonnet') {
     const aim = { x: clamp(action.aim.x ?? 0, -COCHONNET_SIDE, COCHONNET_SIDE), z: clamp(action.aim.z, COCHONNET.min + 0.3, COCHONNET.max - 0.3) };
-    sim = simulate([], launchOf({ ...action, aim }, rnd, Math.min(handOf(g, action.who), 1.6), physicsOf(g)), rnd, record);
+    sim = simulate([], launchOf({ ...action, aim }, rnd, Math.min(handOf(g, action.who), 1.6), physicsOf(g)), rnd, record, terrain);
     const c = sim.bodies[0];
     // A cochonnet thrown out of the 6 to 10 m, or less than 50 cm from a board, is put back at the
     // nearest place that counts, as the umpire would place it.
     m.cochonnet = { x: clamp(c.x, -HALF + 0.5, HALF - 0.5), z: clamp(c.z, COCHONNET.min, COCHONNET.max) };
   } else {
     const id = m.boules.length + 1;
-    sim = simulate(onTerrain(m), launchOf({ ...action, id }, rnd, handOf(g, action.who), physicsOf(g)), rnd, record);
+    sim = simulate(onTerrain(m), launchOf({ ...action, id }, rnd, handOf(g, action.who), physicsOf(g)), rnd, record, terrain);
     m.left[action.who]--;
     m.last = action.who;
     const at = new Map(sim.bodies.map((b) => [b.id, b]));
@@ -620,11 +661,13 @@ export function restore(raw, seed) {
   try {
     if (raw?.v !== 1 || !Array.isArray(raw.actions) || !Number.isInteger(raw.seed)) throw 0;
     const g = { ...fresh(level, wins, raw.seed), ack: Number.isInteger(raw.ack) ? raw.ack : 0, ...(raw.reported && { reported: true }) };
-    // A save from before his hand followed the level replays with the old hand.
-    if (raw.h !== 2) delete g.h;
-    if (raw.opponent !== 2) delete g.opponent;
-    // A save from before the physics of 2026-11-28 replays with the old physics.
-    if (raw.p !== 2) delete g.p;
+    // Older saves replay with their original hand, opponent and physics versions.
+    if (raw.h === 2 || raw.h === 3) g.h = raw.h;
+    else delete g.h;
+    if (raw.opponent === 2 || raw.opponent === 3) g.opponent = raw.opponent;
+    else delete g.opponent;
+    if (raw.p === 2 || raw.p === 3) g.p = raw.p;
+    else delete g.p;
     for (const a of raw.actions) {
       const t = turn(g);
       if (!t || a?.who !== t.who || a.kind !== t.kind || !a.aim || !Number.isFinite(a.aim.z) || !Number.isFinite(a.aim.x ?? 0)) throw 0;
@@ -661,21 +704,40 @@ function value(m, me) {
   v += 0.45 * (m.left[me] - m.left[them]);
   return v;
 }
-// The cochonnet's length for Marius: anywhere from 6.5 to 9.5 m.
-function cochonnetChoice(g) {
+// The cochonnet's length for Marius: anywhere from 6.5 to 9.5 m, with lateral placement in Difficile.
+function cochonnetChoice(g, level) {
   const rnd = random(mix(g.seed ^ 0x51ed, g.actions.length));
-  return { aim: { x: 0, z: 6.5 + Math.round(rnd() * 6) / 2 } };
+  const z = 6.5 + Math.round(rnd() * 6) / 2;
+  const x = level === 'fort' ? Math.round((rnd() * 1.2 - 0.6) * 10) / 10 : 0;
+  return { aim: { x, z } };
 }
-// The intended throw of each style at the cochonnet, a few centimetres short or long.
-function pointing(m, lengths = [0]) {
+// The intended throw of each style at the cochonnet, compensating for lateral slope when terrain is given,
+// plus optional lateral curves and a defensive boule devant.
+function pointing(m, lengths = [0], terrain = null, p = 3, extras = null) {
   const c = m.cochonnet,
     from = HAND_Z,
     dist = Math.hypot(c.x, c.z - from),
     ux = c.x / dist,
-    uz = (c.z - from) / dist;
+    uz = (c.z - from) / dist,
+    px = uz,
+    pz = -ux;
+  const slope = terrain?.slope || 0;
+  const fit = (x, z) => ({ x: clamp(x, -HALF + 0.16, HALF - 0.16), z: clamp(z, 2, END - 0.3) });
   const list = [];
-  for (const style of ['roulette', 'demi', 'plombee'])
-    for (const dl of lengths) list.push({ style, aim: { x: c.x + ux * dl, z: c.z + uz * dl } });
+  for (const style of ['roulette', 'demi', 'plombee']) {
+    const comp = -driftOf(style, dist, slope, p);
+    for (const dl of lengths) list.push({ style, aim: fit(c.x + ux * dl + comp, c.z + uz * dl) });
+    if (extras && m.boules.length) {
+      for (const side of [-0.3, 0.3]) {
+        if (style === 'plombee') continue;
+        list.push({ style, aim: fit(c.x + comp + px * side, c.z + pz * side) });
+      }
+    }
+  }
+  if (extras?.defend) {
+    const comp = -driftOf('demi', Math.max(2, dist - 0.45), slope, p);
+    list.push({ style: 'demi', aim: fit(c.x - ux * 0.45 + comp, c.z - uz * 0.45) });
+  }
   return list;
 }
 // The other player's boules worth a tir: in play and within 1.2 m of the cochonnet.
@@ -685,10 +747,12 @@ function targets(m, me) {
 // Tries a throw several times with the hand of the player and returns the mean value for him.
 function judge(g, m, who, choice, samples, salt) {
   const id = m.boules.length + 1;
+  const terrain = terrainOf(g);
+  const p = physicsOf(g);
   let total = 0;
   for (let k = 0; k < samples; k++) {
     const rnd = samples > 1 ? random(mix(salt, k)) : null;
-    const sim = simulate(onTerrain(m), launchOf({ ...choice, who, kind: 'boule', id }, rnd, handOf(g, who), physicsOf(g)), rnd);
+    const sim = simulate(onTerrain(m), launchOf({ ...choice, who, kind: 'boule', id }, rnd, handOf(g, who), p), rnd, false, terrain);
     const next = copyMene(m);
     next.left[who]--;
     next.last = who;
@@ -704,10 +768,12 @@ function judge(g, m, who, choice, samples, salt) {
 }
 // The best throw for a player, by trying each choice with his own hand. Used by Difficile and the hint.
 // shoot: whether a tir is among the choices. Marius may always shoot; his panel has no « Tir » at Facile.
-function best(g, who, samples = 8, shoot = true) {
+function best(g, who, samples = 6, shoot = true) {
   const m = situation(g).mene;
   const salt = mix(g.seed ^ 0xbee5, g.actions.length);
-  const choices = [...pointing(m, [0, -0.2, 0.2]), ...(shoot ? targets(m, who) : [])];
+  const pt = point(m);
+  const defend = pt.holder === who && m.left[other(who)] > 0;
+  const choices = [...pointing(m, [0, -0.22, 0.22], terrainOf(g), physicsOf(g), { defend }), ...(shoot ? targets(m, who) : [])];
   let top = null;
   for (const [i, c] of choices.entries()) {
     const v = judge(g, m, who, c, samples, mix(salt, i));
@@ -715,24 +781,27 @@ function best(g, who, samples = 8, shoot = true) {
   }
   return top;
 }
-// A player's choice at a level. Facile points a demi-portée at the cochonnet. Moyen picks the style whose
-// intended path ends best. Difficile weighs every style a little short and long, and a tir on each boule
-// of the other near the cochonnet, by trying each one eight times with its own hand.
+// A player's choice at a level. Facile points a demi-portée straight at the cochonnet. Moyen weighs the three
+// styles with slope awareness (3 MC samples) and shoots threatening boules within 25 cm. Difficile adds
+// length & lateral offsets around blockers, defensive boules devant, and full tir evaluation.
 export function choiceFor(g, who, level) {
   const t = turn(g);
   if (!t || t.who !== who) return null;
-  if (t.kind === 'cochonnet') return cochonnetChoice(g);
+  if (t.kind === 'cochonnet') return cochonnetChoice(g, level);
   const m = situation(g).mene;
   if (level === 'facile') return pointing(m)[1];
   if (level === 'moyen') {
-    // Moyen shoots only a boule that holds the point very close when its own best is far.
     const p = point(m),
       them = other(who);
-    if (p.holder === them && p.best[them] < 0.15 && p.best[who] > 0.4 && m.left[who] >= 2)
-      return targets(m, who).find((c) => c.target === p.near[them]);
+    const salt = mix(g.seed ^ 0x41a7, g.actions.length);
+    const choices = pointing(m, [0], terrainOf(g), physicsOf(g));
+    if (p.holder === them && p.best[them] < 0.25 && p.best[who] > 0.35 && m.left[who] >= 2) {
+      const shot = targets(m, who).find((c) => c.target === p.near[them]);
+      if (shot) choices.push(shot);
+    }
     let top = null;
-    for (const c of pointing(m)) {
-      const v = judge(g, m, who, c, 1, 0);
+    for (const [i, c] of choices.entries()) {
+      const v = judge(g, m, who, c, 3, mix(salt, i));
       if (!top || v > top.value + 1e-9) top = { ...c, value: v };
     }
     return top;

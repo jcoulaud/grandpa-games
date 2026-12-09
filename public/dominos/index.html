@@ -731,7 +731,12 @@ function showHint() {
   const end = a.side === 'L' ? D.ends(G)[0] : D.ends(G)[1];
   say(two ? `Posez ${tname(a.t)} au bout du ${end} : cliquez sur le domino entouré, puis sur ce bout.` : `Posez ${tname(a.t)} : cliquez sur le domino entouré.`);
 }
-function askNewGame() { Kit.chooseLevel(level, playing(), newGame); }
+const LEVEL_NOTES = {
+  facile: 'Dominos jouables encadrés',
+  moyen: 'Sans cadre, jeu tactique',
+  fort: 'Compte les dominos et bloque',
+};
+function askNewGame() { Kit.chooseLevel(level, playing(), newGame, LEVEL_NOTES); }
 async function newGame(lv) {
   calm();
   if (lv) level = lv;

@@ -277,13 +277,25 @@ await wait(300);
 ok(await g(() => !Kit.isOpen() && G.level === 'moyen' && G.found.length === 1 && document.getElementById('level').textContent === 'Niveau moyen'), 'an old save without its level loads at the level of its size');
 
 // 13. The levels: their sizes, and the letters stay 30 px on his laptop.
-for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 11, 12]]) {
+for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 12, 14]]) {
   await page.click('#newBtn');
   await page.locator('#overBtns button', { hasText: label }).click();
   await wait(200);
   const s = await g(() => ({ size: G.size, words: document.querySelectorAll('#words li').length, f: parseFloat(getComputedStyle(document.querySelector('.cell')).fontSize) }));
   ok(s.size === size && s.words === count && s.f >= 30, `${label} has ${size} by ${size} letters of ${s.f} px and ${count} words`);
   await page.screenshot({ path: `${OUT}/mots-meles-${label.toLowerCase()}.png` });
+}
+// In Difficile, clicking a partial prefix does not reveal "Bien :" or the word name ("Presque : MOT").
+{
+  const pref = await g(() => {
+    const w = G.words.findIndex(x => x.key.length >= 6);
+    const c = MotsMeles.cells(G, w);
+    return { a: c[0], b: c[c.length - 2], name: MotsMeles.caps(G.words[w].word) };
+  });
+  await click(pref.a); await click(pref.b);
+  const m = await msg();
+  ok(!/^Bien/.test(m) && !/^Presque/.test(m) && !m.includes(pref.name) && /n'est pas un mot de la liste/.test(m), 'Difficile hides partial-word confirmation and word spoilers');
+  await click(pref.a);
 }
 // A press held on the last letter of Difficile while a new Facile grid starts: the release does nothing.
 const lastCell = await g(() => G.grid.length - 1);

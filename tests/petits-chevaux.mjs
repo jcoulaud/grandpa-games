@@ -274,6 +274,7 @@ await page.reload();
 await wait(300);
 ok(await g(() => !Kit.isOpen() && G.level === 'facile' && G.die === null), 'a broken save is refused, and a new game starts');
 await page.click('#newBtn');
+ok(await g(() => [...document.querySelectorAll('#overBtns button.choice')].map(b => b.dataset.note).join('|') === [LEVEL_NOTES.facile, LEVEL_NOTES.moyen, LEVEL_NOTES.fort].join('|')), 'the level picker shows the game-specific level notes');
 await page.getByRole('button', { name: 'Moyen', exact: true }).click();
 ok(await g(() => stats.won === 12 && GG.load('petits-chevaux').stats.won === 12), 'a broken game keeps the count of wins');
 // A level that is not a word, an undo step from another level, and a last move that took five horses.

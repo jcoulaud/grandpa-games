@@ -250,10 +250,52 @@ test('Moyen beats Facile', () => {
   console.log(`# Moyen against two Facile: wins ${(r.wins * 100).toFixed(1)} % of the manches, ${r.hi.toFixed(1)} points a manche, each Facile ${r.lo.toFixed(1)}`);
   assert.ok(r.wins > .38 && r.hi > r.lo * 1.4);
 });
+test('Difficile exact endgame finds a forced lockout and stops a leader near 100', () => {
+  // Real late endgame (19 tiles on line, 9 tiles in hands, pioche empty):
+  // All six other 0-tiles are on the line; ends are 0 (L) and 1 (R).
+  // Player 0 holds [0,1] and [1,6] (7 pips). Playing [0,1] on R closes the line to 0..0 (immediate block win!).
+  // Playing [0,1] on L (1..1) or [1,6] on R (0..6) lets an opponent play and win or take points!
+  const lockLine = [
+    [0, 0], [0, 2], [2, 2], [2, 3], [3, 0], [0, 4], [4, 4], [4, 5], [5, 0],
+    [0, 6], [6, 5], [5, 5], [5, 3], [3, 3], [3, 4], [4, 2], [2, 5], [5, 1], [1, 1],
+  ];
+  // Remaining 9 tiles: [0,1], [1,2], [1,3], [1,4], [1,6], [2,6], [3,6], [4,6], [6,6]
+  // Player 0: [0,1], [1,6] (8 pips -> 7 pips left if [0,1] played on R).
+  // Opponents: 1 has 2 tiles (min possible pips of any 2 unseen tiles is [1,2]+[1,3]=7, average ~14), 2 has 5 tiles (huge pips!).
+  // Wait: give player 0 [0,1] and [1,2] (3 pips left after [0,1] on R -> beats ANY 2-tile hand!).
+  const lockHands = [[[0, 1], [1, 2]], [[1, 3], [1, 4]], [[1, 6], [2, 6], [3, 6], [4, 6], [6, 6]]];
+  const G = {
+    ...D.newGame('fort', 11),
+    hands: lockHands.map(h => h.map(([a, b]) => T(a, b))),
+    stock: [],
+    line: lockLine.map(([a, b]) => ({ t: T(a, b), l: a, r: b })),
+    first: 0, opening: null, turn: 0, voids: [[], [], []], scores: [0, 0, 0], last: null, end: null, result: null,
+  };
+  assert.ok(D.valid(G), 'lockout test game is valid');
+  const m = D.choose(G, 'fort');
+  assert.deepEqual(m, { t: T(0, 1), side: 'R' }, 'Difficile plays [0,1] on R to lock at 0..0 and win immediately');
+
+  // Leader-stopping + void exploitation: opponent 1 is at 95 pts with 1 tile and known void in [0, 2].
+  // Playing [1,2] on R exposes 2 (opp1 is forced to pass) rather than shedding heavy [1,6] into opp1's win.
+  const G2 = {
+    ...G,
+    hands: [
+      [T(1, 2), T(1, 6)],
+      [T(6, 6)],
+      [T(0, 1), T(1, 3), T(1, 4), T(2, 6), T(3, 6), T(4, 6)],
+    ],
+    voids: [[], [0, 2], []],
+    scores: [0, 95, 0],
+  };
+  assert.ok(D.valid(G2), 'leader-stopping test game is valid');
+  const m2 = D.choose(G2, 'fort');
+  assert.equal(m2.t, T(1, 2), 'Difficile plays [1,2] into opp1\'s known void [0,2] to stop opp1 at 95 pts');
+});
+
 test('Difficile beats Moyen', () => {
   const r = duel('fort', 'moyen', 450);
   console.log(`# Difficile against two Moyen: wins ${(r.wins * 100).toFixed(1)} % of the manches, ${r.hi.toFixed(1)} points a manche, each Moyen ${r.lo.toFixed(1)}`);
-  assert.ok(r.wins > .40 && r.hi > r.lo * 1.6);
+  assert.ok(r.wins > .41 && r.hi > r.lo * 1.75);
 });
 test('whole games: each level wins more games to 100 points than one in three', () => {
   for (const [hi, lo, n] of [['moyen', 'facile', 300], ['fort', 'moyen', 90]]) {

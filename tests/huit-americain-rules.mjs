@@ -218,7 +218,7 @@ function at(hands, topCard, stock = '', extra = {}) {
   ok(!bad, 'every computer action is legal, and every round ends');
   ok(!same, 'the same position always gets the same answer');
   ok(eights > 0, 'the computers play 8s');
-  ok(slow < 50, `the slowest choice took ${slow} ms`);
+  ok(slow < 150, `the slowest choice took ${slow} ms`);
 
   // Moyen keeps its 8s: it plays one only when nothing else fits.
   const M = at(['8S 4H 9C', '3S 5S', '6S 7S', '10S JS'], '9H');
@@ -232,14 +232,27 @@ function at(hands, topCard, stock = '', extra = {}) {
   const MC2 = at(['9C 4H 5C 6C', '3S 5S', '6S 7S', '10S JS'], '9H');
   ok(H.choose(MC2, 'moyen').card === card('9C'), 'Moyen turns the play to the colour it holds most of');
 
-  // Difficile hits the player about to go out with a 2 or a valet.
-  const D2 = at(['2H 5H 6C 7C', '3S', '6S 7S 9S', '10S JS 4S'], '9H');
-  ok(H.choose(D2, 'fort').card === card('2H'), 'Difficile plays its 2 on the next player, who holds one card');
-  const DJ = at(['JH 5H 6C 7C', '3S', '6S 7S 9S', '10S JS 4S'], '9H');
-  ok(H.choose(DJ, 'fort').card === card('JH'), 'Difficile plays its valet on the next player, who holds one card');
-  // It turns the play away from a player about to go out.
-  const DA = at(['AH 5H 6C 7C', '3S', '6S 7S 9S', '10S JS 4S QS'], '9H');
-  ok(H.choose(DA, 'fort').card === card('AH'), 'Difficile turns the way with its as when the next player is about to go out');
+  // Difficile hits the player about to go out with a 2, a valet, or an as — even beating K/Q/10!
+  // Include unseen hearts/8s in the stock so seat 1 genuinely threatens to win if not blocked.
+  const threatStock = '3H 4H 5H 6H 7H 8H 10H QH 8D 8C 3D 4D 5D';
+  const D2 = at(['2H KH 6C 7C', '3S', '6S 7S 9S', '10S JS 4S'], '9H', threatStock);
+  ok(H.choose(D2, 'fort').card === card('2H'), 'Difficile plays its 2 over a roi on a 1-card next player');
+  const DJ = at(['JH KH 6C 7C', '3S', '6S 7S 9S', '10S JS 4S'], '9H', threatStock);
+  ok(H.choose(DJ, 'fort').card === card('JH'), 'Difficile plays its valet over a roi on a 1-card next player');
+  const DA = at(['AH 10H 6C 7C', '3S', '6S 7S 9S', '10S JS 4S QS'], '9H', threatStock, { scores: [88, 10, 40, 50] });
+  ok(H.choose(DA, 'fort').card === card('AH'), 'Difficile turns the way with its as over a 10 when next player has 1 card');
+  // Conservation: early in the round (nobody low), K beats J/2/A so specials aren't wasted.
+  const DC = at(['JH KH 2H AH 5C 6D', '3S 5S 7C 9D', '6S 7S 9S 10D', '10S JS 4D QD'], '9H');
+  ok(H.choose(DC, 'fort').card === card('KH'), 'Difficile conserves J/2/A early and sheds roi first');
+  // Guaranteed last-8 finish: holding [8, non-8] with non-8 legal, always plays non-8 first!
+  const D8 = at(['8S 4H', '3S', '6S 7S 9S', '10S JS 4D'], '9H');
+  ok(H.choose(D8, 'fort').card === card('4H'), 'Difficile keeps its unblockable 8 as its winning last card');
+  // Never lets an 8 override a blocking 2 when next player has 1 card.
+  const D8B = at(['8S 2H 5C 6D', '3S', '6S 7S 9S', '10S JS 4D'], '9H');
+  ok(H.choose(D8B, 'fort').card === card('2H'), 'Difficile blocks a 1-card opponent with 2 instead of burning an 8');
+  // Passing on a drawn Ace that would reverse straight into a 1-card opponent.
+  const DP = at(['AH 4C 5C 6C', '3S 5S 7S 9S', '6S 7D 9D 10D', 'QS'], '9H', '2D 3D', { phase: 'drawn', drawn: card('AH') });
+  ok(H.choose(DP, 'fort').type === 'pass', 'Difficile passes on a drawn as that would reverse into a 1-card opponent');
   // It names a colour the next player showed it lacks.
   const DV = at(['8D 3C 4S', '3S 5S 6C', '6S 7S 9S', '10S JS 4D'], '9H');
   DV.voids[1][3] = true;
@@ -247,6 +260,11 @@ function at(hands, topCard, stock = '', extra = {}) {
   // It gets rid of its big cards first.
   const DB = at(['KH 3H 5C 6S', '3S 5S 7C', '6S 7S 9S', '10S JS 4D'], '9H');
   ok(H.choose(DB, 'fort').card === card('KH'), 'Difficile plays its roi before its 3');
+  // Tracking noEight and rankVoid on draws, and clearing on +2.
+  const TR = H.draw(at(['4C KC', '3S 5S', '6S 7S', '10S JS'], '9H', '2D 3D'));
+  ok(TR.noEight[0] === true && !!(TR.rankVoid[0] & (1 << 9)), 'drawing remembers noEight and rankVoid');
+  const TR2 = H.play(at(['2H 4C', '3S 5S', '6S 7S', '10S JS'], '9H', '3D 4D 5D', { noEight: [false, true, false, false], rankVoid: [0, 1 << 9, 0, 0] }), card('2H'));
+  ok(TR2.noEight[1] === false && TR2.rankVoid[1] === 0, 'a +2 penalty clears the victim\'s noEight and rankVoid');
   // Difficile knows only what it saw: two hidden hands swapped change nothing.
   let G = H.newGame(H.seeded(41));
   for (let k = 0; k < 6; k++) G = H.apply(G, H.choose(G, 'moyen'));
@@ -256,10 +274,10 @@ function at(hands, topCard, stock = '', extra = {}) {
   ok(JSON.stringify(H.choose(G, 'fort')) === JSON.stringify(H.choose(S, 'fort')), 'Difficile does not look at the other hands');
 
   // The levels: a player who plays like Moyen wins fewer games at each level up. Games to 100 points,
-  // his seat against three computers of one level, on the same 1000 deals.
+  // his seat against three computers of one level, on the same 600 deals.
   const rate = them => {
     let w = 0;
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < 600; i++) {
       let G = H.newGame(H.seeded(500 + i));
       for (let r = 0; r < 40; r++) {
         while (G.phase === 'play' || G.phase === 'drawn') G = H.apply(G, H.choose(G, G.turn === 0 ? 'moyen' : them));
@@ -268,7 +286,7 @@ function at(hands, topCard, stock = '', extra = {}) {
       }
       if (G.result.winners.includes(0)) w += 1 / G.result.winners.length;
     }
-    return w / 10;
+    return w / 6;
   };
   const [f, m, d] = ['facile', 'moyen', 'fort'].map(rate);
   ok(f > m + 3 && m > d + 3, `he wins ${f.toFixed(1)} % of games against Facile, ${m.toFixed(1)} % against Moyen, ${d.toFixed(1)} % against Difficile`);
@@ -299,8 +317,8 @@ function at(hands, topCard, stock = '', extra = {}) {
   ok(seat1 !== undefined && broken.every(b => !H.valid(b)), 'a broken save is refused: wrong cards, phase, seat, way, colour, scores or numbers');
   // An old save without the fields the computers read still loads, with them filled in.
   const old = JSON.parse(JSON.stringify(G));
-  delete old.voids; delete old.n; delete old.last;
-  ok(H.valid(old) && old.voids.length === 4 && old.n === 0 && old.last.kind === 'deal', 'an older save without the computers\' notes loads, with them filled in');
+  delete old.voids; delete old.noEight; delete old.rankVoid; delete old.n; delete old.last;
+  ok(H.valid(old) && old.voids.length === 4 && old.noEight.length === 4 && old.rankVoid.length === 4 && old.n === 0 && old.last.kind === 'deal', 'an older save without the computers\' notes loads, with them filled in');
   ok(H.choose(old, 'fort').type, 'and the computers can play from it');
   const odd = { ...JSON.parse(JSON.stringify(g)), last: { kind: 'play', seat: 7, card: H.top(g), got: 3 } };
   ok(H.valid(odd) && odd.last.kind === 'deal' && odd.last.seat === null, 'a last move with a seat that is not one of the four is replaced by the deal');

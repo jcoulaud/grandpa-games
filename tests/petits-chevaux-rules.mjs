@@ -180,6 +180,18 @@ const movers = G => P.moves(G).map(m => m.horse).sort().join();
   // Difficile leaves a horse in danger less often than it gets one out of reach.
   const D = at(H([20, 2], [redAt(18), -1]), 0, 5);
   ok(P.risk(D.horses, 0, 20) > 0 && P.choose(D, 'fort') === 0, 'Difficile moves the horse under threat away');
+  // 6 + d chained capture risk: 7..12 squares behind on track, and 1..6 ahead of a stable's start square.
+  const rChain = P.risk(H([25, -1], [redAt(16), -1]), 0, 25);
+  ok(Math.abs(rChain - 1 / 36) < 1e-9, 'risk includes 6+d chained track threat (1/36): ' + rChain);
+  const blueAheadOfRedStart = (P.START[1] + 3 - P.START[0] + 56) % 56;
+  const rStableChain = P.risk(H([blueAheadOfRedStart, -1], [-1, -1]), 0, blueAheadOfRedStart);
+  ok(Math.abs(rStableChain - 1 / 36) < 1e-9, 'risk includes 6+d stable-exit threat (1/36): ' + rStableChain);
+  // Exact DP mean & variance for solitaire endgame states.
+  ok(Math.abs(P.TURNS_LEFT[62][61] - 6) < 1e-9 && Math.abs(P.TURNS_VAR[62][61] - 30) < 1e-9, 'DP mean and variance match Geometric(1/6) on step 5');
+  ok(Math.abs(P.TURNS_LEFT[62][60] - 11) < 1e-9 && Math.abs(P.TURNS_VAR[62][60] - 50) < 1e-9, 'DP mean and variance match step 4 + step 5');
+  // Difficile avoids stacking both own horses onto a threatened square (double-capture disaster).
+  const S2 = at(H([30, 26], [redAt(27), -1]), 0, 4);
+  ok(P.choose(S2, 'fort') === 0, 'Difficile escapes rather than stacking both horses under threat');
   // Moyen, with nothing to take, moves its front horse.
   ok(P.choose(at(H(STABLE, [30, 10], [-1, -1], [-1, -1]), 1, 2), 'moyen') === 0, 'Moyen moves its front horse');
 }
@@ -203,7 +215,7 @@ const share = (a, b, n) => {
 // above one half.
 const moyen = share('moyen', 'facile', 2000), fort = share('fort', 'moyen', 2000);
 ok(moyen > .56, `Moyen wins ${(moyen * 100).toFixed(1)} % of the games against Facile`);
-ok(fort > .53, `Difficile wins ${(fort * 100).toFixed(1)} % of the games against Moyen`);
+ok(fort > .56, `Difficile wins ${(fort * 100).toFixed(1)} % of the games against Moyen`);
 
 // 11. Saves: a whole game reads back; a broken or impossible one does not.
 {

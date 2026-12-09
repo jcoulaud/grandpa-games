@@ -852,12 +852,12 @@ export function createScene(canvas) {
     ballShadow.visible = z <= deckEnd && !gutter && y > 0;
     ballShadow.position.copy(v(x, 0.002, z));
   }
-  function aim(list, shot, lvl) {
+  function aim(list, shot, lvl, lane = null) {
     active = false;
     level = lvl;
     cameraAt(aimEye, aimLook);
     showPins(list);
-    const path = trajectory(shot, lvl);
+    const path = trajectory(shot, lvl, length, true, null, lane);
     setBall(path[0].x, 0);
     shell.rotation.set(0, 0, 0);
     sweep.visible = table.visible = false;
@@ -873,8 +873,8 @@ export function createScene(canvas) {
     // In Facile the band runs into the middle of the ring; elsewhere it fades out at the cut.
     drawPath(path, radius, Math.min(cut, targetZ), cut);
     pathLine.visible = true;
-    // A ball that drops into the gutter first has no target.
-    target.visible = arrival(path) !== null;
+    // Hide the pin-end yellow arrival ring in Difficile so the player reads the hook and oil.
+    target.visible = lvl !== 'fort' && arrival(path) !== null;
     target.position.copy(v(xAt(targetZ), 0, targetZ));
     invalidate();
   }

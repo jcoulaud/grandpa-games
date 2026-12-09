@@ -72,11 +72,14 @@ function render() {
     e.setAttribute('aria-label', `Ligne ${r}, colonne ${k} : ${boom ? 'mine' : c === 'f' ? 'drapeau' : c === 'o' ? (n ? n + (n === 1 ? ' mine autour' : ' mines autour') : 'vide') : marked === 'safe' ? 'fermée, sûre' : marked === 'danger' ? 'fermée, mine repérée' : 'fermée'}`);
   }
   Kit.showWins(stats.won);
-  $('undoBtn').disabled = !undo.length;
-  $('undoBtn').dataset.why = "Il n'y a pas encore de coup à annuler.";
+  $('undoBtn').disabled = !canUndo();
+  $('undoBtn').dataset.why = G.result === 'lost' && G.level === 'fort'
+    ? 'Au niveau difficile, une mine met fin à la partie : cliquez sur « Nouvelle partie ».'
+    : "Il n'y a pas encore de coup à annuler.";
   $('hintBtn').disabled = !!G.result;
   $('flagBtn').disabled = !!G.result;
   $('hintBtn').dataset.why = $('flagBtn').dataset.why = G.result === 'won' ? 'La partie est gagnée : cliquez sur « Nouvelle partie ».'
+    : G.level === 'fort' ? 'Une mine a sauté : cliquez sur « Nouvelle partie ».'
     : 'Une mine a sauté : cliquez sur « Annuler le dernier coup » pour reprendre.';
 }
 function shake(i) {
