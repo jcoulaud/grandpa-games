@@ -669,7 +669,8 @@ function build() {
 function layout() {
   const n = G.size, W = table.clientWidth, H = table.clientHeight;
   const phone = innerWidth < 700;
-  const low = !phone && H < 370;
+  // Use the compact margins with the compact toolbar too, so zooming in leaves room for 13 rows.
+  const low = !phone && (H < 370 || (n === 13 && document.documentElement.classList.contains('low')));
   const frame = low ? 10 : 16;
   const pad = phone ? 10 : low ? 5 : Math.round(Math.max(10, Math.min(22, H * .025)));
   const gap = phone ? 14 : low ? 16 : Math.round(Math.max(18, Math.min(40, W * .025)));
@@ -694,9 +695,16 @@ function layout() {
     sheet.style.setProperty('--lf', best.lf + 'px');
     wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / best.cols)));
   }
-  // Letters large in their squares: 30 px at least while the squares allow it. Not rounded down, so
-  // "Agrandir" never makes them smaller on the screen.
-  const f = Math.min(cell * .9, Math.max(30, cell * .62));
+  let f = Math.min(cell * .9, Math.max(30, cell * .62));
+  if (n === 13) {
+    // At 130% on the laptop a square is 24 CSS pixels. Use up to 97% for a 30 px letter.
+    // Keep the target in screen pixels so changes in margins and whole-cell rounding at
+    // intermediate zoom steps do not enlarge the letters beyond what fits at higher zoom.
+    const z = Zoom.z();
+    const target = Math.max(30 * z, innerHeight / 30);
+    const limit = Math.max(20, Math.floor(innerHeight * .045));
+    f = Math.min(cell * .97, phone ? 30 : Math.min(target, limit) / z);
+  }
   sheet.style.setProperty('--c', cell + 'px');
   sheet.style.setProperty('--f', f + 'px');
   sheet.style.setProperty('--h', Math.round(cell * .8) + 'px');

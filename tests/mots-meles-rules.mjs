@@ -66,16 +66,29 @@ for (const [level, L] of Object.entries(M.LEVELS)) {
 {
   const backwards = level => { let n = 0; for (let s = 1; s <= 100; s++) for (const w of M.newGame(level, s).words) if (w.dc < 0 || (w.dc === 0 && w.dr < 0)) n++; return n; };
   ok(backwards('facile') === 0 && backwards('moyen') === 0, 'Facile and Moyen have no word written backwards');
-  ok(Array.from({ length: 100 }, (_, i) => M.newGame('fort', i + 1)).every(G =>
-    G.words.filter(w => w.dc < 0 || (w.dc === 0 && w.dr < 0)).length >= 6),
-    'every difficult grid has at least six words written backwards');
-  ok(Array.from({ length: 100 }, (_, i) => M.newGame('fort', i + 1)).every(G => {
+  let layouts = 0, falseStarts = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const G = M.newGame('fort', seed);
+    const back = G.words.filter(w => w.dc < 0 || (w.dc === 0 && w.dr < 0)).length;
     const diag = G.words.filter(w => w.dr !== 0 && w.dc !== 0).length;
     const revDiag = G.words.filter(w => w.dr !== 0 && w.dc < 0).length;
+    const easy = G.words.filter(w => (w.dr === 0 && w.dc === 1) || (w.dr === 1 && w.dc === 0)).length;
     const seen = new Set(); let shared = 0;
     for (let k = 0; k < G.words.length; k++) for (const c of M.cells(G, k)) { if (seen.has(c)) shared++; else seen.add(c); }
-    return diag >= 4 && revDiag >= 2 && shared >= 4;
-  }), 'every difficult grid has at least four diagonals (two backwards) and four crossings');
+    if (back >= 8 && diag >= 7 && revDiag >= 4 && easy <= 2 && shared >= 4) layouts++;
+    // Count each word once, and only if the whole word could fit from a different starting square.
+    for (const w of G.words) {
+      const starts = M.occurrences(G.grid, G.size, w.key.slice(0, 3));
+      if (starts.some(([a, b]) => {
+        if (a === at(G, w.r, w.c)) return false;
+        const end = a + (b - a) * (w.key.length - 1);
+        const col = a % G.size + (b % G.size - a % G.size) * (w.key.length - 1);
+        return end >= 0 && end < G.grid.length && col >= 0 && col < G.size;
+      })) falseStarts++;
+    }
+  }
+  ok(layouts === 100, 'Difficile has eight backwards, seven diagonals (four backwards), four crossings and at most two right or down');
+  ok(falseStarts >= 1000, 'Difficile has a plausible false start for at least ten words on average', falseStarts / 100);
   let diag = 0;
   for (let s = 1; s <= 100; s++) for (const w of M.newGame('facile', s).words) if (w.dr && w.dc) diag++;
   ok(diag === 0, 'Facile has no diagonal');
@@ -192,19 +205,19 @@ for (const [level, L] of Object.entries(M.LEVELS)) {
   ok(copy && !M.valid(copy), 'a save with a second copy of a word is refused');
 }
 
-// Old Difficile grids (13 by 13 and 11 by 11 with 12 words) still load; new ones are 12 by 12 with 14 words.
+// All three previous Difficile formats still load.
 {
   const F = M.LEVELS.fort, sizes = F.sizes, words = F.words;
-  for (const oldSize of [13, 11]) {
-    F.sizes = [oldSize]; F.words = 12;
+  for (const [oldSize, count] of [[13, 12], [11, 12], [12, 14]]) {
+    F.sizes = [oldSize]; F.words = count;
     const old = M.newGame('fort', 31);
     F.sizes = sizes; F.words = words;
-    ok(old.size === oldSize && old.words.length === 12 && M.valid(old), `an old ${oldSize} by ${oldSize} Difficile grid still loads`);
+    ok(old.size === oldSize && old.words.length === count && M.valid(old), `an old ${oldSize} by ${oldSize} Difficile grid still loads`);
     const { level, ...noLevel } = old;
     ok(M.withLevel(noLevel).level === 'fort', `an old ${oldSize} by ${oldSize} grid without its level is a Difficile grid`);
   }
   const fresh = M.newGame('fort', 31);
-  ok(fresh.size === 12 && fresh.words.length === 14, 'a new Difficile grid is 12 by 12 with 14 words');
+  ok(fresh.size === 13 && fresh.words.length === 14, 'a new Difficile grid is 13 by 13 with 14 words');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

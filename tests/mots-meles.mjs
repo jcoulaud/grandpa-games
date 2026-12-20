@@ -277,7 +277,7 @@ await wait(300);
 ok(await g(() => !Kit.isOpen() && G.level === 'moyen' && G.found.length === 1 && document.getElementById('level').textContent === 'Niveau moyen'), 'an old save without its level loads at the level of its size');
 
 // 13. The levels: their sizes, and the letters stay 30 px on his laptop.
-for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 12, 14]]) {
+for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 13, 14]]) {
   await page.click('#newBtn');
   await page.locator('#overBtns button', { hasText: label }).click();
   await wait(200);
@@ -393,7 +393,8 @@ for (const [w, h, z] of WINDOWS) {
     }, phone);
     const good = r.wide && r.fits && r.dropOk && r.listApart && !r.small.length && !r.cut.length && !r.lowButton && !r.overlap && r.msg && r.f >= 20;
     ok(good, `${tag} ${label}: fits, letters ${r.f} px` + (good ? '' : ' ' + JSON.stringify(r)));
-    if (w === 1366) (laptop[label] ??= {})[z] = r.f * z;
+    // Computed CSS rounds 30 / 1.3 to 23.0769, or 29.99997 screen pixels.
+    if (w === 1366) (laptop[label] ??= {})[z] = +(r.f * z).toFixed(2);
     await p.screenshot({ path: `${OUT}/mots-meles-${w}x${h}-${z}-${label.toLowerCase()}.png` });
   }
   // The dialogs fit in the window.
@@ -404,6 +405,25 @@ for (const [w, h, z] of WINDOWS) {
 
 for (const [label, at] of Object.entries(laptop))
   ok(at[1] >= 30 && at[1.3] >= at[1], `${label} on his laptop: letters of ${at[1].toFixed(1)} px at 100 % and ${at[1.3].toFixed(1)} px at 130 % of the screen`);
+
+// Check every zoom step, including the switch to compact margins between steps.
+for (const [width, height] of [[1366, 680], [1600, 696], [1600, 775], [1920, 1000], [1280, 620], [1093, 530]]) {
+  const p = await browser.newPage({ viewport: { width, height } });
+  await p.addInitScript(() => localStorage.setItem('gg:size', '0.8'));
+  await p.goto(URL);
+  await p.evaluate(() => newGame('fort'));
+  const larger = p.getByRole('button', { name: 'Agrandir', exact: true });
+  const sizes = [];
+  for (;;) {
+    const px = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.cell')).fontSize) * Zoom.z());
+    sizes.push(+px.toFixed(2));
+    if (await larger.isDisabled()) break;
+    await larger.click();
+  }
+  ok(sizes.length > 1 && sizes.every((s, i) => !i || s >= sizes[i - 1]),
+    `Difficile at ${width}x${height}: Agrandir never shrinks the letters (${sizes.join(', ')} px)`);
+  await p.close();
+}
 
 // 14b. Slips found in the second review.
 {
