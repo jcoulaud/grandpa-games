@@ -133,3 +133,7 @@ html.low .gf { --s: 46px; }
 @keyframes quake { 15% { translate: -9px 4px; } 30% { translate: 8px -5px; } 45% { translate: -6px -3px; }
   60% { translate: 5px 4px; } 75% { translate: -3px 2px; } }
 @media (prefers-reduced-motion: reduce) { .c.hint::after, .c.shake { animation: none; } }
+
+/* Keep the count on the mode button as the tall board scrolls. */
+#flagCount, .phone-ui #flags, .phone-ui #bar #flagBtn svg { display: none; }
+.phone-ui #flagCount { display: block; font-size: 13px; font-variant-numeric: tabular-nums; }

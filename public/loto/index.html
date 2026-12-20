@@ -232,7 +232,7 @@
   html.low .lg-pic { --cell: 38px; padding: 10px; gap: 10px 18px; margin-bottom: 8px; }
   html.low .lg-lot svg { width: 46px; height: 46px; }
   html.low .lg-steps .step .word { display: none; }
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     .lg-pic { --cell: 30px; padding: 10px 6px; gap: 10px; }
     .lg-lots { gap: 8px; }
     .lg-lot { padding: 6px; font-size: 16px; }
@@ -277,7 +277,7 @@
   #side.tight #boardBox { padding: 7px; }
 
   /* A phone: one column that scrolls: the caller, the neighbours, the cartons, the board and the lots. */
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     #table { display: flex; flex-direction: column; overflow-y: auto; touch-action: pan-y; padding: 10px 8px 16px; gap: 12px; }
     #caller { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "pot draw" "goal goal"; gap: 8px 10px; }
     #pot { grid-area: pot; flex-direction: column; padding: 6px; gap: 2px; }
@@ -311,6 +311,30 @@
     #prize.on { animation: none; }
     .seat { transition: none; }
   }
+
+  .phone-ui #table { align-items: stretch; padding-top: 0; scroll-padding-top: 130px; }
+  .phone-ui #table > * { flex: none; }
+  .phone-ui #caller {
+    position: sticky; top: 0; z-index: 6; grid-template-areas: "pot draw" "pot goal";
+    grid-template-columns: min(30%, 115px) 1fr; gap: 6px 8px; padding: 4px 0 8px; background: var(--felt);
+  }
+  .phone-ui #ball { width: 64px; height: 64px; }
+  .phone-ui #callName { flex: none; }
+  .phone-ui #callName i { display: none; }
+  .phone-ui #goal { padding: 0; }
+  .phone-ui #callBtn, .phone-ui #drawBtn { min-height: 46px; font-size: 17px; padding: 3px; }
+  .phone-ui #callBtn b { font-size: 17px; }
+  .phone-ui #callBtn span { font-size: 13px; white-space: normal; }
+  .phone-ui #steps { padding: 8px; background: #fff9ec; border-radius: 12px; }
+  .phone-ui .carton .stub i { font-size: 13px; letter-spacing: 0; }
+  @media (min-width: 560px) and (max-height: 500px) {
+    .phone-ui #caller { grid-template-areas: "pot draw goal"; grid-template-columns: auto 1fr 1fr; }
+    .phone-ui #pot { padding: 0; }
+    .phone-ui #ball { width: 46px; height: 46px; }
+    .phone-ui #callName { display: none; }
+    .phone-ui #table { scroll-padding-top: 64px; }
+  }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -398,6 +422,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -885,7 +911,12 @@ const table = $('table');
 function layout() {
   if (!G) return;
   const root = document.documentElement.style, n = G.covered.length;
-  if (innerWidth < 700) {
+  const steps = $('steps');
+  if (document.documentElement.classList.contains('phone-ui')) {
+    if (steps.parentElement !== table) table.append(steps);
+    table.classList.remove('low');
+    $('goal').classList.remove('tight');
+    $('side').classList.remove('tight');
     const W = table.clientWidth - 16 - 8 - 16, showBadges = G.level !== 'fort';
     root.setProperty('--k', '1'); root.setProperty('--left', 'auto');
     const cell = Math.floor(Math.min(44, W / (showBadges ? 10.7 : 9.8)));
@@ -899,6 +930,7 @@ function layout() {
     if (G) renderBadges();
     return;
   }
+  if (steps.parentElement !== $('goal')) $('goal').prepend(steps);
   const W = table.clientWidth, H = table.clientHeight;
   const k = Math.max(1, Math.min(1.35, W / 1366, H / 470));
   root.setProperty('--k', k.toFixed(3));

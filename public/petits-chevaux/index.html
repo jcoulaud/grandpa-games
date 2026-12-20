@@ -251,6 +251,21 @@
     *, *::before, *::after { transition: none !important; animation: none !important; }
     .burst, .trail, .confetti, .winner-shoe { display: none; }
   }
+
+  .phone-ui #table { gap: 8px; padding: 4px 6px 8px; }
+  .phone-ui #table #side { gap: 8px; }
+  .phone-ui #table.col #side { width: min(100%, 400px); }
+  .phone-ui #table.col #act { flex: 1; min-width: 0; }
+  .phone-ui #table #dieBox { padding: 6px 10px 12px; }
+  .phone-ui #table #dieWho { margin: 0 0 3px; font-size: 15px; min-height: 24px; padding: 1px 6px; }
+  .phone-ui #dieWho svg { width: 21px; height: 21px; }
+  .phone-ui #dieBox .six { font-size: 13px; padding: 1px 6px; bottom: -9px; }
+  .phone-ui #table #side #die { width: 56px; height: 56px; }
+  .phone-ui #table #rollBtn, .phone-ui #pick button { min-height: 46px; font-size: 16px; padding: 5px; }
+  .phone-ui #table #todo { font-size: 15px; }
+  .phone-ui #pick, .phone-ui #act { gap: 5px; }
+  .phone-ui #table:not(.col) #side { width: 260px; }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -341,6 +356,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -1152,19 +1169,19 @@ function drawMarks(list) {
 const table = $('table');
 function layout() {
   const root = document.documentElement.style;
-  const phone = innerWidth < 700;
+  const phone = document.documentElement.classList.contains('phone-ui');
   const W = table.clientWidth, H = table.clientHeight;
   const k = phone ? 1 : Math.max(1, Math.min(1.35, W / 1366, H / 470));
   root.setProperty('--k', k.toFixed(3));
   // The board and its frame take 15.84 squares.
-  const sideW = (290 + 34) * k + 40;
+  const sideW = phone ? 284 : (290 + 34) * k + 40;
   const byRow = Math.min((H - 12) / 15.84, (W - sideW) / 15.84, 62);
-  const byCol = phone ? Math.min((W - 16) / 15.84, 40) : Math.min((W - 24) / 15.84, (H - 150) / 15.84, 62);
-  const row = !phone && byRow >= byCol * .92;
+  const byCol = phone ? Math.min((W - 16) / 15.84, (H - 136) / 15.84, 40) : Math.min((W - 24) / 15.84, (H - 150) / 15.84, 62);
+  const row = phone ? W >= 550 && W > H : byRow >= byCol * .92;
   table.classList.toggle('col', !row);
   table.classList.toggle('low', row && H < 440 * k);
   const cell = row ? byRow : byCol;
-  root.setProperty('--cell', Math.max(16, Math.floor(cell)) + 'px');
+  root.setProperty('--cell', Math.max(phone ? 12 : 16, Math.floor(cell)) + 'px');
 }
 
 /* ---------- The rules guide ----------
@@ -1296,6 +1313,7 @@ $('hintBtn').onclick = showHint;
 $('helpBtn').onclick = () => Kit.openHelp();
 $('newBtn').onclick = askNewGame;
 addEventListener('click', e => {
+  if (e.target.closest('#help')) return; // Each tap can turn a page of the guide.
   if (e.detail > 1) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 addEventListener('keydown', e => {

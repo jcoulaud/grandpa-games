@@ -152,39 +152,6 @@ html.low .bw-pins {width:130px}
 #confetti i {position:absolute;width:8px;height:14px;top:-5%;background:#ffc83d;animation:fall 1.6s ease-in both}
 #confetti i:nth-child(odd){background:#c6374a}
 @keyframes fall {to{top:105%;transform:translateX(45px) rotate(285deg)}}
-@media(max-width:699px){
- #table {grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;gap:5px;margin:0 5px 5px;font-size:14px}
- #card {grid-row:auto;grid-template-columns:1fr auto;align-items:center;gap:2px 5px;padding:2px 7px;border-top-width:3px}
- #heading {align-self:end} #stats {align-self:start}
- #pins {grid-column:2;grid-row:1/span 2}
- #card,#strip,#stage,#console {grid-column:1;grid-row:auto}
- #console {display:grid;grid-template-columns:minmax(0,1fr) 124px;gap:4px 8px;padding:5px 6px 8px}
- #say {padding:5px}
- #bar,#bar.fit-tiny {padding-block:3px;gap:4px}
- #msg,#msg.long {font-size:16px;line-height:1.15;min-height:66px;height:auto;padding-block:3px}
- #heading {gap:2px} #tour {font-size:16px}
- #stats b {font-size:24px}
- #console h2 {display:none}
- #console .start,#console .direction,#console .curve {grid-column:1/-1;display:grid;grid-template-columns:95px 1fr;align-items:center}
- #console .curve {grid-template-columns:75px 1fr}
- #console .force {display:flex;align-items:center;gap:3px}
- #console .force .keys {flex:1}
- #console .force h3 {font-size:20px}
- #console #shoot {margin:0;align-self:center}
- #console #curveLeft,#console #curveRight {font-size:30px}
- #console button {font-size:20px}
- #console #meter {white-space:nowrap}
-
- .controls h3 {margin:0 0 2px;font-size:20px}
- #console button {padding:2px}
- .keys {gap:3px}
- #console :is(.force,.direction,.curve,.start) button {flex-basis:44px}
- #console .force h3 {margin:0}
- /* The plan is a display, not a target, so its pins can shrink on a phone. */
- .pin {width:30px;height:30px;font-size:15px}
- #strip {font-size:13px}
- #oilBadge {font-size:14px;line-height:20px;padding:0 7px}
-}
 @media(min-width:700px) {
  html.short:not(.low) #console {gap:6px;padding:8px 12px}
  html.short:not(.low) #card {gap:6px;padding-block:10px}
@@ -199,19 +166,95 @@ html.low .bw-pins {width:130px}
  html:not(.short) .controls h3 {margin:0}
  html:not(.short) #console #shoot {margin:0;min-height:50px}
 }
-@media(max-width:699px) and (min-height:661px) {
- #table {grid-template-columns:minmax(0,1fr) 186px;grid-template-rows:minmax(0,1fr) auto auto}
- #stage {grid-column:1;grid-row:1/span 2}
- #card {grid-column:2;grid-row:1;grid-template-columns:1fr;padding:3px 4px;gap:0}
- #pins {grid-column:1;grid-row:auto}
- #stats {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 4px;padding:2px}
- #stats>span:last-child {grid-column:1/-1;line-height:1.1}
- #stats #toGoal {display:none}
- #stats #goal {font-size:18px}
- #stats #score {line-height:1}
- #strip {grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
- #strip .frame:last-child {display:none}
- #console {grid-column:1/-1;grid-row:3}
+/* A phone (lib/zoom.js sets .phone-ui). The lane takes the room first. « #table » in each rule outranks the rules
+   of a short window, which a phone also is. */
+#fineBtn,#sheetBtn {display:none}
+.tight,.phone-ui .wide {display:none} .phone-ui .tight {display:inline}
+.phone-ui #table {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:5px;margin:0 5px 5px;font-size:14px}
+.phone-ui #table #card,.phone-ui #table #strip,.phone-ui #table #stage,.phone-ui #table #console {grid-column:1;grid-row:auto}
+.phone-ui #table #console {display:grid;grid-template-columns:minmax(0,1fr) 124px;gap:4px 8px;padding:5px 6px 8px;container-type:normal}
+.phone-ui #table #console h2 {display:none}
+.phone-ui #table #console .controls {grid-column:1/-1;display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center}
+.phone-ui #table #console .controls.force {grid-column:1;grid-template-columns:50px minmax(0,1fr)}
+.phone-ui #table #console .controls h3 {margin:0;font-size:16px;line-height:1}
+.phone-ui #table .keys {gap:4px}
+.phone-ui #table #console button {min-height:46px;padding:2px;font-size:17px}
+.phone-ui #table #console .keys button {flex:0 0 46px;font-size:26px}
+.phone-ui #table #console #shoot {min-height:48px;margin:0}
+.phone-ui #table :is(#laneBar,#startBar,#segments i,#curveSegments i) {height:11px}
+.phone-ui #table #meter {white-space:nowrap}
+.phone-ui #table #curveLabel {font-size:14px;line-height:1;min-height:0}
+.phone-ui #table #card {display:flex;align-items:center;gap:6px;padding:3px 5px 3px 8px;border-top-width:3px}
+.phone-ui #table #heading {gap:2px;text-align:left} .phone-ui #table #tour {font-size:15px}
+.phone-ui #table #stats {display:grid;grid-template-columns:auto auto;justify-content:center;align-items:baseline;gap:0 5px;padding:1px 4px 2px;line-height:1.1;white-space:nowrap}
+.phone-ui #table #stats>span:first-child {display:inline}
+.phone-ui #table #stats>span:last-child {grid-column:1/-1;line-height:1.1;text-align:center}
+.phone-ui #table #stats #toGoal {display:none}
+.phone-ui #table #stats #score {font-size:21px;line-height:1} .phone-ui #table #stats #goal {font-size:15px}
+/* The plan is a display, not a target, so its pins can shrink on a phone. */
+.phone-ui #table .pin {width:30px;height:30px;font-size:15px}
+.phone-ui #table #strip {font-size:13px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.phone-ui #table #strip .frame {border-bottom:1px solid #cfc0a6}
+.phone-ui #table #strip .frame:nth-child(5) {border-right:0}
+.phone-ui #table #strip .frame:last-child {display:none}
+.phone-ui #table #oilBadge {font-size:14px;line-height:20px;padding:0 7px}
+/* A tall phone: the card and the score sheet beside the lane, and the four settings. */
+@media (min-height:700px) and (min-width:360px) {
+ .phone-ui #table {grid-template-columns:minmax(0,1fr) 186px;grid-template-rows:minmax(0,1fr) auto auto}
+ .phone-ui #table #stage {grid-column:1;grid-row:1/span 2}
+ .phone-ui #table #card {grid-column:2;grid-row:1;flex-direction:column;align-items:stretch;gap:3px;padding:3px 4px}
+ .phone-ui #table #heading {text-align:center}
+ .phone-ui #table #strip {grid-column:2;grid-row:2}
+ .phone-ui #table #console {grid-column:1/-1;grid-row:3}
+}
+/* Any other phone: one line for the frame and the score, the plan in a corner of the lane, and the score sheet
+   over the lane when he asks for it. */
+@media (max-height:699px), (max-width:359px) {
+ .phone-ui #table #card {position:relative;z-index:1}
+ .phone-ui #table #stats {flex:1}
+ .phone-ui #table #sheetBtn {display:inline-flex;flex:0 0 76px;min-height:44px;padding:2px 4px;justify-content:center;font-size:14px;line-height:1.1;border-radius:12px}
+ .phone-ui #table #pins {position:absolute;top:calc(100% + 11px);right:6px}
+ .phone-ui #table.rolling #pins,.phone-ui #table.sheet-open #pins {display:none}
+ .phone-ui #table .pin {width:23px;height:22px;font-size:13px}
+ .phone-ui #table .pin::before {inset:1px;background:radial-gradient(circle closest-side,#fffdf3 0 80%,#b8323f 81% 92%,#fffdf3 93%)}
+ .phone-ui #table .pin.down::before {background:#fff8e7b8}
+ .phone-ui #table #stage,.phone-ui #table #strip {grid-row:2}
+ .phone-ui #table #strip {display:none;align-self:start;z-index:2;margin:6px}
+ .phone-ui #table.sheet-open #strip {display:grid}
+}
+@media (max-width:359px) {
+ .phone-ui #table #card {padding-inline:4px;gap:4px;font-size:13px}
+ .phone-ui #table #heading #tour,.phone-ui #table #stats #goal {font-size:13px}
+ .phone-ui #table #sheetBtn {font-size:13px;flex-basis:70px}
+}
+/* No room for four settings: two at a time, in the same place, so the lane keeps its size. */
+@media (min-height:501px) and (max-height:699px), (max-width:359px), (max-height:385px) {
+ .phone-ui #table #console {grid-template-columns:104px minmax(0,1fr)}
+ .phone-ui #table #console .controls.force {grid-column:1/-1;grid-template-columns:74px minmax(0,1fr)}
+ .phone-ui #table #console:not(.fine) :is(.start,.curve),.phone-ui #table #console.fine :is(.direction,.force) {display:none}
+ .phone-ui #table #console .keys {min-height:49px}
+ .phone-ui #table #console #fineBtn {display:inline-flex;order:1;font-size:15px}
+ .phone-ui #table #console #fineBtn.set {background:#ffe89d}
+ .phone-ui #table #console #shoot {order:2;font-size:19px}
+}
+/* A phone on its side: the card, the lane, the panel. */
+@media (min-width:560px) and (max-height:500px) {
+ .phone-ui #table {grid-template-columns:124px minmax(0,1fr) clamp(246px,34%,310px);grid-template-rows:minmax(0,1fr)}
+ .phone-ui #table #card {grid-row:1;flex-direction:column;align-items:stretch;gap:3px;padding:3px 4px 5px;max-height:100%}
+ .phone-ui #table #heading {text-align:center} .phone-ui #table #heading>div {line-height:1.1}
+ .phone-ui #table #stats {flex:none;padding-inline:2px;font-size:13px}
+ .phone-ui #table #stats #goal {font-size:14px}
+ .phone-ui #table #sheetBtn {flex:none}
+ .phone-ui #table #console .keys button {min-height:44px}
+ .phone-ui #table #console .controls {grid-template-columns:74px minmax(0,1fr)} .phone-ui #table #console .controls h3 {font-size:15px}
+ .phone-ui #table #pins,.phone-ui #table.sheet-open #pins,.phone-ui #table.rolling #pins {display:block;position:static}
+ .phone-ui #table .pin {width:22px;height:19px}
+ .phone-ui #table #stage,.phone-ui #table #strip {grid-column:2;grid-row:1}
+ .phone-ui #table #console {grid-column:3;grid-row:1;align-self:start}
+}
+@media (min-width:560px) and (min-height:386px) and (max-height:500px) {
+ .phone-ui #table #console .controls.force {grid-column:1/-1;grid-template-columns:74px minmax(0,1fr)}
+ .phone-ui #table #console #shoot {grid-column:1/-1}
 }
 </style></head><body>
 <div id="bar"><div id="title">Bowling</div>
@@ -221,7 +264,7 @@ html.low .bw-pins {width:130px}
 <div id="say"><div id="msg" aria-live="polite"></div></div>
 <main id="table">
  <aside id="card"><div id="heading"><div><span id="tour">Tour 1 sur 10</span><strong id="roll">1er lancer</strong></div></div>
- <div id="stats"><span>Votre score</span><b id="score">0</b><div id="toGoal" aria-hidden="true"><i></i></div><span><b id="goal">130</b> pour gagner</span></div><div id="pins" role="img" aria-label="Plan des quilles"></div></aside>
+ <div id="stats"><span><span class="wide">Votre score</span><span class="tight">Score</span></span><b id="score">0</b><div id="toGoal" aria-hidden="true"><i></i></div><span><b id="goal">130</b> pour gagner</span></div><div id="pins" role="img" aria-label="Plan des quilles"></div><button id="sheetBtn" aria-expanded="false" aria-controls="strip">Feuille de score</button></aside>
  <div id="strip" aria-label="Feuille de score"></div>
  <div id="stage"><canvas aria-label="La piste de bowling. Réglez votre lancer dans « Votre lancer »."></canvas>
  <div id="deckInset" hidden><span>Les quilles</span></div>
@@ -245,14 +288,14 @@ html.low .bw-pins {width:130px}
  <button id="slower" aria-label="Moins de force">−</button>
  <div id="meter"><div id="segments" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span>6 sur 10</span></div>
  <button id="faster" aria-label="Plus de force">+</button></div></div>
- <button id="shoot" class="primary">Lancer la boule</button></aside>
+ <button id="shoot" class="primary">Lancer la boule</button><button id="fineBtn">Départ et courbe</button></aside>
 </main>
 <footer id="rail"><div class="zoom"></div></footer>
 <div id="help" data-title="Comment jouer">
 <section class="page">
   <h3>Lancer la boule</h3>
   <div class="bw-pic" aria-hidden="true"><svg class="bw-pins" viewBox="0 0 200 150" width="200"><circle cx="46" cy="30" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="46" cy="30" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="82" cy="30" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="82" cy="30" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="118" cy="30" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="118" cy="30" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="154" cy="30" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="154" cy="30" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="64" cy="62" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="64" cy="62" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="100" cy="62" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="100" cy="62" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="136" cy="62" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="136" cy="62" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="82" cy="94" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="82" cy="94" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="118" cy="94" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="118" cy="94" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/><circle cx="100" cy="126" r="14" fill="#fffdf3" stroke="#bf9c75" stroke-width="1.5"/><circle cx="100" cy="126" r="9" fill="none" stroke="#b8323f" stroke-width="3.5"/></svg><span class="guide-btn primary here">Lancer la boule</span></div>
-  <p class="guide-lead">Réglez votre lancer à droite, puis cliquez sur «&nbsp;Lancer la boule&nbsp;».</p>
+  <p class="guide-lead">Réglez votre lancer<span class="wide"> à droite</span>, puis cliquez sur «&nbsp;Lancer la boule&nbsp;».</p>
   <p class="guide-more">Deux lancers par tour pour faire tomber les dix quilles. Au deuxième, visez celles encore debout.</p>
 </section>
 <section class="page">
@@ -271,4 +314,6 @@ html.low .bw-pins {width:130px}
   <p class="guide-lead">Chaque quille tombée vaut un point.</p>
   <p class="guide-more">Pour gagner, marquez en dix tours 130 points en Facile, 160 en Moyen et 190 en Difficile.</p>
 </section>
-</div><script src="../lib/store.js"></script><script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>
+</div><script src="../lib/store.js"></script><script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
+<script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>

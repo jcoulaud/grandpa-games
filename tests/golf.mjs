@@ -170,7 +170,9 @@ try {
       const stage = document.querySelector('#stage').getBoundingClientRect();
       return (
         document.body.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('#bar button, #actions button, #holeHead, #stats, #stage')].every(inside) &&
+        inside(document.querySelector('#home')) &&
+        [...document.querySelectorAll('#bar button, #actions button, #holeHead, #stats, #stage')]
+          .every(e => e.id === 'quit' && document.documentElement.classList.contains('phone-ui') ? !e.offsetWidth : inside(e)) &&
         [...document.querySelectorAll('#actions button')].every((e) => e.getBoundingClientRect().height >= 44 * Zoom.z() - 1) &&
         stage.height > 220
       );

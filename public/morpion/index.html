@@ -208,6 +208,14 @@
     *, *::before, *::after { animation: none !important; transition: none !important; }
     .star, .erased, .cell.last::before { display: none; }
   }
+
+  .cell.aim { background: #ffe295; }
+  .cell.aim:active { box-shadow: inset 0 0 0 3px #8f4b00; }
+
+
+  .phone-ui #strip { max-width: calc(100vw - 12px); padding: 0 6px; gap: 8px; font-size: clamp(13px, 4vw, 17px); }
+  .phone-ui #strip span { gap: 3px; }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -295,6 +303,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -814,16 +824,28 @@ function nearButtonTap(e) {
   return buttonTap && performance.now() - buttonTap.time < 500 &&
     Math.hypot(e.clientX - buttonTap.x, e.clientY - buttonTap.y) <= 8 * Zoom.z();
 }
+// Highlight both axes while a finger covers a square on the dense boards.
+function clearAim() {
+  grid.querySelectorAll('.aim').forEach(cell => cell.classList.remove('aim'));
+}
 grid.addEventListener('pointerdown', e => {
   // A dialog can disappear under the mouse between the two presses.
   if (e.button !== 0 || Kit.isOpen() || nearButtonTap(e)) return;
   const cell = e.target.closest('.cell');
   if (!cell) return;
   e.preventDefault();
+  if (big() && e.pointerType === 'touch') {
+    const i = +cell.dataset.i;
+    for (const c of grid.querySelectorAll('.cell')) {
+      const j = +c.dataset.i;
+      c.classList.toggle('aim', i % G.n === j % G.n || Math.floor(i / G.n) === Math.floor(j / G.n));
+    }
+  }
   down = { i: +cell.dataset.i, x: e.clientX, y: e.clientY, id: e.pointerId, turn: phase + G.moves.length };
 });
 addEventListener('pointerup', e => {
   if (!down || e.pointerId !== down.id) return;
+  clearAim();
   const d = down; down = null;
   if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 16 * Zoom.z()) return;
   // A press held through the computer's move plays nothing, but says why.
@@ -833,9 +855,10 @@ addEventListener('pointerup', e => {
   if (prev && prev.i === d.i && t - prev.t < 500) return;
   lastTap = tap(d.i) ? { t, i: d.i } : null;
 });
-addEventListener('pointercancel', () => { down = null; });
+addEventListener('pointercancel', () => { clearAim(); down = null; });
 
 addEventListener('click', e => {
+  if (e.target.closest('#help')) return; // Each tap can turn a page of the guide.
   if (!e.detail || !e.target.closest('button')) return;
   if (e.detail > 1 || (nearButtonTap(e) && !buttonTap.button.isConnected)) {
     e.preventDefault(); e.stopImmediatePropagation();

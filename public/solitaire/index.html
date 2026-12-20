@@ -37,6 +37,7 @@
   .slot .turn { width: calc(var(--w) * .4); height: calc(var(--w) * .4); fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .slot.can { cursor: pointer; background: rgba(255,255,255,.17); color: #fff; }
   .slot.can:hover { background: rgba(255,255,255,.26); }
+  .plabel[hidden] { display: none; }
   .plabel { position: absolute; width: var(--w); text-align: center; color: rgba(255,255,255,.88); font: 600 20px/24px var(--ui); white-space: nowrap; }
   #foundLabel { width: calc(var(--w) * 4 + var(--gap) * 3); }
 
@@ -62,6 +63,9 @@
     border: 5px dashed var(--gold); border-radius: calc(var(--w) * .09); background: rgba(255,200,61,.26);
     box-shadow: inset 0 0 0 1.5px rgba(6,28,25,.6), 0 0 0 1.5px rgba(6,28,25,.6);
   }
+  /* A phone: thinner frames, so they leave the ranks of the next columns in view. */
+  .big-ix > #ring, .big-ix > .mark, .big-ix > .mark.hint { border-width: 4px; }
+  .big-ix > .plabel { font-size: 17px; }
   .mark.over { border-style: solid; background: rgba(255,200,61,.48); }
   .mark.hint { border: 6px solid var(--gold); animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { background: rgba(255,200,61,.52); } }
@@ -182,6 +186,8 @@
 
 <script src="../lib/store.js"></script>
 <script src="../lib/cards.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="solver.js"></script>
 <script src="../lib/solver-worker.js"></script>
@@ -197,6 +203,8 @@ const AUTO_DELAY = 450, FINISH_DELAY = 140; // between two automatic cards: in p
 const SHOW_MS = 1000, FLY_MS = 800; // an automatic card in play: how long it is shown before it moves, and its flight
 
 const HELLO = "Cliquez sur la carte à déplacer. Si elle a plusieurs places possibles, cliquez ensuite sur celle que vous voulez.";
+
+const HELLO_PHONE = 'Cliquez sur la carte à déplacer.';
 
 const { solve, sApply, sNormalize, sFits, sSafe, sMoves, sReachable } = Solver;
 
@@ -363,12 +371,15 @@ function movable() {
 const stockOnly = () => !movable().length && anyMove();
 const marked = () => level === 'facile' && movable().length > 0;
 // The end of each line: what to click next.
-function next() {
+// A phone has two short lines: after a move, the gold edges on the cards say the rest.
+function next(moved = false) {
+  if (onPhone() && !stockOnly()) return moved ? '' : marked() ? ' Jouez une carte au bord doré.' : ' Jouez une autre carte.';
   if (stockOnly()) return S.stock.length ? ' Cliquez sur la pioche.' : ' Cliquez sur la pioche pour la retourner.';
   return marked() ? ' Cliquez sur une carte au bord doré.' : ' Cliquez sur la carte à déplacer.';
 }
 function hello() {
   if (stockOnly()) return `Aucune carte ne peut bouger.${next()}`;
+  if (onPhone()) return marked() ? 'Cliquez sur une carte au bord doré.' : HELLO_PHONE;
   return marked() ? "Les cartes au bord doré peuvent bouger. Cliquez sur l'une d'elles." : HELLO;
 }
 // A click that cannot take a card says why.
@@ -398,7 +409,7 @@ function flipTops() { S.tab.forEach(p => { const t = last(p); if (t) t.up = true
 let autoId = null; // the card shown before it goes home by itself
 function clearSel() { sel = null; hintDst = null; hintStock = false; autoId = null; }
 function changed(text) {
-  flipTops(); clearSel(); noSafe = false; setMsg(text ? text + next() : hello()); render(); save();
+  flipTops(); clearSel(); noSafe = false; setMsg(text ? text + next(true) : hello()); render(); save();
   autoCount = 0;
   clearTimeout(autoT); autoT = setTimeout(autoStep, AUTO_DELAY);
 }
@@ -733,6 +744,8 @@ async function showHint() {
 const table = document.getElementById('table');
 let L, E = [], slotStock, slotWaste, slotFound = [], slotTab = [], foundLabel, stockLabel, wasteLabel, stockCount, ring, marks = [], pos = [];
 
+const onPhone = () => Zoom.phoneLandscape() || table.clientWidth < 700;
+
 function mk(cls, html) {
   const e = document.createElement('div');
   if (cls) e.className = cls;
@@ -764,8 +777,10 @@ function build() {
 const RATIO = 1.3, UP = 0.3, DOWN = 0.08, LABEL = 30;
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
+  table.classList.toggle('big-ix', onPhone()); table.classList.toggle('tight', Zoom.phoneLandscape());
+  if (Zoom.phoneLandscape()) return layoutLand(W, H);
   // A phone has narrow margins and gaps, so every column fits across it.
-  const narrow = W < 700, m = narrow ? 6 : 26, g0 = narrow ? 4 : Math.max(10, Math.round(W * 0.009)), pad = 12;
+  const narrow = W < 700, m = narrow ? 4 : 26, g0 = narrow ? 3 : Math.max(10, Math.round(W * 0.009)), pad = 12;
   // Space under the message line, and between the labels of the top row and the columns.
   // Neither changes the card size: long columns squeeze a little sooner instead. Both stay small
   // on a short window, so a long column still fits on a laptop.
@@ -782,27 +797,49 @@ function layout() {
   const gap = Math.round(Math.max(g0, Math.min(w * 0.3, (W - 2 * m - 7 * w) / 6)));
   const left = Math.max(m, Math.round((W - (7 * w + 6 * gap)) / 2));
   // Below the top row: the "Pioche", "Défausse" and "Rangement" labels, LABEL px high.
-  L = { W, H, gap, w, h, pad, top, left, ty: top + h + LABEL + rowGap };
+  const ty = top + h + LABEL + rowGap;
+  // A phone has height to spare: the cards of a column spread until it is long.
+  L = { W, H, gap, w, h, pad, top, left, ty, up: narrow ? 0.5 : UP, down: narrow ? 0.12 : DOWN, minUp: narrow ? 0.3 : 0.185, land: false };
+  setSizes();
+}
+// A phone on its side has no height for a row on top: the stock and the waste stand on the left, the four
+// foundations two by two on the right, and the seven columns take the whole height between them.
+function layoutLand(W, H) {
+  const pad = 6, side = 14, gap = Math.max(4, Math.round(W * 0.008));
+  const byWidth = (W - 2 * pad - 2 * side - 7 * gap) / 10;
+  // A column of three face-down and ten face-up cards fits with every rank in view.
+  const w = Math.floor(Math.max(34, Math.min(byWidth, (H - 2 * pad) / (1.2 + 9 * 0.25) / RATIO)));
+  const h = Math.round(w * RATIO);
+  const left = Math.round((W - (10 * w + 7 * gap + 2 * side)) / 2) + w + side;
+  L = { W, H, gap, w, h, pad, top: pad, left, ty: pad, up: 0.42, down: 0.07, minUp: 0.2, land: true, side };
+  setSizes();
+}
+function setSizes() {
+  const { w, h, gap } = L;
   document.documentElement.style.setProperty('--w', w + 'px');
   document.documentElement.style.setProperty('--h', h + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
 }
 const colX = i => L.left + i * (L.w + L.gap);
 const bankX = j => colX(j);
-const foundXY = s => [colX(3 + s), L.top];
+const stockXY = () => L.land ? [L.left - L.side - L.w, L.top] : [bankX(0), L.top];
+const wasteXY = () => L.land ? [L.left - L.side - L.w, L.top + L.h + L.pad] : [bankX(1), L.top];
+const foundXY = s => L.land ? [colX(6) + L.w + L.side + (s % 2) * (L.w + L.gap), L.top + (s >> 1) * (L.h + L.pad)] : [colX(3 + s), L.top];
 // Horizontal fan step for the 3 visible waste cards in Difficile: keeps the corner index readable
 // without overlapping the first Rangement pile at colX(3).
-const wasteFan = () => drawCount() === 3 ? Math.min(Math.round(L.w * 0.34), Math.floor((L.w + L.gap) / 2)) : 0;
+// A phone on its side fans them down, under the stock.
+const wasteFan = () => drawCount() !== 3 ? [0, 0] : L.land ? [0, Math.round(L.h * 0.3)] : [wasteFanX(), 0];
+const wasteFanX = () => Math.min(Math.round(L.w * (onPhone() ? 0.5 : 0.34)), Math.floor((L.w + L.gap) / 2));
 // A long column squeezes face-down cards first, then face-up ones down to a readable strip.
 // Past that, the table scrolls.
 function colY(pile) {
   const nd = pile.slice(0, -1).filter(c => !c.up).length, nu = Math.max(0, pile.length - 1 - nd);
-  let down = L.h * DOWN, up = L.h * UP;
+  let down = L.h * L.down, up = L.h * L.up;
   const avail = L.H - L.ty - L.pad - L.h;
   if (nd * down + nu * up > avail) {
     if (nd) down = Math.max(L.h * 0.045, (avail - nu * up) / nd);
     // Squeezed, a covered card still shows its rank; its suit may be cut.
-    if (nu && nd * down + nu * up > avail) up = Math.max(L.h * 0.185, (avail - nd * down) / nu);
+    if (nu && nd * down + nu * up > avail) up = Math.max(L.h * L.minUp, (avail - nd * down) / nu);
   }
   const ys = []; let y = L.ty;
   pile.forEach(c => { ys.push(Math.round(y)); y += c.up ? up : down; });
@@ -813,8 +850,9 @@ function put(el, x, y) { el.style.left = x + 'px'; el.style.top = y + 'px'; }
 function hitPile(x, y) {
   const g = L.gap / 2;
   const inside = (rx, ry) => x >= rx - g && x <= rx + L.w + g && y >= ry - g && y <= ry + L.h + g;
-  if (inside(bankX(0), L.top)) return { a: 'stock' };
-  if (x >= bankX(1) - g && x <= bankX(1) + 2 * wasteFan() + L.w + g && y >= L.top - g && y <= L.top + L.h + g) return { a: 'waste' };
+  if (inside(...stockXY())) return { a: 'stock' };
+  const [wx, wy] = wasteXY(), [fx, fy] = wasteFan();
+  if (x >= wx - g && x <= wx + 2 * fx + L.w + g && y >= wy - g && y <= wy + 2 * fy + L.h + g) return { a: 'waste' };
   for (let s = 0; s < 4; s++) if (inside(...foundXY(s))) return { a: 'found', i: s };
   for (let i = 0; i < 7; i++) if (x >= colX(i) - g && x <= colX(i) + L.w + g && y >= L.ty - g) return { a: 'tab', i };
   return null;
@@ -825,40 +863,41 @@ function render(opts = {}) {
   if (sel !== null) document.getElementById('hintBtn').dataset.auto = 'no'; else delete document.getElementById('hintBtn').dataset.auto;
   if (!S) return;
   layout();
-  put(slotStock, bankX(0), L.top); put(slotWaste, bankX(1), L.top);
+  put(slotStock, ...stockXY()); put(slotWaste, ...wasteXY());
   const recycle = !S.stock.length && S.waste.length > 0;
   slotStock.innerHTML = recycle ? '<svg class="turn" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 3.5v5h-5"/></svg><small>Retourner<br>la pioche</small>' : '';
   slotStock.classList.toggle('can', recycle);
-  put(stockCount, bankX(0), L.top);
+  put(stockCount, ...stockXY());
   stockCount.innerHTML = S.stock.length ? `<span>${S.stock.length}</span>` : '';
   Kit.showWins(stats.won);
   put(stockLabel, bankX(0), L.top + L.h + 4); put(wasteLabel, bankX(1), L.top + L.h + 4);
   // Cards too narrow for their name under them (a phone): the stock shows its count, the names go.
   stockLabel.hidden = wasteLabel.hidden = L.w + L.gap < 88;
-  put(foundLabel, colX(3), L.top + L.h + 4);
+  if (L.land) { const [x, y] = foundXY(2); put(foundLabel, x, y + L.h + 4); foundLabel.style.width = 2 * L.w + L.gap + 'px'; }
+  else { put(foundLabel, colX(3), L.top + L.h + 4); foundLabel.style.width = ''; }
   slotFound.forEach((e, s) => put(e, ...foundXY(s)));
   slotTab.forEach((e, i) => put(e, colX(i), L.ty));
 
   const spots = [];
   const under = new Set();
   const flat = (pile, x, y, z) => pile.forEach((c, k) => { spots.push([c, x, y, z + k]); if (k < pile.length - 2) under.add(c.id); });
-  flat(S.stock, bankX(0), L.top, 1);
+  flat(S.stock, ...stockXY(), 1);
   if (drawCount() === 3 && S.waste.length) {
-    const fan = wasteFan(), start = Math.max(0, S.waste.length - 3);
+    const [x, y] = wasteXY(), [fx, fy] = wasteFan(), start = Math.max(0, S.waste.length - 3);
     S.waste.forEach((c, k) => {
-      const shift = k <= start ? 0 : (k - start) * fan;
-      spots.push([c, bankX(1) + shift, L.top, 100 + k]);
+      const n = Math.max(0, k - start);
+      spots.push([c, x + n * fx, y + n * fy, 100 + k]);
       if (k < start) under.add(c.id);
     });
   } else {
-    flat(S.waste, bankX(1), L.top, 100);
+    flat(S.waste, ...wasteXY(), 100);
   }
   S.found.forEach((f, s) => flat(f, ...foundXY(s), 200));
   S.tab.forEach((p, i) => { const ys = colY(p); p.forEach((c, k) => spots.push([c, colX(i), ys[k], 300 + k])); });
 
   if (opts.deal) {
     table.classList.add('instant');
-    spots.forEach(([c], n) => { const el = E[c.id]; el.classList.add('down'); put(el, bankX(0), L.top); el.style.zIndex = n; });
+    spots.forEach(([c], n) => { const el = E[c.id]; el.classList.add('down'); put(el, ...stockXY()); el.style.zIndex = n; });
     void table.offsetWidth;
     table.classList.remove('instant');
   }
@@ -903,7 +942,7 @@ function drawMarks() {
   marks.forEach(m => m.remove()); marks = [];
   const addMark = (x, y, cls, key) => { const m = mk('mark ' + cls); put(m, x, y); m.dataset.key = key; marks.push(m); };
   // The stock framed: the hint shows it, or no card can move without it.
-  if (hintStock || (sel === null && autoId === null && !drag && !isWon() && stockOnly())) addMark(bankX(0), L.top, 'hint', 'stock');
+  if (hintStock || (sel === null && autoId === null && !drag && !isWon() && stockOnly())) addMark(...stockXY(), 'hint', 'stock');
   // The pile where the card about to go home by itself will land.
   if (sel === null && autoId !== null && !drag) {
     const f = S.found[st(autoId)];
@@ -913,8 +952,9 @@ function drawMarks() {
   const loc = locate(sel), p = pileOf(loc);
   if (!(drag && drag.started)) {
     const [x, y] = pos[sel], yEnd = pos[last(p).id][1] + L.h;
-    put(ring, x - 8, y - 8);
-    ring.style.width = L.w + 16 + 'px'; ring.style.height = yEnd - y + 16 + 'px';
+    const o = onPhone() ? 4 : 8;
+    put(ring, x - o, y - o);
+    ring.style.width = L.w + 2 * o + 'px'; ring.style.height = yEnd - y + 2 * o + 'px';
     ring.style.display = 'block';
   }
   for (const d of hintDst ? [hintDst] : destinations(loc)) {

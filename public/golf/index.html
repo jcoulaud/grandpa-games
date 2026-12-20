@@ -231,28 +231,53 @@
   html.short #holeHead { padding-block: 4px 0; }
   html.low #stats > div { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
 
-  /* A phone: the card on top in one row, the hole, then the two buttons. */
-  @media (max-width: 699px) {
-    #table { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px; margin: 0 8px 8px; }
-    #force { order: 3; padding: 4px 8px; border-radius: 16px; background: var(--paper); }
-    #force button { width: 44px; min-height: 44px; }
-    #card { display: contents; }
-    #card::before { display: none; }
-    #holeHead, #stats { background: var(--paper); color: #1E2A22; }
-    #top { display: flex; gap: 8px; align-items: stretch; }
-    #holeHead { flex: 1; min-width: 0; padding: 6px 10px; border-radius: 16px; gap: 10px; }
-    #holeNo { width: 40px; height: 40px; font-size: 21px; box-shadow: 0 0 0 3px #fff, 0 0 0 4px #E5C979; }
-    #holeOf { font-size: 14px; }
-    #courseName { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #holeHead > div { min-width: 0; }
-    #stats { flex: none; display: flex; gap: 0; border-radius: 16px; overflow: hidden; }
-    #stats > div { padding: 4px 8px; border-radius: 0; background: none; }
-    #stats span { font-size: 14px; }
-    #stats b { font-size: 24px; }
-    #progress { display: none; }
-    #stage { order: 2; border-radius: 18px; }
-    #actions { order: 4; flex-direction: row; margin: 0; gap: 8px; }
-    #actions button { flex: 1 1 0; min-height: 50px; font-size: 18px; padding: 4px 10px; }
+  /* A phone (lib/zoom.js sets .phone-ui): the card on top in one row, the hole, then the two buttons.
+     « #table » in each rule outranks the rules of a short window, which a phone also is. */
+  .phone-ui #table#table { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 6px; margin: 0 6px 6px; }
+  .phone-ui #table #card { display: contents; }
+  .phone-ui #table #card::before, .phone-ui #table #progress { display: none; }
+  .phone-ui #table #top { display: flex; gap: 6px; align-items: stretch; }
+  .phone-ui #table #holeHead, .phone-ui #table #stats { background: var(--paper); color: #1E2A22; border-radius: 14px; }
+  .phone-ui #table #holeHead { flex: 1; min-width: 0; padding: 5px 8px; gap: 9px; }
+  .phone-ui #table #holeHead > div { min-width: 0; }
+  .phone-ui #table #holeNo { width: 34px; height: 34px; font-size: 19px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #E5C979; }
+  .phone-ui #table #holeOf { display: none; }
+  .phone-ui #table #courseName { margin: 0; font-size: 16px; line-height: 1.12; overflow-wrap: break-word; }
+  .phone-ui #table #stats { flex: none; display: grid; grid-template-columns: auto; align-content: center; gap: 0; padding: 2px 10px; }
+  .phone-ui #table #stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0; border-radius: 0; background: none; }
+  .phone-ui #table #stats span { font-size: 14px; line-height: 1.1; }
+  .phone-ui #table #stats b { font-size: 20px; line-height: 1.05; }
+  .phone-ui #table #stage { order: 2; border-radius: 16px; }
+  .phone-ui #table #force { order: 3; padding: 3px 8px 5px; border-radius: 14px; background: var(--paper); }
+  .phone-ui #table #force button { width: 46px; min-height: 44px; }
+  .phone-ui #table #force .meter { height: 40px; }
+  .phone-ui #table #actions { order: 4; flex-direction: row; margin: 0; gap: 6px; }
+  .phone-ui #table #actions button { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 17px; line-height: 1.1; padding: 3px 6px; }
+  /* The grey key sits on the felt here, not on the card: it keeps a paper ground so it can be read. */
+  .phone-ui #table #actions button:disabled { background: #F2ECDA; color: #5D6862; border-color: #9AA6A1; }
+  /* A phone on its side: the card on the left of the hole, its two buttons at the foot. */
+  @media (min-width: 560px) and (max-height: 500px) {
+    .phone-ui #table#table { grid-template-columns: clamp(190px, 29%, 260px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .phone-ui #table #card { display: flex; gap: 7px; padding: 7px; border-radius: 16px; }
+    .phone-ui #table #top { flex-direction: column; gap: 4px; }
+    .phone-ui #table #holeHead { flex: none; padding: 2px 2px 2px 4px; }
+    .phone-ui #table #stats { grid-template-columns: 1fr 1fr; gap: 6px; padding: 0; }
+    .phone-ui #table #stats > div { justify-content: center; padding: 3px 4px; border-radius: 10px; background: #F2ECDA; }
+    .phone-ui #table #force { padding: 0; }
+    .phone-ui #table #actions { padding-bottom: 3px; }
+    .phone-ui #table #actions button { font-size: 15px; padding-inline: 3px; }
+    /* The score card in the same height: closer rows, and its buttons always in view. */
+    .phone-ui #box:has(.scores) { padding: 8px 12px 0; }
+    .phone-ui #box:has(.scores) h2 { font-size: 19px; margin: 0; }
+    .phone-ui #box:has(.scores) p { font-size: 15px; margin: 0 0 4px; }
+    .phone-ui #box .scores { font-size: 14px; }
+    .phone-ui #box .scores :is(th, td), .phone-ui #box .scores :is(thead, tfoot) :is(th, td) { height: 21px; font-size: 14px; }
+    .phone-ui #box .scores .ink { height: 19px; min-width: 24px; font-size: 15px; border-width: 2px; }
+    .phone-ui #box .scores tbody .better .ink { width: 22px; min-width: 22px; }
+    .phone-ui #box:has(.scores) #overBtns { position: sticky; bottom: 0; flex-direction: row; margin: 0; padding: 6px 0 8px; background: #fff; }
+    .phone-ui #box:has(.scores) #overBtns button { min-height: 44px; }
+  }
+  @media (max-width: 559px) {
     .scores { font-size: 15px; }
     .scores th, .scores td { padding: 2px 6px; height: 36px; }
     .scores .n { width: 46px; }
@@ -378,4 +403,6 @@
   <p class="guide-lead">Un doute ? Cliquez sur «&nbsp;Que jouer maintenant&nbsp;?&nbsp;».</p>
   <p class="guide-more">Le chemin d'un bon coup s'affiche. «&nbsp;Annuler&nbsp;» reprend un coup raté.</p>
 </section>
-</div><script src="../lib/store.js"></script><script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>
+</div><script src="../lib/store.js"></script><script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
+<script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>

@@ -48,6 +48,9 @@
     border: 5px dashed var(--gold); border-radius: calc(var(--w) * .09); background: rgba(255,200,61,.26);
     box-shadow: inset 0 0 0 1.5px rgba(var(--shade),.6), 0 0 0 1.5px rgba(var(--shade),.6);
   }
+  /* A phone: thinner frames, so they leave the ranks of the next columns in view. */
+  .big-ix > #ring, .big-ix > .mark, .big-ix > .mark.hint { border-width: 4px; }
+  .big-ix > .plabel { font-size: 17px; } .big-ix.tight > .plabel { font-size: clamp(13px, calc(var(--w) * .3), 17px); }
   .mark.over { border-style: solid; background: rgba(255,200,61,.48); }
   .mark.hint { border: 6px solid var(--gold); animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { background: rgba(255,200,61,.52); } }
@@ -173,6 +176,8 @@
 
 <script src="../lib/store.js"></script>
 <script src="../lib/cards.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="solver.js"></script>
 <script src="../lib/solver-worker.js"></script>
@@ -364,13 +369,16 @@ function movable() {
   return ids.length ? { ids, cells: false } : { ids: locs.filter(loc => destinations(loc).length).map(idOf), cells: true };
 }
 // The end of each line: what to click next.
-function next() {
+// A phone has two short lines: after a move, the gold edges on the cards say the rest.
+function next(moved = false) {
   const m = movable();
+  if (onPhone()) return moved ? '' : level !== 'facile' || !m.ids.length ? ' Jouez une autre carte.' : ' Jouez une carte au bord doré.';
   if (level !== 'facile' || !m.ids.length) return ' Cliquez sur la carte à déplacer.';
   return m.cells ? ' Cliquez sur une carte au bord doré pour la mettre dans une case libre.' : ' Cliquez sur une carte au bord doré.';
 }
 function hello() {
   const m = movable();
+  if (onPhone()) return level !== 'facile' || !m.ids.length ? 'Cliquez sur la carte à déplacer.' : 'Cliquez sur une carte au bord doré.';
   if (level !== 'facile' || !m.ids.length) return HELLO;
   return m.cells ? `Aucune carte ne va sur une colonne.${next()}` : "Les cartes au bord doré peuvent bouger. Cliquez sur l'une d'elles.";
 }
@@ -424,7 +432,7 @@ function moveCards(loc, dst) {
     : lastCell ? `Vous avez mis ${name} dans la dernière case libre.`
     : dst.a === 'cell' ? `Vous avez mis ${name} dans une case libre.`
     : `Vous avez posé ${name}${extra} sur ${t !== undefined ? cardName(t) : 'la colonne vide'}.`;
-  const text = () => said + (lastCell ? ' Plus de case libre : videz-en une, ou cliquez sur « Annuler » si besoin.' : next());
+  const text = () => said + (lastCell ? ' Plus de case libre : videz-en une, ou cliquez sur « Annuler » si besoin.' : next(true));
   act(() => {
     const cards = lift(loc);
     if (dst.a === 'cell') S.cells[dst.i] = cards[0];
@@ -680,6 +688,8 @@ async function showHint() {
 const table = document.getElementById('table');
 let L, E = [], slotCell = [], slotFound = [], slotTab = [], cellLabel, foundLabel, ring, marks = [], pos = [];
 
+const onPhone = () => Zoom.phoneLandscape() || table.clientWidth < 700;
+
 function mk(cls, html) {
   const e = document.createElement('div');
   if (cls) e.className = cls;
@@ -706,8 +716,10 @@ function build() {
 const RATIO = 1.3, UP = 0.3, LABEL = 30;
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
+  table.classList.toggle('big-ix', onPhone()); table.classList.toggle('tight', Zoom.phoneLandscape());
+  if (Zoom.phoneLandscape()) return layoutLand(W, H);
   // A phone has narrow margins and gaps, so every column fits across it.
-  const narrow = W < 700, m = narrow ? 6 : 26, g0 = narrow ? 4 : Math.max(10, Math.round(W * 0.009)), pad = 12;
+  const narrow = W < 700, m = narrow ? 4 : 26, g0 = narrow ? 3 : Math.max(10, Math.round(W * 0.009)), pad = 12;
   const top = Math.round(Math.max(pad, Math.min(32, H * 0.03)));
   const rowGap = Math.round(Math.max(g0, Math.min(W * 0.025, H * 0.035)));
   const byWidth = (W - 2 * m - 7 * g0) / 8;
@@ -720,20 +732,40 @@ function layout() {
   // A wide window spreads the columns, up to 30% of a card, so the board fills the felt.
   const gap = Math.round(Math.max(g0, Math.min(w * 0.3, (W - 2 * m - 8 * w) / 7)));
   const left = Math.max(m, Math.round((W - (8 * w + 7 * gap)) / 2));
-  L = { W, H, gap, w, h, pad, top, left, ty: top + h + LABEL + rowGap };
+  const ty = top + h + LABEL + rowGap;
+  // A phone has height to spare: the cards of a column spread until it is long.
+  L = { W, H, gap, w, h, pad, top, left, ty, up: narrow ? 0.55 : UP, minUp: narrow ? 0.3 : 0.185, land: false };
+  setSizes();
+}
+// A phone on its side has no height for a row on top: the free cells stand two by two on the left, the
+// foundations two by two on the right, and the eight columns take the whole height between them.
+function layoutLand(W, H) {
+  const pad = 6, side = 14, gap = Math.max(4, Math.round(W * 0.006));
+  const byWidth = (W - 2 * pad - 2 * side - 9 * gap) / 12;
+  // A column of thirteen cards fits with every rank in view: 15.5 px of each, at least.
+  const w = Math.floor(Math.max(34, Math.min(byWidth, (H - 2 * pad) / (1 + 12 * 0.25) / RATIO, (H - 2 * pad - 12 * 15.5) / RATIO)));
+  const h = Math.round(w * RATIO);
+  const left = Math.round((W - (12 * w + 9 * gap + 2 * side)) / 2) + 2 * w + gap + side;
+  L = { W, H, gap, w, h, pad, top: pad, left, ty: pad, up: 0.42, minUp: 0.2, land: true, side };
+  setSizes();
+}
+function setSizes() {
+  const { w, h, gap } = L;
   document.documentElement.style.setProperty('--w', w + 'px');
   document.documentElement.style.setProperty('--h', h + 'px');
   document.documentElement.style.setProperty('--gap', gap + 'px');
 }
 const colX = i => L.left + i * (L.w + L.gap);
-const cellXY = i => [colX(i), L.top];
-const foundXY = s => [colX(4 + s), L.top];
+// Two by two, on a phone on its side: from the left edge of the block.
+const two = (x, i) => [x + (i % 2) * (L.w + L.gap), L.top + (i >> 1) * (L.h + L.pad)];
+const cellXY = i => L.land ? two(L.left - L.side - 2 * L.w - L.gap, i) : [colX(i), L.top];
+const foundXY = s => L.land ? two(colX(7) + L.w + L.side, s) : [colX(4 + s), L.top];
 // A long column squeezes its cards down to a strip that still shows the rank. Past that, the table scrolls.
 function colY(pile) {
   const n = Math.max(0, pile.length - 1);
-  let up = L.h * UP;
+  let up = L.h * L.up;
   const avail = L.H - L.ty - L.pad - L.h;
-  if (n * up > avail) up = Math.max(L.h * 0.185, avail / n);
+  if (n * up > avail) up = Math.max(L.h * L.minUp, avail / n);
   return pile.map((_, k) => Math.round(L.ty + k * up));
 }
 function put(el, x, y) { el.style.left = x + 'px'; el.style.top = y + 'px'; }
@@ -753,9 +785,9 @@ function render(opts = {}) {
   if (!S) return;
   layout();
   Kit.showWins(stats.won);
-  const span = 4 * L.w + 3 * L.gap;
-  put(cellLabel, colX(0), L.top + L.h + 4); cellLabel.style.width = span + 'px';
-  put(foundLabel, colX(4), L.top + L.h + 4); foundLabel.style.width = span + 'px';
+  // Each label under its places: a row of four, or the second row of two.
+  const span = L.land ? 2 * L.w + L.gap : 4 * L.w + 3 * L.gap, low = L.land ? 2 : 0;
+  for (const [e, [x, y]] of [[cellLabel, cellXY(low)], [foundLabel, foundXY(low)]]) { put(e, x, y + L.h + 4); e.style.width = span + 'px'; }
   slotCell.forEach((e, i) => put(e, ...cellXY(i)));
   slotFound.forEach((e, s) => put(e, ...foundXY(s)));
   slotTab.forEach((e, i) => put(e, colX(i), L.ty));
@@ -832,8 +864,9 @@ function drawMarks() {
   const loc = locate(sel), p = pileOf(loc);
   if (!(drag && drag.started)) {
     const [x, y] = pos[sel], yEnd = pos[last(p)][1] + L.h;
-    put(ring, x - 8, y - 8);
-    ring.style.width = L.w + 16 + 'px'; ring.style.height = yEnd - y + 16 + 'px';
+    const o = onPhone() ? 4 : 8;
+    put(ring, x - o, y - o);
+    ring.style.width = L.w + 2 * o + 'px'; ring.style.height = yEnd - y + 2 * o + 'px';
     ring.style.display = 'block';
   }
   // One frame per kind of place: the first empty free cell and the first empty column stand for the others,

@@ -57,7 +57,7 @@
   #arrows path.stem { fill: none; stroke: var(--arrow); stroke-linecap: square; stroke-linejoin: miter; }
   .cell, .clue { position: relative; box-shadow: inset -1px -1px 0 var(--line); cursor: pointer; }
   .cell { display: flex; align-items: center; justify-content: center; font: 600 var(--f)/1 var(--ui); color: var(--pen); }
-  .cell:hover { background-color: #F2F6FB; }
+  @media (hover: hover) { .cell:hover { background-color: #F2F6FB; } }
   /* Three kinds of letters. His own, in blue pen: he can change them. The letters of the game, printed in
      bold black ink with a small printed corner. The letters of a word found, on green: they are right and stay. */
   .cell.given { color: var(--given); font-weight: 700; background-image: linear-gradient(315deg, #A9B2BF 0 calc(var(--c) * .11), transparent calc(var(--c) * .11)); }
@@ -128,7 +128,7 @@
   #strip { display: flex; gap: var(--kg, 6px); }
   #strip button { position: relative; flex: 0 1 var(--sh, 46px); min-width: 0; min-height: 0; height: var(--sh, 46px); padding: 0; justify-content: center; border-radius: 8px;
     border: 2px solid #A9B4C2; box-shadow: none; background: #FFFEF9; color: var(--pen); font: 600 var(--sf, 26px)/1 var(--ui); }
-  #strip button:hover { background: #F2F6FB; }
+  @media (hover: hover) { #strip button:hover { background: #F2F6FB; } }
   #strip button:active { transform: none; }
   #strip button.given { color: var(--given); font-weight: 700; }
   #strip button.found { background: var(--found); color: #17402B; border-color: #86BF93; }
@@ -140,7 +140,7 @@
   #keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: var(--kg, 6px); }
   #keys button { min-width: 0; min-height: 0; height: var(--kh, 46px); padding: 0; justify-content: center; border-radius: 10px;
     font: 700 var(--kf, 24px)/1 var(--ui); color: var(--ink); background: #fff; border-color: #A9B4C2; box-shadow: 0 3px 0 #A9B4C2; }
-  #keys button:hover { background: #EEF3F9; }
+  @media (hover: hover) { #keys button:hover { background: #EEF3F9; } }
   #keys button:active { background: #DCE6F1; box-shadow: none; }
   #keys #erase { grid-column: span 4; gap: 6px; font-size: var(--t, 20px); font-weight: 600; }
   #keys #erase svg { width: 24px; height: 24px; stroke-width: 2.4; }
@@ -156,6 +156,26 @@
   #desk.rows2 #def { min-height: 0; }
   #desk.rows2 #keys { grid-template-columns: repeat(13, 1fr) 3fr; }
   #desk.rows2 #keys #erase { grid-column: 14; grid-row: 1 / span 2; height: auto; flex-direction: column; gap: 2px; font-size: 20px; }
+  /* A phone: the card with the definition and the keyboard never moves. The grid takes the room left, above it or
+     on its left when the phone is turned (.wide), and scrolls in its own frame to the word he is on (panTo). */
+  .phone-ui #table { overflow: hidden; }
+  .phone-ui #desk { width: 100%; height: 100%; margin: 0; justify-content: center; align-items: center; }
+  .phone-ui #sheet { flex: 0 1 auto; min-height: 0; min-width: 0; max-width: 100%; max-height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; padding: 6px; }
+  .phone-ui #side { position: relative; padding-inline: 6px; justify-content: flex-start; }
+  .phone-ui :is(#kicker, #meter) { display: none; }
+  .phone-ui #sideTop { position: absolute; right: 8px; top: calc(var(--py) + 41px); }
+  .phone-ui #count { font-size: 14px; line-height: 17px; }
+  .phone-ui #def { height: 58px; min-height: 0; gap: 8px; overflow: hidden; }
+  .phone-ui #def > div { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+  .phone-ui #defText { flex: 1; min-height: 0; font-size: var(--df); line-height: 1.12; display: flex; align-items: center; }
+  .phone-ui #defMeta { margin: 0; font-size: 14px; line-height: 17px; }
+  .phone-ui #strip[hidden] { display: none; }
+  .phone-ui #strip button { border-radius: 7px; }
+  .phone-ui #keys button { border-radius: 8px; box-shadow: 0 2px 0 #A9B4C2; }
+  .phone-ui #keys #erase { font-size: 16px; gap: 4px; } .phone-ui #keys #erase svg { width: 20px; height: 20px; }
+  /* A definition too long for its cell: a mark to tap, and the card says it whole. */
+  .print.more { opacity: 0; }
+  .part:has(.more)::after { content: "…"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 22px/1 var(--ui); translate: 0 -5px; pointer-events: none; }
 
   /* ---------- The rules guide ----------
      Each page: one picture on the periwinkle felt, made of the same paper, cells and arrows as the game, then
@@ -204,9 +224,6 @@
   html.low .gg { --gc: 54px; }
 
   @media (max-width: 700px) {
-    #hintBtn, #checkBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
-    #desk { padding: 10px; }
-    #side { padding-inline: 12px; }
     .guide-pic { padding: 12px 8px; gap: 12px; }
     .gg { --gc: 50px; } .gg > i { font-size: 28px; } .gg .gp { font-size: 15px; } .gg .q.two .gp { font-size: 13px; }
     .gcard b { font-size: 22px; }
@@ -326,6 +343,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="words.js"></script>
 <script src="grids.js"></script>
@@ -439,7 +458,8 @@ function choose(w, cell, why) {
 }
 const lettersOf = w => plural(WS()[w].cells.length, 'lettre', 'lettres');
 // The keys are beside the grid, or under it on a phone.
-const keysPlace = () => innerWidth < 700 ? 'sous la grille' : 'à droite';
+const isPhone = () => document.documentElement.classList.contains('phone-ui'), isWide = () => innerWidth >= 560 && innerHeight <= 500;
+const keysPlace = () => isPhone() && !isWide() ? 'sous la grille' : 'à droite';
 // What does not go in a word that is full: Facile counts the wrong letters, Moyen says the word is not right yet.
 function almost(w) {
   if (G.level !== 'facile') return 'Ce mot ne va pas encore. Revoyez les croisements, ou cliquez sur « Vérifier ».';
@@ -862,47 +882,85 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const SIZES = {
   tall: { base: 382, py: 12, df: 28, bw: 54, sh: 46, kh: 46, kg: 6, sg: 8 },
   rows2: { base: 252, py: 7, df: 24, bw: 44, sh: 44, kh: 44, kg: 4, sg: 6 },
-  phone: { base: 0, py: 12, df: 24, bw: 46, sh: 44, kh: 46, kg: 5, sg: 10 },
 };
 function layout() {
-  const W = table.clientWidth, H = table.clientHeight, phone = innerWidth < 700;
-  const pad = phone ? 6 : Math.round(clamp(H * .02, 8, 16));
-  const gap = phone ? 12 : Math.round(clamp(W * .018, 14, 32));
-  const frame = 16 + 4;
-  let sideW, s = 1, rows2 = false, sheetH = 0;
-  if (phone) {
-    cw = cell = Math.max(24, Math.floor(Math.min((W - 2 * pad - frame) / G.cols, 64)));
-    sideW = W - 2 * pad;
-  } else {
-    // A low window keeps 570 px for the card, so its two rows of keys are wide enough.
-    const low = H - 2 * pad < 380, least = low ? 570 : 400;
-    const wide = (W - 2 * pad - gap - least - frame - 2) / G.cols;
-    cell = Math.max(24, Math.floor(Math.min((H - 2 * pad - frame) / G.rows, wide, 104)));
-    cw = Math.max(cell, Math.floor(Math.min(cell * 1.3, wide)));
-    sheetH = cell * G.rows + frame;
-    const room = W - 2 * pad - gap - (cw * G.cols + frame) - 2;
-    rows2 = low && room >= 540;
-    s = clamp(sheetH / SIZES[rows2 ? 'rows2' : 'tall'].base, 1, 1.6);
-    sideW = Math.round(clamp(room, 380, rows2 ? 700 : Math.min(720, 520 * s ** .8)));
-  }
-  const T = SIZES[phone ? 'phone' : rows2 ? 'rows2' : 'tall'];
-  const set = (k, v) => desk.style.setProperty(k, Math.round(v) + 'px');
-  desk.classList.toggle('stack', phone);
+  const W = table.clientWidth, H = table.clientHeight, phone = isPhone();
+  desk.classList.toggle('stack', phone && !isWide());
+  desk.classList.toggle('wide', phone && isWide());
+  stripEl.hidden = false;
+  if (phone) return layoutPhone(W, H);
+  const pad = Math.round(clamp(H * .02, 8, 16)), gap = Math.round(clamp(W * .018, 14, 32)), frame = 16 + 4;
+  // A low window keeps 570 px for the card, so its two rows of keys are wide enough.
+  const low = H - 2 * pad < 380, least = low ? 570 : 400;
+  const wide = (W - 2 * pad - gap - least - frame - 2) / G.cols;
+  cell = Math.max(24, Math.floor(Math.min((H - 2 * pad - frame) / G.rows, wide, 104)));
+  cw = Math.max(cell, Math.floor(Math.min(cell * 1.3, wide)));
+  const sheetH = cell * G.rows + frame;
+  const room = W - 2 * pad - gap - (cw * G.cols + frame) - 2;
+  const rows2 = low && room >= 540;
+  const s = clamp(sheetH / SIZES[rows2 ? 'rows2' : 'tall'].base, 1, 1.6);
+  const sideW = Math.round(clamp(room, 380, rows2 ? 700 : Math.min(720, 520 * s ** .8)));
+  const T = SIZES[rows2 ? 'rows2' : 'tall'];
   desk.classList.toggle('rows2', rows2);
   set('--pad', pad); set('--gap', gap); set('--c', cell); set('--cw', cw); set('--side', sideW);
-  // Letters large in their cells: 60 % of the cell, never under 20 px (15 on a phone).
-  set('--f', Math.max(phone ? 15 : 20, cell * .6));
+  // Letters large in their cells: 60 % of the cell, never under 20 px.
+  set('--f', Math.max(20, cell * .6));
   const kg = rows2 ? T.kg : T.kg * Math.min(s, 1.4);
   set('--py', T.py * s); set('--sg', T.sg * s); set('--kg', kg);
   set('--df', Math.min(40, T.df * s)); set('--bw', Math.min(76, T.bw * s)); set('--t', Math.min(24, 20 * s));
   const sh = Math.min(72, T.sh * s), kh = Math.min(72, T.kh * s);
   set('--sh', sh); set('--sf', clamp(sh * .56, 22, 40));
   // The letter of a key: half its height, but never wider than the key.
-  const keyW = rows2 ? (sideW - 28 - 13 * kg) / 16 : (sideW - (phone ? 24 : 32) - 9 * kg) / 10;
+  const keyW = rows2 ? (sideW - 28 - 13 * kg) / 16 : (sideW - 32 - 9 * kg) / 10;
   set('--kh', kh); set('--kf', clamp(Math.min(kh * .5, keyW * .7), 20, 34));
   // The card stands as tall as the grid, so the two sheets line up.
-  side.style.minHeight = phone ? '' : sheetH + 'px';
+  side.style.minHeight = sheetH + 'px';
   fitPrint();
+}
+const set = (k, v) => desk.style.setProperty(k, Math.round(v) + 'px');
+// A phone: three rows of keys of 44 px or more, the definition and, where it fits, the word letter by letter.
+// The cells are 36 px or more, 40 for a grid too large to show whole.
+function layoutPhone(W, H) {
+  const wide = isWide(), pad = 4, gap = 6, frame = 16, py = 5, sg = 5, kg = wide ? 4 : 5;
+  const sideW = wide ? clamp(W * .46, 324, 420) : W - 2 * pad;
+  const room = wide ? W - 2 * pad - gap - sideW : W - 2 * pad;
+  stripEl.hidden = wide ? H < 260 : innerHeight < 620;
+  const fixed = 2 * py + 58 + sg + (stripEl.hidden ? 0 : 44 + sg) + 2 * kg + 4;
+  const fitW = (room - frame) / G.cols, fitH = (H - 2 * pad - frame) / G.rows;
+  const best = wide ? Math.min(fitW, fitH) : fitW;
+  cw = cell = Math.floor(clamp(best, best < 34 ? 40 : 34, 64));
+  const left = wide ? H - 2 * pad : H - 2 * pad - gap - Math.min(G.rows * cell + frame, H * .6);
+  const kh = Math.floor(clamp((left - fixed) / 3, 44, 56));
+  desk.classList.remove('rows2');
+  side.style.minHeight = '';
+  set('--pad', pad); set('--gap', gap); set('--c', cell); set('--cw', cw); set('--side', sideW); set('--f', cell * .62);
+  set('--py', py); set('--sg', sg); set('--kg', kg); set('--bw', 36); set('--t', 16);
+  set('--sh', 44); set('--sf', 24); set('--kh', kh); set('--kf', clamp((sideW - 12 - 9 * kg) / 10 * .7, 20, 28));
+  fitPrint();
+}
+// On a phone, brings the word he is on into the frame of the grid, with its definition when both fit, else the
+// cell of the next letter. It moves only for another word, cell or size, so a swipe of his stays.
+let panned = '';
+function panTo() {
+  if (!isPhone()) { panned = ''; return; }
+  const key = [word, at, cell, sheet.clientWidth, sheet.clientHeight, built].join(':');
+  if (panned === key) return;
+  const glide = panned.split(':')[5] === built && !reducedMotion.matches;
+  panned = key;
+  const w = WS()[word], span = (list, size, view, now) => {
+    const lo = Math.min(...list) * size, hi = (Math.max(...list) + 1) * size + 16;
+    return hi - lo <= view ? [lo, hi] : [Math.max(0, now - 1) * size, (now + 2) * size + 16];
+  };
+  const to = ([lo, hi], from, view) => lo < from ? lo : hi > from + view ? hi - view : from;
+  const col = i => i % G.cols, row = i => Math.floor(i / G.cols), all = [w.clue, ...w.cells];
+  const vw = sheet.clientWidth, vh = sheet.clientHeight;
+  sheet.scrollTo({ left: to(span(all.map(col), cw, vw, col(at)), sheet.scrollLeft, vw), top: to(span(all.map(row), cell, vh, row(at)), sheet.scrollTop, vh), behavior: glide ? 'smooth' : 'auto' });
+}
+// The definition in the card of a phone: two lines at most.
+function fitDef() {
+  const t = $('defText');
+  if (!isPhone()) return;
+  for (let size = 20; size >= 14; size--) { set('--df', size); if (t.scrollHeight <= 41 && t.scrollWidth <= t.clientWidth) break; }
 }
 // The print of the definitions and the arrows, drawn again when the grid or the size of its cells changes.
 // Each definition takes the largest type, by half pixels up to a quarter of the cell and 24 px, at which it stands
@@ -917,6 +975,7 @@ function fitPrint() {
   for (const [w, p] of partEls) {
     const t = p.firstChild, H = p.clientHeight - 2;
     const fits = half => { t.style.setProperty('--pf', half / 2 + 'px'); return t.offsetHeight <= H && t.scrollWidth <= t.clientWidth; };
+    t.classList.remove('more');
     const best = text => {
       t.textContent = text;
       let lo = 6, hi = most;
@@ -927,6 +986,7 @@ function fitPrint() {
     const size = parted >= whole + 3 ? parted : whole;
     t.textContent = size === whole ? G.defs[w] : cut;
     t.style.setProperty('--pf', size / 2 + 'px');
+    t.classList.toggle('more', isPhone() && size < 13);
   }
   // The arrows: small and black, on the edge of the first letter of the word, as printed. A straight one is
   // a point; a bent one, from the first row or the first column, a short line that turns, then the point.
@@ -1001,6 +1061,7 @@ function render(opts = {}) {
   $('defBadge').innerHTML = glyph(done.has(word) ? 'check' : cur.arrow);
   $('defText').textContent = G.defs[word];
   $('defMeta').textContent = `${direction(word)} · ${lettersOf(word)}`;
+  fitDef();
   if (opts.newDef && !reducedMotion.matches) { d.classList.remove('new'); void d.offsetWidth; d.classList.add('new'); }
   while (stripEls.length < n) { const b = document.createElement('button'); stripEl.appendChild(b); stripEls.push(b); }
   while (stripEls.length > n) stripEls.pop().remove();
@@ -1010,6 +1071,7 @@ function render(opts = {}) {
     b.className = [sure.has(i) ? 'found' : given(i) ? 'given' : '', i === at && !over ? 'cur' : '', ch ? '' : 'blank', G.wrong[i] === '1' ? 'wrong' : '', i === justCell ? 'just' : ''].filter(Boolean).join(' ');
     b.setAttribute('aria-label', `Lettre ${k + 1} du mot : ${ch || 'vide'}`);
   });
+  panTo();
   justCell = -1; aidCell = -1; popWords = [];
   for (const id of ['hintBtn', 'checkBtn']) { $(id).disabled = over; $(id).dataset.why = 'Cette grille est finie : cliquez sur « Nouvelle partie ».'; }
   // The next button to press when he waits (lib/kit.js): « Vérifier » on a word full but not right (Facile/Moyen)

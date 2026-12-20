@@ -19,7 +19,10 @@
   const STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.5, 1.75, 2];
   const read = () => { try { const v = +JSON.parse(localStorage.getItem(KEY)); return STEPS.includes(v) ? v : STEPS[0]; } catch (e) { return STEPS[0]; } };
   const write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} };
-  const phone = () => innerWidth < 700;
+  // WebKit can deliver resize before a MediaQueryList updates. Read the same
+  // window dimensions for the phone toolbar and the card layout in that frame.
+  const phoneLandscape = () => innerWidth >= 560 && innerWidth <= 960 && innerHeight <= 500;
+  const phone = () => innerWidth < 700 || phoneLandscape();
   const max = () => phone() ? 1 : Math.max(1, ...STEPS.filter(s => innerWidth / s >= 1050 && innerHeight / s >= 520));
   const min = () => phone() ? 1 : STEPS[0];
   let wanted = read(), z = 1;
@@ -30,6 +33,7 @@
     z = next;
     const root = document.documentElement;
     root.style.zoom = z === 1 ? '' : String(z);
+    root.classList.toggle('phone-ui', phone());
     root.classList.toggle('narrow', innerWidth / z <= 1340);
     root.classList.toggle('short', innerHeight / z <= 660);
     root.classList.toggle('low', innerHeight / z <= 600);
@@ -57,7 +61,7 @@
   .zoom button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 3px #1B2422; }
   .zoom button:disabled, .zoom button:disabled:hover { background: rgba(255,255,255,.55); color: #6E7874; border: 2px dashed #C9D1CE;
     box-shadow: none; transform: none; cursor: default; }
-  @media (max-width: 699px) { .zoom { display: none !important; } }`;
+  .phone-ui .zoom { display: none !important; }`;
   const glass = sign => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M7.5 10.5h6${sign > 0 ? 'M10.5 7.5v6' : ''}"/></svg>`;
 
   function draw(box) {
@@ -99,5 +103,5 @@
   // Another window changed the size.
   addEventListener('storage', e => { if (e.key === KEY) { wanted = read(); apply(); } });
 
-  window.Zoom = { z: () => z };
+  window.Zoom = { z: () => z, phoneLandscape };
 })();

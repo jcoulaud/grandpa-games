@@ -118,24 +118,54 @@
   html.short #place { min-height: 48px; }
   html.low #spinBall { width: 24px; height: 24px; }
 
-  /* A phone: the table upright on top, then the players side by side, then « Votre coup ». */
-  @media (max-width: 699px) {
-    #table { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; margin: 0 5px 5px; gap: 6px; }
-    #side { gap: 6px; }
-    #players { grid-template-columns: 1fr 1fr; padding: 4px; }
-    #console { grid-column: 1 / -1; padding: 6px 8px 8px; gap: 6px; }
-    .player { padding: 2px 4px 4px; grid-template-columns: 28px minmax(0, 1fr); gap: 0 6px; }
-    .player img { width: 28px; height: 28px; grid-row: 1; }
-    .player .line { font-size: 14px; } .player .name { font-size: 16px; }
-    .tray { grid-column: 1 / -1; }
-    .tray { gap: 2px; min-height: 22px; } .tray .open { font-size: 13px; }
-    .mb { width: 22px; height: 22px; } .mb b { width: 14px; height: 14px; font-size: 10px; } .mb.eight { margin-left: 3px; }
-    .controls { grid-template-columns: 60px minmax(0, 1fr); gap: 4px; }
-    .controls h3 { font-size: 16px; }
-    .keys button { flex-basis: 44px; min-height: 44px; }
-    .meter { font-size: 15px; }
-    #shoot { min-height: 50px; }
-    #ribbon { font-size: 28px; padding: 6px 22px; }
+  /* A phone (lib/zoom.js sets .phone-ui): the table first, as large as the room allows, then the players on one
+     strip and the keys. « #table » in each rule outranks the rules of a short window, which a phone also is. */
+  #spinBtn, .tight { display: none; }
+  .phone-ui .wide { display: none; } .phone-ui .tight { display: inline; }
+  .phone-ui #table#table { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; margin: 0 5px 5px; gap: 6px; }
+  .phone-ui #table #side { display: flex; align-items: stretch; gap: 5px; }
+  .phone-ui #table #players { grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; }
+  .phone-ui #table .player { display: flex; flex-wrap: wrap; gap: 0 6px; padding: 1px 5px 3px; border-width: 2px; align-content: center; }
+  .phone-ui #table .player img { width: 22px; height: 22px; }
+  .phone-ui #table .player .name { font-size: 15px; }
+  /* The yellow frame and the message line say whose turn it is. */
+  .phone-ui #table .player .now { display: none; }
+  .phone-ui #table .tray { flex: 0 0 100%; flex-wrap: nowrap; gap: 2px; min-height: 18px; }
+  .phone-ui #table .tray .open { font-size: 13px; }
+  .phone-ui #table .mb { flex: 0 1 18px; width: auto; height: auto; aspect-ratio: 1; min-width: 0; }
+  .phone-ui #table .mb b { display: none; }
+  .phone-ui #table .mb.eight { margin-left: 4px; }
+  .phone-ui #table #console { padding: 5px 8px 8px; gap: 3px; container-type: normal; }
+  .phone-ui #table .controls { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px; }
+  .phone-ui #table .controls h3 { font-size: 15px; }
+  .phone-ui #table .keys button { flex: 0 0 46px; min-height: 44px; }
+  .phone-ui #table .meter { font-size: 14px; }
+  .phone-ui #table :is(#segments i, #aimScale i) { height: 12px; }
+  .phone-ui #table #aimScale i.mid { height: 16px; }
+  .phone-ui #table #spinBall { width: 24px; height: 24px; }
+  .phone-ui #table .actions { margin: 2px 0 0; gap: 6px; }
+  .phone-ui #table .actions button { min-height: 48px; padding: 2px 6px; justify-content: center; text-align: center; line-height: 1.1; font-size: 15px; }
+  .phone-ui #table #shoot { font-size: 21px; }
+  .phone-ui #table #place { flex-grow: 1.2; }
+  .phone-ui #ribbon { font-size: 28px; padding: 6px 22px; }
+  /* No room for three settings: « Régler l’effet » puts the effect in the place of the force. */
+  @media (min-height: 501px) and (max-height: 699px), (max-width: 359px), (max-height: 385px) {
+    .phone-ui #table #spinBtn { display: inline-flex; flex: 0 0 84px; }
+    .phone-ui #table #spinBtn.set { background: #FFF1C7; }
+    .phone-ui #table #console:not(.spinning) .spin, .phone-ui #table #console.spinning .power { display: none; }
+  }
+  /* A phone on its side: the table on the left, the players and the keys on the right. */
+  @media (min-width: 560px) and (max-height: 500px) {
+    .phone-ui #table#table { grid-template-columns: minmax(0, 1fr) clamp(240px, 33%, 300px); grid-template-rows: minmax(0, 1fr); }
+    .phone-ui #table #console { padding: 3px 7px 6px; gap: 2px; }
+    .phone-ui #table .controls { grid-template-columns: 42px minmax(0, 1fr); gap: 2px; }
+    .phone-ui #table .controls h3 { font-size: 14px; }
+    .phone-ui #table .meter { font-size: 13px; line-height: 1; }
+    .phone-ui #table #aimScale i.mid { height: 14px; }
+    .phone-ui #table .actions { margin: 0; }
+    .phone-ui #table .actions button { min-height: 46px; }
+    .phone-ui #table #spinBtn { flex-basis: 64px; }
+    .phone-ui #table :is(#spinBtn, #place) { font-size: 14px; padding-inline: 2px; }
   }
 
   /* ---------- The rules guide ----------
@@ -182,15 +212,15 @@
         <button id="turnLeft" aria-label="Tourner la queue un peu vers la gauche"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 15a8 8 0 0 0-14-5M4 4v6h6"/></svg></button>
         <div class="meter"><div id="aimScale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="mid"></i><i></i><i></i><i></i><i></i><i></i></div><span id="aimLabel">Tout droit</span></div>
         <button id="turnRight" aria-label="Tourner la queue un peu vers la droite"><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15a8 8 0 0 1 14-5M20 4v6h-6"/></svg></button></div></div>
-      <div class="controls"><h3>Force</h3><div class="keys">
+      <div class="controls power"><h3>Force</h3><div class="keys">
         <button id="weaker" aria-label="Moins de force">−</button>
         <div class="meter"><div id="segments" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span id="forceLabel">5 sur 10</span></div>
         <button id="stronger" aria-label="Plus de force">+</button></div></div>
-      <div class="controls"><h3>Effet</h3><div class="keys">
+      <div class="controls spin"><h3>Effet</h3><div class="keys">
         <button id="spinDown" aria-label="Plus de rétro : la blanche revient en arrière">▼</button>
         <div class="meter"><span id="spinBall" aria-hidden="true"><i></i></span><span id="spinLabel">Au centre</span></div>
         <button id="spinUp" aria-label="Plus de coulé : la blanche suit la bille">▲</button></div></div>
-      <div class="actions"><button id="place" hidden>Déplacer la blanche</button><button id="shoot" class="primary">Tirer</button></div>
+      <div class="actions"><button id="spinBtn">Régler l’effet</button><button id="place" hidden>Déplacer la blanche</button><button id="shoot" class="primary">Tirer</button></div>
     </aside>
   </div>
 </main>
@@ -218,6 +248,8 @@
     <p class="guide-lead">Cliquez sur « Que jouer maintenant ? ».</p>
     <p class="guide-more">La queue se tourne vers un bon coup. « Annuler le dernier coup » reprend votre tir.</p></section>
 </div>
-<script src="../lib/store.js"></script><script src="../lib/kit.js"></script><script type="module" src="game.js"></script>
+<script src="../lib/store.js"></script><script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
+<script src="../lib/kit.js"></script><script type="module" src="game.js"></script>
 </body>
 </html>

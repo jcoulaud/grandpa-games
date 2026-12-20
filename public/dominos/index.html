@@ -179,7 +179,7 @@
   #table.low #stack { display: none; }
 
   /* A phone: the two players in a row on top, the mat, then his dominoes and the pioche. */
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     #table { padding: 6px 6px 8px; gap: 6px; }
     #board { gap: 6px; }
     .seat { padding: 6px 8px 6px 6px; gap: 6px; border-radius: 14px; }
@@ -189,8 +189,7 @@
     #seat0 { order: 2; padding: 4px 10px 4px 4px; }
     #seat0 .ava { width: 34px; height: 34px; } #seat0 .now { display: none; }
     #table { overflow-y: auto; touch-action: pan-y; }
-    #board { flex: 1 0 auto; }
-    #board.top { grid-template-rows: auto minmax(260px, 1fr); }
+    #board { flex: 1 1 0; }
     #pile { order: 3; flex-direction: row; }
     #hand { order: 1; flex-basis: 100%; }
     #stack { display: none; }
@@ -243,7 +242,7 @@
   html.low .dg-hand { --u: 34px; }
   html.low .dg-way { width: 260px; height: 164px; }
   html.low .dg-count { --u: 26px; }
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     .dg-pic { --u: 22px; padding: 12px 8px; gap: 10px; }
     .dg-hand { --u: 26px; gap: 8px; }
     .dg-count { --u: 16px; }
@@ -254,6 +253,27 @@
     .ghost, .dom.can::after, .dom.hint::before, .dom.shake, .lt.fresh::after { animation: none; }
     .dom, .seat { transition: none; }
   }
+
+  .phone-ui #me { gap: 5px; }
+  .phone-ui #pile { gap: 6px; }
+  .phone-ui #count { font-size: 13px; }
+  .phone-ui #drawBtn { padding-inline: 8px; }
+  .phone-ui #seat0 { padding: 4px 8px; }
+  .phone-ui #board.top { min-height: 190px; }
+  @media (max-width: 389px), (max-height: 500px) {
+    .phone-ui .seat .ava { display: none; }
+    .phone-ui .seat { padding: 4px 6px; }
+  }
+  @media (min-width: 560px) and (max-height: 500px) {
+    .phone-ui #board { min-height: 118px; }
+    .phone-ui #board .seat { width: 86px; }
+    .phone-ui #me { flex-wrap: nowrap; align-items: center; padding: 0; }
+    .phone-ui #hand { flex: 1; order: 2; }
+    .phone-ui #seat0 { order: 1; }
+    .phone-ui #pile { flex-direction: column; gap: 2px; }
+    .phone-ui #table.low #board .seat { padding: 6px 2px; }
+  }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -367,6 +387,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script src="line.js"></script>
@@ -971,13 +993,14 @@ function shake(e) { if (!e) return; window.Sound?.play('bad'); e.classList.remov
 // window is wide, above it otherwise.
 const table = $('table');
 function layout() {
-  const W = table.clientWidth, H = table.clientHeight, phone = innerWidth < 700;
-  const top = phone || W < 900;
+  const W = table.clientWidth, H = table.clientHeight, phone = document.documentElement.classList.contains('phone-ui');
+  const landscape = phone && W >= 560 && innerHeight <= 500;
+  const top = !landscape && (phone || W < 900);
   $('board').classList.toggle('top', top);
   table.classList.toggle('low', H < 430);
   const n = Math.max(7, view ? view.hands[0].length : 7);
   const sideW = phone ? 0 : 240 + 130;   // his place and the pioche
-  let hw = phone ? Math.min(46, (W - 12) / (Math.min(n, 8) * 1.18)) : Math.min(64, H * .1, (W - sideW - 60) / (n * 1.18));
+  let hw = phone ? Math.min(landscape ? 32 : 46, (W - (landscape ? 230 : 26)) / (Math.min(n, 8) * 1.18)) : Math.min(64, H * .1, (W - sideW - 60) / (n * 1.18));
   hw = Math.max(phone ? 30 : 34, Math.floor(hw));
   document.documentElement.style.setProperty('--hw', hw + 'px');
   document.documentElement.style.setProperty('--seatW', (W >= 1500 ? 220 : W >= 1200 ? 172 : 150) + 'px');

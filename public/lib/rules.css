@@ -363,7 +363,7 @@ figcaption { padding: 1rem 1.25rem 1.15rem; color: #2c3633; font-size: 19px; lin
   .rules-contents li { border-top: 1px solid var(--rule-line); }
   .rules-contents ul a { gap: .75em; min-height: 52px; padding: .45em .25em; border-radius: 6px; }
   .rules-contents ul a::after { content: "›"; flex: none; margin-inline-start: auto; font-size: 1.3em; line-height: 1; }
-  .rules-contents .play { display: none; }
+  .rules-contents .play, .rules-footer .play.duplicate { display: none; }
 }
 @media (max-width: 560px) {
   body { font-size: 18px; }
@@ -381,6 +381,8 @@ figcaption { padding: 1rem 1.25rem 1.15rem; color: #2c3633; font-size: 19px; lin
   .example-card { width: clamp(40px, 14vw, 80px); }
   figcaption { font-size: 17px; }
   .score { font-size: 16px; }
+  .score tbody th { white-space: normal; }
+  .score :is(th, td) { hyphens: auto; overflow-wrap: anywhere; }
   .score :is(th, td) { padding: .4em .3em; }
 }
 @media (prefers-reduced-motion: reduce) { .play { transition: none; } }

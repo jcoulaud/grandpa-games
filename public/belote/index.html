@@ -92,14 +92,6 @@
   #seat0 { padding: 6px 14px 6px 6px; border-radius: 18px; z-index: 25; background: var(--cream); }
   #seat0 .ava { width: 44px; height: 44px; }
   #seat0 .now { min-height: 0; }
-  /* A phone: the three seats in one row on top, each a face over a name and what the player does. */
-  body.phone .seat:not(#seat0) { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 14px; min-width: 0; text-align: center; }
-  body.phone .seat:not(#seat0) .ava { width: 30px; height: 30px; }
-  body.phone .seat:not(#seat0) b { font-size: 18px; justify-content: center; }
-  body.phone .seat .where, body.phone .seat:not(#seat0) .tag { display: none; }
-  body.phone .seat .now { white-space: normal; font-size: 16px; line-height: 1.1; min-height: 18px; justify-content: center; }
-  body.phone .seat .now .dots { display: none; }
-  body.phone .seat > div { min-width: 0; }
   /* His own seat would cover the trick: the message line and "À vous" in the trick say his turn. */
   body.phone #seat0 { display: none; }
 
@@ -170,10 +162,6 @@
   #bidBtns button svg { width: 32px; height: 32px; stroke: none; }
   #bidBtns button.hint { background: var(--gold); border-color: #8A5F00; box-shadow: 0 5px 0 #8A5F00, 0 0 0 5px rgba(255,200,61,.5); }
   #table.low #bidBtns button { min-height: 58px; padding-inline: 16px; font-size: 24px; }
-  body.phone #bidBar { padding: 8px; gap: 10px; }
-  body.phone #bidBar h2 { font-size: 20px; white-space: normal; width: 0; min-width: 100%; }
-  body.phone #bidBtns { gap: 8px; }
-  body.phone #bidBtns button { font-size: 20px; padding: 4px 10px; min-height: 54px; }
   #scoreSheet table { border-collapse: collapse; font: 600 22px/1.2 var(--ui); }
   /* The end of the game is this sheet, not a dialog after it (.end): a gold trophy for a win, the result as
      a large title, one short line, the two teams side by side with their faces and their total in large
@@ -214,22 +202,17 @@
   #scoreSheet .note { font: 700 22px/1.35 var(--ui); color: #5A3A10; max-width: 560px; }
   #scoreSheet .note.bad { color: #8A1C1C; }
   /* A low table: the score sheet takes two columns, the words on the left and the points on the right. */
-  #table.low #scoreSheet.on { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto 1fr; gap: 10px 26px; align-items: center; text-align: left; }
-  #table.low #scoreSheet h2 { grid-area: 1 / 1; }
-  #table.low #scoreSheet .note { grid-area: 2 / 1; max-width: 340px; }
-  #table.low #scoreSheet .btns { grid-area: 3 / 1; justify-self: start; align-self: start; }
-  #table.low #scoreSheet.won .trophy { display: none; }
-  #table.low #scoreSheet.end #scoreTeams { grid-area: 1 / 2 / 4 / 3; align-self: center; width: 380px; }
-  #table.low #scoreSheet.end .btns { flex-direction: column; width: 100%; }
-  #table.low #scoreSheet.end { min-width: 0; }
-  body.phone #scoreSheet.end { min-width: 0; padding: 18px 14px; }
-  body.phone #scoreSheet.end .btns { flex-direction: column; }
-  body.phone .team .pts { font-size: 36px; } body.phone .team .avs img { width: 40px; height: 40px; }
-  #table.low #scoreSheet .wins { grid-area: 2 / 1; align-self: end; }
-  #table.low #scoreSheet table { grid-area: 1 / 2 / 4 / 3; }
-  #table.low #scoreSheet td { padding-block: 6px; }
-  body.phone #scoreSheet { padding: 16px 12px 18px; }
-  body.phone #scoreSheet th, body.phone #scoreSheet td { padding-inline: 8px; }
+  #table.split #scoreSheet.on { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto 1fr; gap: 10px 26px; align-items: center; text-align: left; }
+  #table.split #scoreSheet h2 { grid-area: 1 / 1; }
+  #table.split #scoreSheet .note { grid-area: 2 / 1; max-width: 340px; }
+  #table.split #scoreSheet .btns { grid-area: 3 / 1; justify-self: start; align-self: start; }
+  #table.split #scoreSheet.won .trophy { display: none; }
+  #table.split #scoreSheet.end #scoreTeams { grid-area: 1 / 2 / 4 / 3; align-self: center; width: 380px; }
+  #table.split #scoreSheet.end .btns { flex-direction: column; width: 100%; }
+  #table.split #scoreSheet.end { min-width: 0; }
+  #table.split #scoreSheet .wins { grid-area: 2 / 1; align-self: end; }
+  #table.split #scoreSheet table { grid-area: 1 / 2 / 4 / 3; }
+  #table.split #scoreSheet td { padding-block: 6px; }
   /* The end of the game: one fact per line. */
   #overText { white-space: pre-line; }
   body:has(#over.on) #scoreSheet { visibility: hidden; }
@@ -280,12 +263,45 @@
   #side.small-atout #atoutBox .big { width: 52px; height: 52px; }
   #side.small-atout #atoutBox .big svg { width: 34px; height: 34px; }
   #scores .goal { margin: 8px 0 0; font: 500 20px/1.3 var(--ui); color: #55605C; }
-  /* A phone: a strip under the seats with the trump and the totals. */
+  /* A phone: a strip with the trump and the totals, under the seats or in a corner. */
   #strip { position: absolute; z-index: 20; display: none; align-items: center; justify-content: center; gap: 12px; padding: 4px 12px; border-radius: 14px;
     background: #FFFDF6; color: var(--text); font: 600 20px/1.2 var(--ui); box-shadow: 0 3px 10px rgba(0,0,0,.3); white-space: nowrap; }
   #strip.on { display: flex; }
-  body.phone #strip { flex-wrap: wrap; gap: 0 12px; font-size: 17px; white-space: normal; }
   #strip svg { width: 22px; height: 22px; }
+
+  /* A phone (body.phone), upright or on its side (#table.land): each seat is a face, a name and what the player does. */
+  body.phone .seat:not(#seat0) { grid-template-columns: auto minmax(0, 1fr); gap: 0 6px; min-width: 0; min-height: 46px; padding: 4px 6px; border-radius: 12px; }
+  body.phone .seat .ava { width: 28px; height: 28px; }
+  body.phone .seat b { font-size: 16px; line-height: 1.2; }
+  body.phone .seat .where, body.phone .seat .tag, body.phone .seat .now .dots { display: none; }
+  body.phone .seat:not(#seat0) > div { align-self: center; } body.phone .seat .now:empty { display: none; }
+  body.phone .seat .now { gap: 4px; min-height: 18px; font-size: 14px; line-height: 1.2; } body.phone .seat .now svg { width: 15px; height: 15px; }
+  @media (max-width: 359px) { body.phone #strip { font-size: 14px; gap: 0 9px; } body.phone .seat:not(#seat0) .ava { display: none; } body.phone .seat:not(#seat0) { grid-template-columns: minmax(0, 1fr); } body.phone .seat:not(#seat0) :is(b, .now) { justify-content: center; } }
+  body.phone .card .first { font-size: 14px; padding: 0 6px; }
+  body.phone #bubble { max-width: min(300px, 92vw); padding: 8px 12px; font-size: 17px; line-height: 1.2; }
+  body.phone .callout { font-size: 20px; padding: 5px 12px; }
+  body.phone #retLabel { font-size: 15px; padding: 0 8px; }
+  body.phone #bidBar { padding: 9px; gap: 10px; border-radius: 16px; }
+  body.phone #bidBar .ask { gap: 8px; }
+  body.phone #bidBar h2 { font-size: 18px; padding: 0; }
+  body.phone #bidNote { font-size: 15px; margin: -4px 0 0; }
+  body.phone #bidBtns { gap: 9px; } body.phone #bidBar.grid #bidBtns { grid-template-columns: auto auto; }
+  body.phone #table.land #bidBar { padding: 7px; } body.phone #table.land #bidBtns { gap: 8px; } body.phone #table.land #bidBtns button { padding-inline: 8px; font-size: 18px; }
+  body.phone #bidBtns button { min-height: 47px; padding: 3px 12px; font-size: 19px; gap: 6px; } body.phone #bidBtns button svg { width: 24px; height: 24px; }
+  body.phone #strip { padding: 4px 8px; gap: 0 12px; flex-wrap: nowrap; white-space: nowrap; font-size: 15px; } body.phone #strip svg { width: 17px; height: 17px; }
+  body.phone #table.land #strip { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: 1px; padding: 5px 8px; font-size: 14px; border-radius: 12px; }
+  body.phone #scoreSheet { padding: 14px 12px; gap: 10px; border-radius: 18px; }
+  body.phone .sheet h2, body.phone #scoreSheet.end h2 { font-size: 20px; }
+  body.phone #scoreSheet .note, body.phone #scoreSheet.end .note, body.phone #scoreSheet .wins { font-size: 16px; }
+  body.phone #scoreSheet table { font-size: 17px; } body.phone #scoreSheet th { font-size: 14px; padding: 0 8px 4px; } body.phone #scoreSheet td { padding: 5px 8px; }
+  body.phone #scoreSheet .btns button, body.phone #scoreSheet.end .btns button { min-height: 46px; padding: 4px 14px; font-size: 17px; }
+  body.phone #scoreSheet.end { min-width: 0; gap: 12px; } body.phone #scoreSheet.end .note { display: none; }
+  body.phone #scoreSheet.end .btns button { flex: 1; padding: 4px 8px; font-size: 16px; white-space: nowrap; } body.phone #scoreSheet.end .btns button svg { display: none; }
+  body.phone #table.land #scoreSheet.end .btns { flex-direction: row; } body.phone #table.land #scoreSheet.end { column-gap: 12px; }
+  body.phone #scoreSheet.won .trophy { width: 60px; height: 60px; } @media (max-height: 620px) { body.phone #scoreSheet.won .trophy { display: none; } }
+  body.phone .team { padding: 14px 8px 10px; } body.phone .team .who { font-size: 15px; } body.phone .team .pts { font-size: 32px; } body.phone .team .pts small { font-size: 14px; } body.phone .team .tag { font-size: 13px; padding: 2px 8px; }
+  body.phone .team .avs img { width: 38px; height: 38px; }
+  body.phone #table.land #scoreSheet .note { max-width: 220px; } body.phone #table.land #scoreSheet.end #scoreTeams { width: 240px; gap: 8px; }
 
   /* Little cream playing cards drift down in three waves. */
   #joy { position: fixed; inset: 0; z-index: 4500; pointer-events: none; overflow: hidden; }
@@ -477,6 +493,8 @@
 
 <script src="../lib/store.js"></script>
 <script src="../lib/cards.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -585,6 +603,7 @@ function refuseText(why) {
   return "Vous devez surcouper : jouez un atout plus fort que celui posé.";
 }
 function turnMessage() {
+  if (L?.phone && G.turn === 0 && bidding()) return G.phase === 'bid1' ? `À vous : prenez-vous ${SUIT_DE(suit(G.turnup))} ?` : "À vous : choisissez l'atout, ou passez.";
   if (G.phase === 'bid1' && G.turn === 0) return `À vous de parler. Si vous prenez, le ${sname(suit(G.turnup))} devient l'atout. Cliquez sur « Je prends » ou « Je passe ».`;
   if (G.phase === 'bid2' && G.turn === 0) return `Deuxième tour, sans le ${sname(suit(G.turnup))} : cliquez sur une couleur pour l'atout, ou sur « Je passe ».`;
   if (G.phase !== 'play' || G.turn !== 0) return '';
@@ -926,19 +945,26 @@ function cardEl(c) {
 // their text before this runs, since their sizes set the rest.
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
-  const narrow = W < 700, low = !narrow && H < 430;
-  const sideW = narrow ? 0 : W >= 1300 ? 300 : 272, pad = narrow ? 8 : 18;
+  const land = Zoom.phoneLandscape(), narrow = !land && W < 700, phone = land || narrow, low = !phone && H < 430;
+  const sideW = phone ? 0 : W >= 1300 ? 300 : 272, pad = phone ? 8 : 18;
   const PW = W - 2 * pad - sideW, cx = Math.round(pad + PW / 2);
   const s0 = $('seat0'), s1 = $('seat1'), s2 = $('seat2'), s3 = $('seat3');
   const bottom = e => e.offsetTop + e.offsetHeight;
   // The card width that fits under a band starting at top: the trick (1.62 h), the rise (.1 h), the hand.
-  const size = top => Math.floor(Math.max(56, Math.min((PW - 10) / (narrow ? 5.2 : 5.9), (H - top - 20) / 2.72 / 1.3, 160)));
+  const size = top => Math.floor(Math.max(56, Math.min((PW - 10) / (land ? 5.6 : narrow ? 4.2 : 5.9), (H - top - 20) / 2.72 / 1.3, phone ? 92 : 160)));
   let bandTop, row = true;
-  if (narrow) {
+  const strip = $('strip'), corner = Math.floor(Math.min(170, (PW - 292) / 2));
+  strip.style.height = '';
+  if (land) {
+    // A phone on its side: Simone and André in the top corners, Henri under André, and the strip under Simone,
+    // so the trick and his hand take the whole height between them.
+    for (const [e, x] of [[s3, pad], [s2, W - pad - corner], [s1, W - pad - corner], [strip, pad]]) { e.style.width = corner + 'px'; e.style.left = x + 'px'; e.style.top = '6px'; }
+    bandTop = 6;
+  } else if (narrow) {
     // A phone: Simone, André and Henri in one row on top, as they sit, and the strip under them.
     const sw = Math.floor((PW - 16) / 3);
     [s3, s2, s1].forEach((e, i) => { e.style.width = sw + 'px'; e.style.left = pad + i * (sw + 8) + 'px'; e.style.top = '8px'; });
-    const strip = $('strip'), top = Math.max(...[s1, s2, s3].map(bottom)) + 8;
+    const top = Math.max(...[s1, s2, s3].map(bottom)) + 6;
     strip.style.left = pad + 'px'; strip.style.width = PW + 'px'; strip.style.top = top + 'px';
     bandTop = top + strip.offsetHeight + 10;
   } else {
@@ -959,10 +985,12 @@ function layout() {
   const w = size(bandTop), h = Math.round(w * 1.3);
   document.documentElement.style.setProperty('--w', w + 'px');
   document.documentElement.style.setProperty('--h', h + 'px');
-  const handTop = H - 8 - h, bandBot = handTop - Math.round(h * .1) - 12;
+  const handTop = H - (phone ? 5 : 8) - h, bandBot = handTop - Math.round(h * .1) - 12;
   const cy = Math.round((bandTop + bandBot) / 2);
   // The free width between Simone and Henri, for the bids.
-  let gapW = PW;
+  let gapW = land ? PW - 2 * corner - 12 : PW;
+  // The lower corners, on a phone on its side: above the rise of his cards.
+  if (land) for (const e of [s1, strip]) e.style.top = Math.max(bottom(s3) + 5, handTop - Math.round(h * .12) - 6 - e.offsetHeight) + 'px';
   if (!row) {
     // Simone and Henri beside the trick, above the rise of his cards, and below André if they meet him.
     const D = Math.max(1.62 * w + 30, 240), under = D < s2.offsetWidth / 2 + 8 ? bottom(s2) + 8 : 8;
@@ -974,16 +1002,16 @@ function layout() {
   // His own plate, left of a full hand, if there is room.
   s0.style.display = '';
   const s0x = cx - 2.95 * w - 14 - s0.offsetWidth;
-  if (narrow || s0x < pad) s0.style.display = 'none';
+  if (phone || s0x < pad) s0.style.display = 'none';
   else { s0.style.left = Math.round(s0x) + 'px'; s0.style.top = Math.round(H - 8 - s0.offsetHeight) + 'px'; }
   // The mat: from André's plate down under his hand, and from Simone's plate to Henri's.
   const mid = $('mid');
-  const mt = narrow ? bandTop - 6 : s2.offsetTop + Math.round(s2.offsetHeight / 2), mb = handTop + Math.round(h * .55);
-  const ml = narrow ? pad : Math.max(pad, Math.min(s3.offsetLeft + s3.offsetWidth / 2, cx - 3.3 * w));
-  const mr = narrow ? pad + PW : Math.min(pad + PW, Math.max(s1.offsetLeft + s1.offsetWidth / 2, cx + 3.3 * w));
+  const mt = land ? 4 : narrow ? bandTop - 6 : s2.offsetTop + Math.round(s2.offsetHeight / 2), mb = handTop + Math.round(h * .55);
+  const ml = phone ? pad : Math.max(pad, Math.min(s3.offsetLeft + s3.offsetWidth / 2, cx - 3.3 * w));
+  const mr = phone ? pad + PW : Math.min(pad + PW, Math.max(s1.offsetLeft + s1.offsetWidth / 2, cx + 3.3 * w));
   Object.assign(mid.style, { left: ml + 'px', top: mt + 'px', width: mr - ml + 'px', height: mb - mt + 'px',
     borderRadius: Math.round(Math.min(150, (mb - mt) * .42, (mr - ml) * .3)) + 'px' });
-  const L = { W, H, w, h, pad, PW, sideW, handTop, cx, cy, bandTop, bandBot, gapW, narrow, low, row };
+  const L = { W, H, w, h, pad, PW, sideW, handTop, cx, cy, bandTop, bandBot, gapW, narrow, land, phone, low, row };
   drawWays(L);
   return L;
 }
@@ -1030,7 +1058,7 @@ function seatNow(s, turnSeat) {
   const name = s === 0 ? '' : PLAYERS[s].name;
   if (turnSeat === s) {
     if (s === 0) return 'À vous';
-    return `<span class="dots"><i></i><i></i><i></i></span>${name} ${bidding() ? 'parle' : 'joue'}`;
+    return `<span class="dots"><i></i><i></i><i></i></span>${document.body.classList.contains('phone') ? '' : name + ' '}${bidding() ? 'parle' : 'joue'}`;
   }
   if (bidding()) {
     const said = G.bids.filter(b => b[0] === s).pop();
@@ -1045,8 +1073,12 @@ function render() {
   const playing = G.phase === 'play' && G.turn === 0 && !busy && !stale;
   const ok = new Set(playing ? legal(G) : []);
   const inPlay = !bidding();
-  const narrow = table.clientWidth < 700;
+  const land = Zoom.phoneLandscape(), narrow = land || table.clientWidth < 700;
   table.classList.toggle('low', !narrow && table.clientHeight < 430);
+  table.classList.toggle('land', land);
+  // The score sheet in two columns.
+  table.classList.toggle('split', land || (!narrow && table.clientHeight < 430));
+  table.classList.toggle('big-ix', narrow); table.classList.toggle('in-hand', narrow);
   document.body.classList.toggle('phone', narrow);
 
   // The seats: name, where, the dealer and the taker, what they say.
@@ -1072,7 +1104,7 @@ function render() {
   const live = new Set();
   const hand = G.hands[0];
   const n = hand.length;
-  const stepX = n > 1 ? Math.min(w * .7, (PW - w) / (n - 1)) : 0;
+  const stepX = n > 1 ? Math.min(w * (L.phone ? .85 : .7), (PW - w) / (n - 1)) : 0;
   const x0 = cx - (w + stepX * (n - 1)) / 2;
   L.stepX = stepX;
   const fresh = dealing; dealing = null;
@@ -1179,7 +1211,7 @@ function placeTurnup(fresh) {
     // The retourne lies in his answer, on the left. Without room, it hides under the answer.
     const shapes = bidOptions(G).length > 2
       ? ['', 'grid', 'col', 'nocard', 'nocard grid', 'bare', 'bare grid', 'nocard bare', 'nocard bare grid', 'nocard bare col']
-      : ['', 'col', 'bare', 'bare col', 'nocard', 'nocard col', 'nocard bare col'];
+      : L.phone ? ['', 'col', 'col bare', 'bare', 'nocard', 'nocard col', 'nocard bare col'] : ['', 'col', 'bare', 'bare col', 'nocard', 'nocard col', 'nocard bare col'];
     // The line under the question goes first, before the retourne and the question: the message line says it too.
     const full = shapes.filter(s => !/nocard|bare/.test(s));
     const order = [...full, ...full.map(s => s + ' nonote'), ...shapes.filter(s => !full.includes(s)).flatMap(s => [s, s + ' nonote'])];
@@ -1225,7 +1257,7 @@ function renderScoreSheet() {
   $('leaveBtn').hidden = !over;
   const bel = [0, 1].map(t => G.belote !== null && team(G.belote) === t ? 20 : 0);
   const row = (label, a, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="n us">${a}</td><td class="n">${b}</td></tr>`;
-  const [a, b] = L.narrow ? ['Nous', 'Eux'] : [US, THEM];
+  const [a, b] = L.phone ? ['Nous', 'Eux'] : [US, THEM];
   // The end of the game shows the totals only: the last hand stays in the side column.
   $('scoreTable').innerHTML = `<tr><th><span class="sr">Ligne</span></th><th>${a}</th><th>${b}</th></tr>`
     + (over ? '' : row('Les plis', G.won[0], G.won[1])
@@ -1238,12 +1270,13 @@ function renderScoreSheet() {
 
 // A phone: a strip under the seats with the trump and the totals. layout() places it.
 function renderStrip() {
-  const strip = $('strip'), narrow = table.clientWidth < 700, inPlay = !bidding();
-  strip.classList.toggle('on', narrow);
-  if (!narrow) return;
-  const trumpLine = inPlay ? `${suitSvg(G.trump)}Atout ${sname(G.trump)}` : 'Atout : pas encore choisi';
-  const by = inPlay ? `, ${G.taker === 0 ? 'vous' : PLAYERS[G.taker].name}` : '';
-  strip.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px">${trumpLine}${by}</span><span>Nous ${G.scores[0]} · Eux ${G.scores[1]}</span>`;
+  const strip = $('strip'), phone = Zoom.phoneLandscape() || table.clientWidth < 700, inPlay = !bidding();
+  strip.classList.toggle('on', phone);
+  if (!phone) return;
+  // The trump as its suit, with who took it.
+  const trumpLine = inPlay ? `Atout ${suitSvg(G.trump)} ${G.taker === 0 ? 'Vous' : PLAYERS[G.taker].name}` : 'Atout à choisir';
+  strip.setAttribute('aria-label', inPlay ? `Atout ${sname(G.trump)}` : trumpLine);
+  strip.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px">${trumpLine}</span><span>Nous ${G.scores[0]}</span><span>Eux ${G.scores[1]}</span>`;
 }
 // The side column: the trump, the scores and the last trick.
 function renderSide() {
@@ -1360,6 +1393,7 @@ function shake(c) {
    click within half a second near the same spot is a double-click: it counts as one click. */
 // The browser counts successive mouse clicks, including clicks on native dialog buttons.
 addEventListener('click', e => {
+  if (e.target.closest('#help')) return; // Each tap can turn a page of the guide.
   if (e.detail > 1 && e.target.closest('button')) {
     e.preventDefault(); e.stopImmediatePropagation();
   }
@@ -1423,6 +1457,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape' && !Kit.escape() && hint) { hint = null; say(turnMessage()); render(); }
 });
 addEventListener('resize', () => render());
+// The first deal can start before Lexend loads. Fit the bid again with the final button widths.
+document.fonts.ready.then(() => { if (L?.phone && bidding()) placeTurnup(); });
 
 // The way of play in the rules guide, drawn as on the mat.
 document.querySelectorAll('#help .bp-ways').forEach(svg => { svg.innerHTML = waysHtml(120, 68, 104, 54, 5, 20); });

@@ -75,7 +75,7 @@ function panels() {
           : busy ? 'Joue' : 'À son tour'
         : 'Attend son tour';
     const tray = box.querySelector('.tray');
-    if (!group) tray.innerHTML = '<span class="open">Billes pas encore choisies</span>';
+    if (!group) tray.innerHTML = '<span class="open">Billes <span class="wide">pas encore choisies</span><span class="tight">à choisir</span></span>';
     else {
       const on = new Set(game.balls.map((b) => b.id)),
         ids = group === 'pleines' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
@@ -160,6 +160,7 @@ function controls() {
   [...$('segments').children].forEach((seg, i) => seg.classList.toggle('on', i < shown));
   $('forceLabel').textContent = shown + ' sur 10';
   $('spinLabel').textContent = ['Rétro', 'Au centre', 'Coulé'][aim.spin + 1];
+  $('spinBtn').classList.toggle('set', aim.spin !== 0);
   $('spinBall').firstElementChild.style.translate = '0 ' + -aim.spin * 8 + 'px';
   const mine = myTurn() && !busy && !stale;
   for (const id of ['turnLeft', 'turnRight', 'weaker', 'stronger', 'spinDown', 'spinUp', 'shoot']) $(id).disabled = !mine || placing;
@@ -192,6 +193,11 @@ function controls() {
   // At Facile, the balls he may play wear a soft gold edge on his turn.
   view.state.marks = game.level === 'facile' && mine && !placing ? game.balls.map((b) => b.id).filter((id) => E.legalFirst(game, id)) : [];
 }
+// A small phone shows two settings at a time: the aim, with the force or the effect.
+function showSpin(on) {
+  $('console').classList.toggle('spinning', on);
+  $('spinBtn').textContent = on ? 'Régler la force' : 'Régler l’effet';
+}
 function render(message) {
   Kit.gameOver(over());
   panels();
@@ -207,6 +213,7 @@ function newTurn(message) {
   placing = false;
   hand = game.ballInHand ? E.suggestPlace(game) : null;
   aim = { angle: aimAtNearest(), power: game.broken ? 5 : 9, spin: 0 };
+  showSpin(false);
   aimed(false);
   render(
     message +
@@ -231,6 +238,16 @@ function aimAtNearest() {
   return Math.atan2(t.y - cue.y, t.x - cue.x);
 }
 const ballAt = (p, balls = ballsNow()) => balls.find((b) => b.id !== 0 && Math.hypot(b.x - p.x, b.y - p.y) < T.R * 1.5);
+// On a phone a ball is a few pixels wide and a finger is not: a touch takes the nearest ball within 18 px,
+// one he may play before the others.
+function touched(p) {
+  const near = (balls) => {
+    const at = balls.map((b) => ({ b, d: Math.hypot(b.x - p.x, b.y - p.y) })).sort((a, c) => a.d - c.d)[0];
+    return at && at.d < Math.max(T.R * 1.5, view.metres(18)) ? at.b : null;
+  };
+  const balls = ballsNow();
+  return ballAt(p, balls) ?? near(balls.filter((b) => b.id !== 0 && E.legalFirst(game, b.id))) ?? near(balls);
+}
 const onCloth = (p) => p.x > -0.01 && p.x < T.L + 0.01 && p.y > -0.01 && p.y < T.W + 0.01;
 function click(ev) {
   if (ev.button !== 0) return;
@@ -261,12 +278,12 @@ function click(ev) {
     return;
   }
   const cue = white();
-  if (Math.hypot(p.x - cue.x, p.y - cue.y) < T.R * 1.5) {
+  const b = ev.pointerType === 'touch' ? touched(p) : ballAt(p);
+  if (b ? b.id === 0 : Math.hypot(p.x - cue.x, p.y - cue.y) < T.R * 1.5) {
     Kit.tell('C’est la blanche : cliquez sur la bille à toucher.');
     return;
   }
-  const b = ballAt(p),
-    to = b ?? p;
+  const to = b ?? p;
   view.state.rings = [];
   aim.angle = Math.atan2(to.y - cue.y, to.x - cue.x);
   aim.nudge = 0;
@@ -623,6 +640,7 @@ function init() {
     render(placing ? 'Cliquez sur le tapis, là où vous voulez poser la blanche.' : 'La blanche reste ici. Cliquez sur une bille pour viser, puis sur « Tirer ».');
   };
   $('shoot').onclick = shoot;
+  $('spinBtn').onclick = () => showSpin(!$('console').classList.contains('spinning'));
   $('hintBtn').onclick = hint;
   $('undoBtn').onclick = back;
   $('newBtn').onclick = choose;

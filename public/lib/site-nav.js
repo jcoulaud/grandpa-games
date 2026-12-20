@@ -45,6 +45,15 @@
     for (const menu of menus) if (menu.open && !menu.contains(e.target)) menu.open = false;
   });
 
+  // The phone footer takes over when the original play link leaves the screen.
+  const play = document.querySelector('.rules-head .play');
+  const shortcut = document.querySelector('.rules-footer .play');
+  if (play && shortcut && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      shortcut.classList.toggle('duplicate', entry.isIntersecting);
+    }).observe(play);
+  }
+
   // The part being read: the last section whose top passed a third of the window.
   const sections = [...document.querySelectorAll('.rules-article > section[id]')];
   const now = document.querySelector('.rules-jump-now');

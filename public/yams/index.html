@@ -243,7 +243,7 @@
   html.low .yg-piste.small { --yd: 44px; }
   html.low .yg-combos { --yd: 36px; gap: 10px 24px; }
   html.low .yg-pad th, html.low .yg-pad td { height: 36px; }
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     .yg-pic { --yd: 46px; padding: 12px 8px; gap: 12px; }
     .yg-piste.small { --yd: 38px; padding: 10px 10px 2px; }
     .yg-piste.small .yg-tags { display: none; }
@@ -271,7 +271,7 @@
   #table.low .ava { width: 40px; height: 40px; font-size: 20px; }
 
   /* A phone: the banner, the piste, the buttons, then the pad; the table scrolls. */
-  @media (max-width: 700px) {
+  @media (max-width: 699px), (max-width: 960px) and (max-height: 500px) {
     #table { flex-direction: column; justify-content: flex-start; overflow-y: auto; touch-action: pan-y; padding: 14px 8px 16px; gap: 16px; }
     #tray { gap: 8px; }
     #actions button { font-size: 17px; padding-inline: 14px; }
@@ -304,6 +304,33 @@
     @keyframes fadeIn { 0% { opacity: .25; } }
     .die, .seat { transition: none; }
   }
+
+  .phone-ui #table { gap: 8px; padding: 4px 6px 8px; overflow: hidden; }
+  .phone-ui #tray { flex: none; align-items: center; gap: 6px; }
+  .phone-ui #seat { justify-content: center; }
+  .phone-ui #tip { white-space: normal; font-size: 13px; line-height: 1.05; text-align: center; }
+  .phone-ui #sheet { scroll-padding-top: 40px; }
+  .phone-ui #tags span { font-size: 13px; padding-inline: 1px; }
+  .phone-ui #sheet { flex: 1 1 0; width: min(100%, 520px); min-height: 0; overflow-y: auto; touch-action: pan-y; }
+  .phone-ui #halves { flex-direction: column; }
+  .phone-ui #sheet thead { position: sticky; top: -8px; z-index: 3; background: #fff9ec; }
+  .phone-ui #sheet thead th { height: 32px; }
+  .phone-ui #sheet td.name { font-size: 16px; }
+  .phone-ui #actions { min-height: 44px; gap: 6px; flex-wrap: nowrap; }
+  .phone-ui #actions button { min-height: 44px; font-size: 15px; white-space: normal; padding: 4px 8px; }
+  .phone-ui #toSheet { font-size: 15px; white-space: normal; gap: 2px; }
+  @media (min-width: 560px) and (max-height: 500px) {
+    .phone-ui #table { flex-direction: row; }
+    .phone-ui #tray { width: min(47%, 418px); }
+    .phone-ui #sheet { align-self: stretch; min-width: 0; }
+    .phone-ui #toSheet .right { display: block; }
+    .phone-ui #toSheet .down { display: none; }
+    .phone-ui #piste { padding: 8px 6px 0; }
+    .phone-ui #seat { padding: 2px 6px; }
+    .phone-ui #seat .now { display: none; }
+    .phone-ui #tags { margin-top: 2px; height: 30px; }
+  }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -415,6 +442,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -786,6 +815,9 @@ function showHint() {
   }
   hint = { box: a.box };
   render();
+  if (document.documentElement.classList.contains('phone-ui')) {
+    $('sheet').querySelector('td.hint')?.scrollIntoView({ block: 'center' });
+  }
   const p = Y.points(a.box, G.dice);
   say(p ? `Marquez ${ptsText(p)} en ${boxName(a.box)} : cliquez sur la case encadrée.`
     : `Aucune bonne case pour ces dés : barrez la case ${boxName(a.box)}, encadrée. C'est celle qui vous coûte le moins.`);
@@ -992,9 +1024,11 @@ const shakeDie = i => shake(dieEls[i]);
 const table = $('table');
 function layout() {
   const root = document.documentElement.style;
-  if (innerWidth < 700) {
-    root.setProperty('--k', '1'); root.setProperty('--row', '40px'); root.setProperty('--col', '47px'); root.setProperty('--gap', '8px');
-    root.setProperty('--die', Math.floor(Math.min(64, (table.clientWidth - 16 - 22 - 4 * 10) / 5.64)) + 'px');
+  if (document.documentElement.classList.contains('phone-ui')) {
+    table.classList.remove('low');
+    const width = innerHeight <= 500 && innerWidth >= 560 ? table.clientWidth * .47 : table.clientWidth;
+    root.setProperty('--k', '1'); root.setProperty('--row', '44px'); root.setProperty('--col', '62px'); root.setProperty('--gap', '8px');
+    root.setProperty('--die', Math.floor(Math.min(64, (width - 48) / 5.64)) + 'px');
     return;
   }
   const H = table.clientHeight, W = table.clientWidth;

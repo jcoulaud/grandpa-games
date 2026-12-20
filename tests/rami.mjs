@@ -79,11 +79,17 @@ const layoutCheck = (table = false) => g(table => {
     for (let j = i + 1; j < melds.length; j++) if (hit(r, R(melds[j]))) bad.push('two combinations overlap');
   });
   // The corner of each card of his hand is in view, clear of the places.
-  const hand = [...document.querySelectorAll('.card.hand')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-  hand.forEach((e, i) => {
+  const hand = [...document.querySelectorAll('.card.hand')];
+  hand.forEach(e => {
     const r = R(e), corner = { l: r.l, r: r.l + r.w * .3, t: r.t, b: r.t + r.h * .3 };
     if (corner.b > t.b + 1) bad.push('hand corner below the window');
-    if (i < hand.length - 1 && R(hand[i + 1]).l - r.l < r.w * .25) bad.push('hand corner covered');
+    // Compare the painted corners within the hand, even behind a dialog. Cards
+    // in the next row may start at the same x without covering this index.
+    const index = e.querySelector('.ix').getBoundingClientRect();
+    for (const x of [.2, .8]) {
+      const cards = document.elementsFromPoint(index.left + index.width * x, index.top + index.height / 2);
+      if (cards.find(node => node.matches('.card.hand')) !== e) bad.push('hand corner covered');
+    }
     for (const p of places) if (hit(corner, R(p))) bad.push('hand corner under ' + p.id);
   });
   return bad;

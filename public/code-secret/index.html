@@ -179,6 +179,29 @@
   #stage.stack #palette { flex: 1 1 100%; padding: 6px; gap: 2px; }
   #stage.stack #okBtn { flex: 1 1 100%; min-height: 54px; }
   #stage.stack .pick { width: calc(var(--q) + 6px); padding: 3px 0; }
+  /* A phone: thin rims, so the column in play, its holes and its clue stand whole above the colours. Sideways
+     (.wide), the colours are on the right, and the board scrolls on their left. */
+  .phone-ui #stage { padding: 5px 6px 6px; }
+  .phone-ui #stage.stack { margin: auto 0; gap: 8px; }
+  .phone-ui #stage .board { padding: 6px; border-radius: 14px; }
+  .phone-ui #stage .surface { padding: 4px; border-radius: 9px; }
+  .phone-ui #stage :is(.col, .vault) { gap: 4px; padding: 4px 0; }
+  .phone-ui #stage .vault { margin-left: 6px; }
+  .phone-ui #stage .lid { top: 32px; bottom: 4px; }
+  .phone-ui #stage .num { width: 24px; height: 24px; font-size: 16px; }
+  .phone-ui #stage #boardWrap { padding: 0; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
+  .phone-ui #stage .count { min-height: 34px; font-size: 14px; line-height: 17px; }
+  .phone-ui #stage .compact .col .count { padding: 1px 3px; border-radius: 8px; }
+  .phone-ui #stage .short .count { flex-direction: row; gap: 4px; min-height: 20px; line-height: 18px; }
+  .phone-ui #stage .short .count .n { gap: 1px; } .phone-ui #stage .short .count svg { width: 12px; height: 12px; }
+  .phone-ui #stage #tray { padding: 6px; gap: 6px; border-radius: 14px; }
+  .phone-ui #stage #palette { padding: 4px; gap: 2px; border-radius: 9px; }
+  .phone-ui #stage .pick { width: var(--pw); height: var(--ph); padding: 0; justify-content: center; }
+  .phone-ui #stage #okBtn { min-height: 46px; padding: 4px 10px; font-size: 20px; }
+  .phone-ui #stage #okBtn svg { width: 22px; height: 22px; }
+  .phone-ui #stage.wide { width: 100%; margin: auto 0; gap: 8px; }
+  .phone-ui #stage.wide #boardWrap { flex: 1 1 0; min-width: 0; display: flex; }
+  .phone-ui #stage.wide .board { margin: auto; }
 
   /* ---------- The rules guide ----------
      Each page: one picture on the aubergine felt, made of the same board, pegs and pins as the game, then one or two
@@ -207,7 +230,6 @@
   html.low .guide-pic { --s: 24px; --cw: 40px; --p: 12px; --q: 40px; padding: 8px; }
 
   @media (max-width: 700px) {
-    #hintBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
     .guide-pic, html.low .guide-pic { --s: 28px; --cw: 42px; --p: 13px; --q: 36px; gap: 8px; padding: 10px 6px; }
     .gkey { font-size: 18px; } .gkey .pin { --p: 22px; }
     .guide-pic { flex-wrap: wrap; }
@@ -309,6 +331,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -615,9 +639,15 @@ function tapCol(r, ev) {
   if (Kit.isOpen() || !G) return;
   const n = G.tries.length;
   if (r === n && !G.result) {
-    const hole = ev.target.closest('.hole');
-    if (hole) tapHole(+hole.dataset.i);
-    else tell('Cliquez sur une couleur à droite : elle se pose dans le trou encadré.');
+    let i = holeEls.indexOf(ev.target.closest('.hole'));
+    // A finger beside a small hole, in the same column, takes the nearest one.
+    if (i < 0 && document.documentElement.classList.contains('phone-ui') && ev.target.closest('.holes, .col')) {
+      const far = holeEls.map(h => { const b = h.getBoundingClientRect(); return Math.abs(ev.clientY - b.top - b.height / 2) - b.height / 2; });
+      const near = Math.min(...far);
+      if (near < 6) i = far.indexOf(near);
+    }
+    if (i >= 0) tapHole(i);
+    else tell(`Cliquez sur une couleur ${stage.classList.contains('stack') ? 'en bas' : 'à droite'} : elle se pose dans le trou encadré.`);
     return;
   }
   if (r < n) {
@@ -718,9 +748,11 @@ function setSize(s, mode) {
   root.setProperty('--g', Math.round(s * .12) + 'px');
   // The two lines of the clue in words, « 2 bien » and « 1 mal », need 66 px.
   const p = Math.round(Math.max(13, Math.min(30, s * .4)));
-  const cw = Math.max(Math.round(s * 1.28), mode === 'compact' ? 52 : 2 * p + 22, stage.classList.contains('stack') ? 0 : mode === 'compact' ? 0 : mode === 'one' ? 86 : 66);
+  const phone = document.documentElement.classList.contains('phone-ui');
+  // The counts of a phone need 56 px in words, or beside each other as shapes and numbers on a very low window.
+  const cw = Math.max(Math.round(s * 1.28), phone && mode === 'compact' ? 56 : mode === 'compact' ? 52 : 2 * p + 22, stage.classList.contains('stack') ? 0 : mode === 'compact' ? 0 : mode === 'one' ? 86 : 66);
   root.setProperty('--cw', cw + 'px');
-  board.classList.toggle('short', mode === 'compact' && cw < 66 && !stage.classList.contains('stack'));
+  board.classList.toggle('short', mode === 'compact' && (phone ? table.clientHeight < 260 : cw < 66 && !stage.classList.contains('stack')));
   board.classList.toggle('two', mode !== 'one');
   board.classList.toggle('compact', mode === 'compact');
 }
@@ -740,12 +772,16 @@ function layout() {
   const W = table.clientWidth, H = table.clientHeight;
   if (!W || !H) return;
   const root = stage.style;
-  const stack = W < 760;
+  const phone = document.documentElement.classList.contains('phone-ui');
+  const wide = phone && innerWidth >= 560 && innerHeight <= 500;
+  const stack = !wide && W < 760;
   // The sizes change only with the window, the page size and the level.
   const key = `${W}x${H}:${G.level}:${getComputedStyle(document.documentElement).zoom || ''}`;
-  if (key === laidOut) { if (stack) scrollToNow(); return; }
+  if (key === laidOut) { if (stack || wide) scrollToNow(); return; }
   laidOut = key;
   stage.classList.toggle('stack', stack);
+  stage.classList.toggle('wide', wide);
+  if (phone) return layoutPhone(W, H, wide);
   root.setProperty('--gap', '28px');
   // The tray: the colours with their names in two or three columns and the card of the clues, or without the
   // card, or without the names. The board: the clue pins with their counts on one line or two, or, on a low
@@ -784,6 +820,27 @@ function layout() {
     if (!fits() || tray.offsetHeight > H - 16) $('note').classList.remove('big');
   }
   if (stack) scrollToNow();
+}
+// A phone: the colours in one row under the board, or in two rows beside it when the phone is turned, each key
+// 44 px high or more. The board takes the rest of the height, so every hole and every clue shows.
+function layoutPhone(W, H, wide) {
+  const root = stage.style, across = wide ? Math.ceil(G.colors / 2) : G.colors;
+  $('note').classList.remove('big');
+  tray.className = 'nonames nonote';
+  const pw = wide ? (W < 700 ? 46 : 56) : Math.floor((W - 32 - 2 * (across - 1)) / across);
+  const ph = wide ? Math.floor(Math.max(44, Math.min(58, (H - 86) / 2))) : 44;
+  root.setProperty('--pc', across);
+  root.setProperty('--pw', pw + 'px'); root.setProperty('--ph', ph + 'px');
+  root.setProperty('--q', Math.min(pw, ph, 52) - 2 + 'px');
+  const room = wide ? H - 12 : H - tray.offsetHeight - 20;
+  let best = null;
+  for (const mode of wide ? ['compact'] : ['one', 'compact']) {
+    const size = largest(20, 50, s => setSize(s, mode), () => board.offsetHeight <= room);
+    // The pins come back once the holes are large.
+    if (!best || best.size < 40) best = { size, mode };
+  }
+  setSize(best.size, best.mode);
+  scrollToNow();
 }
 function scrollToNow() {
   const wrap = $('boardWrap'), col = colEls[Math.min(G.tries.length, G.rows - 1)];

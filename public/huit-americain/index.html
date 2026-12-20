@@ -289,21 +289,45 @@
     .hp-felt { padding: 12px 14px 16px; }
     .hp-suits { grid-template-columns: repeat(2, auto); }
     .hp-cols { gap: 10px; }
-    #stock .count small { font-size: 15px; }
-    /* A phone: the seats in three columns on top (#table.cols), in a smaller text. */
-    .seat b { font-size: 18px; }
-    .seat .tot, .seat .now, .hold span { font-size: 16px; }
-    .seat:not(#seat0) .fx { font-size: 16px; padding: 2px 8px; }
-    #badge .lbl { font-size: 18px; padding: 2px 10px; }
-    #seat0 { gap: 8px; padding: 4px 12px 4px 4px; } #seat0 .ava { width: 36px; height: 36px; } #seat0 b { font-size: 18px; } #seat0 .tot, #seat0 .now { font-size: 16px; }
-    #drawBtn { font-size: 20px; padding: 6px 14px; gap: 6px; } #drawBtn svg { width: 24px; height: 24px; }
-    #suits { grid-template-columns: repeat(2, 1fr); }
-    #suits button { width: 130px; height: 104px; }
-    .sheet { padding: 16px 14px; }
-    .sheet h2 { font-size: 24px; }
-    .sheet table { font-size: 18px; }
-    .sheet th, .sheet td { padding-inline: 6px; font-size: 16px; }
   }
+  /* A phone, upright or on its side (#table.land; .phone-ui comes from lib/zoom.js): smaller texts, and the seats
+     keep the name, the total and the number of cards. */
+  .phone-ui #stock .count { font-size: 18px; } .phone-ui #stock .count small { font-size: 14px; }
+  .phone-ui .seat b, .phone-ui #seat0 b { font-size: 16px; line-height: 1.2; }
+  .phone-ui .seat :is(.tot, .now), .phone-ui .hold span { font-size: 14px; line-height: 1.2; }
+  .phone-ui #table.cols .seat:not(#seat0) { row-gap: 0; padding: 4px 6px; border-width: 3px; border-radius: 12px; text-align: center; }
+  .phone-ui #table.cols .seat:not(#seat0) :is(.now, .hold) { justify-content: center; }
+  .phone-ui .seat:not(#seat0) .fx { font-size: 14px; padding: 2px 8px; }
+  .phone-ui #seat0 { gap: 8px; padding: 3px 12px 3px 4px; border-width: 3px; border-radius: 14px; } .phone-ui #seat0 .ava { width: 32px; height: 32px; font-size: 18px; }
+  .phone-ui #badge { gap: 3px; } .phone-ui #badge .lbl { font-size: 16px; padding: 1px 9px; }
+  .phone-ui #drawBtn { min-height: 46px; font-size: 18px; padding: 4px 12px; gap: 6px; } .phone-ui #drawBtn svg { width: 22px; height: 22px; }
+  .phone-ui .card.hand .tag { font-size: 14px; padding: 0 6px; }
+  .phone-ui #table:not(.land) .card.hand { --w: var(--hw); --h: var(--hh); }
+  .phone-ui #table.rows3 .card.hand { transform: none; }
+  .phone-ui #bubble { max-width: min(300px, 92vw); padding: 8px 12px; font-size: 17px; line-height: 1.2; }
+  .phone-ui #suits { grid-template-columns: repeat(2, 1fr); gap: 10px; } .phone-ui #suits button { width: 122px; height: 84px; font-size: 18px; gap: 2px; } .phone-ui #suits button svg { width: 46px; height: 46px; }
+  .phone-ui .sheet { padding: 14px 12px; gap: 10px; border-radius: 18px; } .phone-ui .sheet h2 { font-size: 20px; } .phone-ui .sheet p { font-size: 16px; max-width: min(320px, 100vw - 48px); }
+  /* The message above says it too, and his hand stays in view while he chooses the colour. */
+  .phone-ui #suitSheet p { display: none; }
+  .phone-ui .sheet tr.best td:first-child .who::after { white-space: nowrap; }
+  @media (max-width: 660px) { .phone-ui .sheet .who .ava { display: none; } .phone-ui .sheet { box-sizing: border-box; max-width: calc(100vw - 16px); } }
+  @media (max-width: 420px) { .phone-ui .sheet .who { flex-wrap: wrap; gap: 0 8px; } .phone-ui .sheet table { font-size: 16px; } .phone-ui .sheet :is(th, td) { padding: 4px 6px; } }
+  .phone-ui .sheet > button { min-height: 46px; padding: 4px 16px; font-size: 17px; }
+  .phone-ui .sheet table { font-size: 17px; } .phone-ui .sheet :is(th, td) { padding: 4px 8px; } .phone-ui .sheet th, .phone-ui .sheet tr.best td:first-child .who::after { font-size: 14px; }
+  /* On its side: the name and the total on one line, then the cards. */
+  .phone-ui #table.land .seat:not(#seat0) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; padding: 4px 8px; text-align: left; }
+  .phone-ui #table.land .seat:not(#seat0) > div:not(.hold) { display: contents; }
+  .phone-ui #table.land .seat:not(#seat0) b { flex: 1; }
+  .phone-ui #table.land .seat:not(#seat0) .tot { font-size: 13px; white-space: nowrap; }
+  .phone-ui #table.land .seat:not(#seat0) .hold { flex: 0 0 100%; justify-content: flex-start; }
+  @media (max-width: 660px) { .phone-ui #table.land .seat:not(#seat0) { padding-inline: 5px; } .phone-ui #table.land .seat:not(#seat0) b { flex: 0 0 100%; }
+    .phone-ui #table.land .seat:not(#seat0) .hold { flex: none; order: 1; } .phone-ui #table.land .seat:not(#seat0) .hold span { font-size: 13px; } .phone-ui #table.land .seat:not(#seat0) :is(.tot, .now) { order: 2; } }
+  @media (max-width: 660px) { .phone-ui #table.land #seat0 .ava { display: none; } .phone-ui #table.land #seat0 { padding-left: 8px; } }
+  .phone-ui #table.land #drawBtn { font-size: 17px; line-height: 1.1; padding: 4px 8px; }
+  .phone-ui:has(#table.land) #suitSheet.on { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 8px 10px; gap: 8px; }
+  .phone-ui:has(#table.land) #suits { grid-area: 2 / 1 / 3 / 3; grid-template-columns: repeat(4, 1fr); } .phone-ui:has(#table.land) #suits button { width: 112px; height: 72px; } .phone-ui:has(#table.land) #suits button svg { width: 34px; height: 34px; }
+  .phone-ui:has(#table.land) #scoreSheet.on { display: grid; grid-template-columns: auto auto; gap: 8px 16px; text-align: left; }
+  .phone-ui:has(#table.land) #scoreSheet table { grid-area: 1 / 2 / 4 / 3; } .phone-ui:has(#table.land) #scoreSheet p { max-width: 210px; } .phone-ui:has(#table.land) #scoreSheet button { justify-self: start; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
     .seat .fx { opacity: 1; }
@@ -400,6 +424,8 @@
 
 <script src="../lib/store.js"></script>
 <script src="../lib/cards.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -520,6 +546,7 @@ async function commit(next) {
 /* ---------- Messages ---------- */
 function turnMessage() {
   if (G.turn !== 0) return '';
+  if (G.phase === 'drawn' && L?.phone) return 'Posez la carte piochée, ou passez votre tour.';
   if (G.phase === 'drawn') return `Vous avez pioché ${cardName(G.drawn)}. Cette carte va : cliquez dessus pour la poser, ou sur « Passer mon tour » pour la garder.`;
   if (G.phase !== 'play') return '';
   if (canDraw(G)) return `Vous n'avez ${neither()} : cliquez sur « Piocher ».`;
@@ -629,7 +656,7 @@ function openSuits(c) {
   $('suits').innerHTML = [0, 1, 2, 3].map(s => `<button data-suit="${s}" class="${s === 1 || s === 2 ? 'red' : 'black'}${hint && hint.card === c && hint.suit === s ? ' hint' : ''}"${s === pick ? ' data-nudge' : ''}>${SUIT_SVG(s)}${cap(SUIT_NAMES[s])}</button>`).join('');
   $('suitSheet').classList.add('on');
   placeSheet($('suitSheet'));
-  say(`Vous posez ${cardName(c)} : cliquez sur la couleur que le joueur suivant devra poser.`);
+  say(L?.phone ? `Vous posez ${cardName(c)} : choisissez une couleur.` : `Vous posez ${cardName(c)} : cliquez sur la couleur que le joueur suivant devra poser.`);
   render();
   const pulse = $('suits').querySelector('[data-nudge]');
   pulse.focus();
@@ -856,40 +883,43 @@ function cardEl(c) {
 // the middle, his hand along the bottom.
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
-  const narrow = W < 700, pad = narrow ? 8 : 18;
+  const land = Zoom.phoneLandscape(), narrow = !land && W < 700, pad = narrow ? 8 : 18;
+  table.classList.toggle('land', land);
+  table.classList.toggle('big-ix', land || narrow); table.classList.toggle('in-hand', land || narrow);
+  if (land || narrow) return layoutPhone(W, H, land);
   const PW = W - 2 * pad;
   const s1 = $('seat1'), s2 = $('seat2'), s3 = $('seat3');
-  // The ring of arrows takes RING px above and under the middle. A phone puts his seat and "Piocher" in a row under it.
+  // The ring of arrows takes RING px above and under the middle.
   // A low window shows less of each card of his hand: the corner with the rank and the colour stays.
-  const low = H < 420, RING = low ? 18 : 30, under = narrow ? 76 : 0, show = low ? .66 : .8;
-  // The middle row: "Piocher" (under it on a phone), the pioche, the défausse and the colour.
-  const btnW = narrow ? 0 : BTN_W;
+  const low = H < 420, RING = low ? 18 : 30, show = low ? .66 : .8;
+  // The middle row: "Piocher", the pioche, the défausse and the colour.
+  const btnW = BTN_W;
   const sizes = w => {
-    const d = Math.round(Math.max(76, Math.min(w * .9, 116))), badgeW = narrow ? Math.max(d, 104) : Math.max(d, 150);
+    const d = Math.round(Math.max(76, Math.min(w * .9, 116))), badgeW = Math.max(d, 150);
     return { d, badgeW, gap: Math.round(w * .45), rowW: btnW + w + Math.round(w * .45) + w + 24 + badgeW };
   };
   // The top band holds the player across, and the side players too when the middle needs the room.
   const fit = topH => {
-    const byH = (H - topH - 2 * RING - under - 16) / (1.3 * (1 + show + .14));
-    const byW = narrow ? (PW - 24 - 104) / 2.45 : (PW - btnW - 24 - 150) / 2.45;
+    const byH = (H - topH - 2 * RING - 16) / (1.3 * (1 + show + .14));
+    const byW = (PW - btnW - 24 - 150) / 2.45;
     const w = Math.floor(Math.max(54, Math.min(byH, byW, 150))), h = Math.round(w * 1.3);
     const handTop = Math.round(H - h * show);
-    const bandTop = topH + RING, bandBot = handTop - Math.round(h * .14) - RING - under;
+    const bandTop = topH + RING, bandBot = handTop - Math.round(h * .14) - RING;
     return { w, h, handTop, cy: Math.round((bandTop + bandBot) / 2), topH, ...sizes(w) };
   };
   const cx = Math.round(W / 2);
   const seats = [s1, s2, s3];
   seats.forEach(e => { e.style.width = ''; });
   table.classList.remove('row', 'wide');
-  table.classList.toggle('cols', narrow);
-  let f = fit((narrow ? s1.offsetHeight + 8 : s2.offsetHeight + 10) || 100);
+  table.classList.remove('cols');
+  let f = fit(s2.offsetHeight + 10 || 100);
   // The side players sit by the middle when they fit between the top band and his hand.
-  const roomy = !narrow && pad + s1.offsetWidth <= cx - f.rowW / 2 - SIDE_GAP && cx + f.rowW / 2 + SIDE_GAP + s3.offsetWidth <= W - pad
+  const roomy = pad + s1.offsetWidth <= cx - f.rowW / 2 - SIDE_GAP && cx + f.rowW / 2 + SIDE_GAP + s3.offsetWidth <= W - pad
     && f.cy - s1.offsetHeight / 2 >= 10 && f.cy + s1.offsetHeight / 2 <= f.handTop - 8;
   // Else the three of them sit in one row on top, each on one line, if the three lines fit side by side.
   // Else in three equal columns, with the short words of a phone.
-  let cols = narrow;
-  if (!narrow && !roomy) {
+  let cols = false;
+  if (!roomy) {
     table.classList.add('row');
     // The middle player sits at the centre, so each side player must fit beside it, not just the sum.
     const half = s2.offsetWidth / 2;
@@ -903,12 +933,47 @@ function layout() {
   }
   document.documentElement.style.setProperty('--w', f.w + 'px');
   document.documentElement.style.setProperty('--h', f.h + 'px');
-  return { W, H, pad, PW, cx, narrow, roomy, cols, low, ...f };
+  return { W, H, pad, PW, cx, narrow, roomy, cols, low, btnW, ...f };
+}
+// A phone keeps his whole hand inside the table. Upright, the three players share a row on top, and his seat and
+// "Piocher" a row under the middle. On its side, the four players sit in the corners, in the order of play, and
+// "Piocher" takes the place of his own seat. Room is kept for a hand of two rows, so the middle never moves.
+const ROW2 = .56; // how far the second row of his hand lies under the first, in card heights
+function layoutPhone(W, H, land) {
+  const pad = 8, PW = W - 2 * pad, cx = Math.round(W / 2), seats = [1, 2, 3].map(s => $('seat' + s)), s0 = $('seat0');
+  table.classList.remove('row', 'wide'); table.classList.add('cols');
+  const side = land ? Math.floor(Math.min(170, (PW - 292) / 2)) : 0, sw = land ? side : Math.floor((PW - 12) / 3);
+  seats.forEach((e, i) => { e.style.width = sw + 'px'; e.style.top = '6px'; e.style.left = (land ? i ? W - pad - sw : pad : pad + i * (sw + 6)) + 'px'; });
+  const seatH = Math.max(...seats.map(e => e.offsetHeight)), topH = land ? 0 : 6 + seatH;
+  const RING = land ? 14 : 18, under = land ? 0 : 54, handH = land ? 1 : 1 + ROW2, badgeW = land ? 88 : 98;
+  const w = Math.floor(Math.max(50, Math.min((H - topH - 2 * RING - under - 12) / (1.3 * (1 + .14 + handH)), (PW - 2 * side - 12 - 16 - badgeW) / 2.4, 96)));
+  const h = Math.round(w * 1.3), handTop = Math.round(H - 5 - h * handH), gap = Math.round(w * .4);
+  const bandBot = handTop - Math.round(h * .14) - RING - under, cy = Math.round((topH + RING + bandBot) / 2);
+  if (land) seats[2].style.top = Math.max(seatH + 11, Math.round(handTop - h * .14 - 6 - seatH)) + 'px';
+  document.documentElement.style.setProperty('--w', w + 'px');
+  document.documentElement.style.setProperty('--h', h + 'px');
+  return { W, H, pad, PW, cx, narrow: !land, land, phone: true, roomy: false, cols: true, low: land, btnW: 0, side,
+    w, h, handTop, cy, topH, d: Math.round(Math.max(60, Math.min(w, 96))), badgeW, gap, gap2: 16, rowW: w + gap + w + 16 + badgeW };
+}
+// Where the cards of his hand lie: one row, or on an upright phone two from the 9th card and three from the 17th.
+function handSpots(n, hx, room, stepMax) {
+  const { w, h, handTop, narrow } = L, rows = !narrow || n <= 8 ? 1 : n <= 16 ? 2 : 3, per = Math.ceil(n / rows);
+  // Three rows show a thin strip of each card: smaller cards, with the suit beside the rank.
+  const cw = rows === 3 ? Math.min(w, Math.floor(room / (1 + .74 * (per - 1)))) : w, ch = Math.round(cw * 1.3);
+  table.classList.toggle('in-hand', rows < 3); table.classList.toggle('rows3', rows === 3);
+  document.documentElement.style.setProperty('--hw', cw + 'px'); document.documentElement.style.setProperty('--hh', ch + 'px');
+  const top = k => narrow ? rows === 1 ? handTop + h * ROW2 * .5 : handTop + (h * (1 + ROW2) - ch) * k / (rows - 1) : handTop;
+  const step = per > 1 ? Math.min(stepMax, (room - cw) / (per - 1)) : 0;
+  L.stepX = step;
+  return Array.from({ length: n }, (_, i) => {
+    const k = Math.floor(i / per), len = Math.min(per, n - k * per);
+    return [Math.round(hx + (narrow ? (room - cw - step * (len - 1)) / 2 : 0) + (i % per) * step), Math.round(top(k))];
+  });
 }
 
 function render(moving = false) {
   if (!G) return;
-  fillSeats(table.clientWidth < 700);
+  fillSeats(Zoom.phoneLandscape() || table.clientWidth < 700, Zoom.phoneLandscape());
   L = layout();
   const { W, w, h, pad, PW, handTop, cx, cy, narrow } = L;
   const mine = myTurn() && choosing === null;
@@ -919,14 +984,14 @@ function render(moving = false) {
   // The middle: the pioche, the défausse and the colour, side by side. The "Piocher" key on the left of
   // the pioche, or under the middle on a phone. Their places never move during a game.
   const { gap, d, badgeW, rowW } = L;
-  const x0 = Math.round(cx - rowW / 2) + (narrow ? 0 : BTN_W);
-  const stockX = x0, pileX = x0 + w + gap, badgeX = pileX + w + 24, midY = Math.round(cy - h / 2);
+  const x0 = Math.round(cx - rowW / 2) + L.btnW;
+  const stockX = x0, pileX = x0 + w + gap, badgeX = pileX + w + (L.gap2 || 24), midY = Math.round(cy - h / 2);
   L.pileX = pileX; L.midY = midY; L.stockX = stockX;
   const stock = $('stock');
   stock.style.left = stockX + 'px'; stock.style.top = midY + 'px';
   stock.querySelector('.count .n').textContent = G.stock.length;
   stock.classList.toggle('empty', !G.stock.length);
-  stock.classList.toggle('slim', w < 92);
+  stock.classList.toggle('slim', w < (L.phone ? 66 : 92));
   const drawn = G.phase === 'drawn' && G.turn === 0;
   stock.classList.toggle('can', mine && canDraw(G));
   stock.classList.toggle('hint', !!(hint && hint.draw && !drawn));
@@ -951,7 +1016,8 @@ function render(moving = false) {
   badge.setAttribute('aria-label', `Couleur à jouer : ${SUIT_NAMES[G.suit]}`);
 
   const s1 = $('seat1'), s2 = $('seat2'), s3 = $('seat3');
-  if (L.cols) {
+  if (L.phone) { /* layoutPhone() placed them */ }
+  else if (L.cols) {
     const sw = Math.floor((PW - 16) / 3);
     [s1, s2, s3].forEach((e, i) => { e.style.width = sw + 'px'; e.style.left = pad + i * (sw + 8) + 'px'; e.style.top = '8px'; });
   } else if (L.roomy) {
@@ -991,27 +1057,33 @@ function render(moving = false) {
   s0.classList.toggle('turn', mine);
   const hand = G.hands[0], n = hand.length;
   // His seat sits right by his hand, on its left, and the two are centred together. A phone puts it above.
-  const s0w = narrow ? 0 : s0.offsetWidth + 16, room = PW - s0w;
-  const stepX = n > 1 ? Math.min(w * .7, (room - w) / (n - 1)) : 0, handW = w + stepX * (n - 1);
+  s0.style.width = L.land ? L.side + 'px' : '';
+  s0.style.visibility = L.land && !btn.hidden ? 'hidden' : '';
+  const s0w = L.phone ? 0 : s0.offsetWidth + 16, room = PW - s0w, stepMax = w * (L.phone ? .85 : .7);
+  const handW = n > 1 ? Math.min(w + stepMax * (n - 1), room) : w;
   const gx = Math.max(pad, Math.min(Math.round(cx - (s0w + handW) / 2), W - pad - s0w - handW));
-  const hx = gx + s0w;
-  L.stepX = stepX;
-  s0.style.left = (narrow ? pad : gx) + 'px';
-  s0.style.top = Math.round(narrow ? handTop - s0.offsetHeight - 12 - h * .12
+  const hx = gx + s0w, spots = narrow ? handSpots(n, pad, PW, stepMax) : handSpots(n, hx, room, stepMax);
+  s0.style.left = (L.phone ? pad : gx) + 'px';
+  s0.style.top = Math.round(L.phone ? Math.max(L.land ? s1.offsetHeight + 11 : 0, handTop - s0.offsetHeight - 6 - h * .14)
     : Math.min(handTop + Math.max(4, (L.H - handTop - s0.offsetHeight) / 2), L.H - s0.offsetHeight - 4)) + 'px';
   // A phone: on the right, in the row of his seat, above his hand. The words go on two lines when the
   // row is too short for them.
-  if (narrow) {
+  if (L.land) {
+    btn.style.maxWidth = btn.style.width = L.side + 'px';
+    btn.style.left = pad + 'px'; btn.style.top = Math.round(Math.max(s1.offsetHeight + 11, handTop - h * .14 - 8 - btn.offsetHeight)) + 'px';
+  } else if (narrow) {
+    btn.style.width = '';
     btn.style.left = '0px';
     btn.style.maxWidth = W - pad - (pad + s0.offsetWidth) - 12 + 'px';
-    btn.style.left = Math.round(W - pad - btn.offsetWidth) + 'px'; btn.style.top = Math.round(handTop - h * .12 - 12 - btn.offsetHeight) + 'px';
+    btn.style.left = Math.round(W - pad - btn.offsetWidth) + 'px'; btn.style.top = Math.round(handTop - h * .14 - 7 - btn.offsetHeight) + 'px';
   } else {
-    btn.style.maxWidth = '';
+    btn.style.maxWidth = btn.style.width = '';
     btn.style.left = Math.round(stockX - 16 - btn.offsetWidth) + 'px'; btn.style.top = Math.round(cy - btn.offsetHeight / 2) + 'px';
   }
   // The ring of the way of play: through the four places when the side players sit by the middle,
   // else around the middle. An arrow head that would hide under his hand is left out.
   if (L.roomy) drawRing(cx, cy, Math.round(cx - (s1.offsetLeft + s1.offsetWidth / 2)), Math.round(cy - (s2.offsetTop + s2.offsetHeight / 2)), [hx - 20, hx + handW + 20, handTop - h * .14 - 24]);
+  else if (L.land) drawRing(cx, cy, Math.round(Math.min(rowW / 2 + 28, PW / 2 - L.side - 10)), Math.round(h / 2 + 8), null, true);
   else drawRing(cx, cy, Math.round(Math.min(rowW / 2 + 28, W / 2 - 14)), Math.round(h / 2 + (L.low ? 12 : 22)), null, rowW / 2 + 28 > W / 2 - 14);
   hand.forEach((c, i) => {
     const e = cardEl(c); live.add(c);
@@ -1026,7 +1098,7 @@ function render(moving = false) {
     else if (!isDrawn && tag) tag.remove();
     const penaltyIndex = G.last.got?.indexOf(c) ?? -1;
     const delay = dealing ? i * 75 : penaltyIndex >= 0 ? 360 + penaltyIndex * 150 : 0;
-    placeCard(e, Math.round(hx + i * stepX), handTop, [stockX, midY], moving || dealing, delay);
+    placeCard(e, ...spots[i], [stockX, midY], moving || dealing, delay);
     e.style.zIndex = 100 + i;
     e.tabIndex = mine ? 0 : -1;
     e.setAttribute('role', 'button'); e.setAttribute('aria-label', cardName(c));
@@ -1080,7 +1152,7 @@ function render(moving = false) {
 }
 // The players' seats: the name, the total, the cards held. Filled before the layout, which measures them.
 // short: the words of a phone, for three seats in columns.
-function fillSeats(short) {
+function fillSeats(short, land) {
   // The three players of the computer.
   const turnSeat = G.phase === 'play' || G.phase === 'drawn' ? G.turn : -1;
   for (const s of [1, 2, 3]) {
@@ -1088,7 +1160,7 @@ function fillSeats(short) {
     const step = n > 1 ? Math.min(7, 90 / (n - 1)) : 0;
     const backs = Array.from({ length: Math.min(n, 30) }, (_, i) => `<i style="left:${Math.round(i * step)}px"></i>`).join('');
     const fx = e.querySelector('.fx');
-    e.innerHTML = `${ava(s)}<div><b>${p.name}</b><span class="tot">${short ? 'Total ' + G.scores[s] : 'Total : ' + total(G.scores[s])}</span>
+    e.innerHTML = `${ava(s)}<div><b>${p.name}</b><span class="tot">${land ? G.scores[s] + ' pts' : short ? 'Total ' + G.scores[s] : 'Total : ' + total(G.scores[s])}</span>
       <span class="now"><span class="dots"><i></i><i></i><i></i></span>${short ? 'joue' : p.name + ' joue'}</span></div>
       <div class="hold"><div class="fan" style="width:${n ? 29 + Math.round((Math.min(n, 30) - 1) * step) : 0}px">${backs}</div><span>${plural(n, 'carte', 'cartes')}</span></div>`;
     if (fx) e.appendChild(fx);
@@ -1107,12 +1179,14 @@ function fanCenter(seat) {
 // A sheet stands over the middle of the table, inside the window and under the top bar.
 function placeSheet(el) {
   const t = table.getBoundingClientRect(), z = Zoom.z();
-  const topMin = $('bar').getBoundingClientRect().bottom / z + 8, bottomMax = $('rail').getBoundingClientRect().top / z - 8;
+  // A phone has no bottom bar.
+  const topMin = $('bar').getBoundingClientRect().bottom / z + 8, bottomMax = ($('rail').offsetHeight ? $('rail').getBoundingClientRect().top : innerHeight) / z - 8;
+  const bottom = L?.phone && el.id === 'suitSheet' ? t.top / z + L.handTop - 8 : bottomMax;
   const vw = innerWidth / z;
   const hh = el.offsetHeight, ww = el.offsetWidth;
   const midY = (t.top / z) + (L ? L.cy : t.height / z / 2);
   el.style.left = Math.round(Math.max(8, Math.min(vw - ww - 8, (t.left / z) + (L ? L.cx : 0) - ww / 2))) + 'px';
-  el.style.top = Math.round(Math.max(topMin, Math.min(bottomMax - hh, midY - hh / 2))) + 'px';
+  el.style.top = Math.round(Math.max(topMin, Math.min(bottom - hh, midY - hh / 2))) + 'px';
 }
 
 /* ---------- Animations ----------
@@ -1128,7 +1202,7 @@ function drawRing(cx, cy, rx, ry, hand, tight) {
   ring.setAttribute('width', 2 * rx + 2 * m); ring.setAttribute('height', 2 * ry + 2 * m);
   ring.setAttribute('viewBox', `${-rx - m} ${-ry - m} ${2 * rx + 2 * m} ${2 * ry + 2 * m}`);
   ring.style.left = cx - rx - m + 'px'; ring.style.top = cy - ry - m + 'px';
-  const key = `${rx},${ry},${hand},${tight},${L.low}`;
+  const key = `${rx},${ry},${hand},${tight},${L.low},${!!L.phone}`;
   if (ring.dataset.key !== key) {
     // Through the places, the heads sit between them. Around the middle, at its four sides.
     // At the angle t of the ellipse, the way of play points along (-rx sin t, ry cos t).
@@ -1136,7 +1210,7 @@ function drawRing(cx, cy, rx, ry, hand, tight) {
       const t = d * Math.PI / 180, x = rx * Math.cos(t), y = ry * Math.sin(t);
       if (hand && cx + x > hand[0] && cx + x < hand[1] && cy + y > hand[2]) return '';
       const a = Math.atan2(ry * Math.cos(t), -rx * Math.sin(t)) * 180 / Math.PI;
-      return `<path class="head" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)})" d="M-16 -19 L20 0 L-16 19 L-8 0 Z"/>`;
+      return `<path class="head" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${L.phone ? .6 : 1})" d="M-16 -19 L20 0 L-16 19 L-8 0 Z"/>`;
     }).join('');
     ring.innerHTML = `<ellipse class="mat" rx="${rx}" ry="${ry}"/><ellipse class="track" rx="${rx}" ry="${ry}"/>${heads}`;
     ring.dataset.key = key;
@@ -1234,6 +1308,7 @@ function shake(el) {
    the first click changed the key on the table under it ("Piocher" becomes "Passer mon tour"). */
 let press = null;
 addEventListener('click', e => {
+  if (e.target.closest('#help')) return; // Each tap can turn a page of the guide.
   const button = e.target.closest('button');
   if (!button || !e.detail) return;
   const t = performance.now();
