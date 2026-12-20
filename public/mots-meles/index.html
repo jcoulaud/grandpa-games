@@ -694,9 +694,9 @@ function layout() {
     sheet.style.setProperty('--lf', best.lf + 'px');
     wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / best.cols)));
   }
-  // Letters large in their squares: 30 px at least while the squares allow it. Not rounded down, so
-  // "Agrandir" never makes them smaller on the screen.
-  const f = Math.min(cell * .9, Math.max(30, cell * .62));
+  // At 130% on the laptop, 13 columns leave 24 CSS pixels per square. Use 97% of the square
+  // to keep the letters at 30 screen pixels. Rounding down would shrink them on "Agrandir".
+  const f = Math.min(cell * (n === 13 ? .97 : .9), Math.max(30, cell * .62));
   sheet.style.setProperty('--c', cell + 'px');
   sheet.style.setProperty('--f', f + 'px');
   sheet.style.setProperty('--h', Math.round(cell * .8) + 'px');

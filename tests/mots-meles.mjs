@@ -277,7 +277,7 @@ await wait(300);
 ok(await g(() => !Kit.isOpen() && G.level === 'moyen' && G.found.length === 1 && document.getElementById('level').textContent === 'Niveau moyen'), 'an old save without its level loads at the level of its size');
 
 // 13. The levels: their sizes, and the letters stay 30 px on his laptop.
-for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 12, 14]]) {
+for (const [label, size, count] of [['Moyen', 11, 9], ['Difficile', 13, 14]]) {
   await page.click('#newBtn');
   await page.locator('#overBtns button', { hasText: label }).click();
   await wait(200);

@@ -17,8 +17,8 @@
   const LEVELS = {
     facile: { sizes: [8, 9], words: 6, min: 4, max: 6, dirs: [RIGHT, DOWN] },
     moyen: { sizes: [11], words: 9, min: 4, max: 8, dirs: [RIGHT, DOWN, DOWN_RIGHT, UP_RIGHT] },
-    // Difficile was 13 by 13 and 11 by 11 (12 words of 5 to 10 letters) before: old saves still load.
-    fort: { sizes: [12], loads: [11, 12, 13], words: 14, loadsWords: [12, 14], min: 4, max: 9, loadsMax: 10, dirs: ALL },
+    // Older Difficile saves have 12 words on 11 or 13 squares across, or 14 on 12 squares.
+    fort: { sizes: [13], loads: [11, 12, 13], words: 14, loadsWords: [12, 14], min: 4, max: 9, loadsMax: 10, dirs: ALL },
   };
 
   // A word as the grid writes it: capitals without accents. "Châtaigne" becomes CHATAIGNE.
@@ -101,7 +101,7 @@
       for (const [dr, dc] of dirs) {
         const isDiag = dr !== 0 && dc !== 0;
         const isBack = dc < 0 || (!dc && dr < 0);
-        const dirBoost = !hard ? 1 : (isDiag ? (dc < 0 ? 3.8 : 2.6) : (isBack ? 1.5 : 1));
+        const dirBoost = !hard ? 1 : (isDiag ? (dc < 0 ? 6 : 4) : (isBack ? 2 : 1));
         for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
           const er = r + dr * (k.length - 1), ec = c + dc * (k.length - 1);
           if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
@@ -137,45 +137,23 @@
     return { grid, words: placed };
   }
 
-  // Plants truncated prefixes and 1-letter-off near-misses into free cells for Difficile, before filling the
-  // remaining blanks. The cleanup pass below guarantees no decoy ever becomes a second copy or a rude word.
+  // Give each word a false start where the entire word would fit. Try a longer prefix first,
+  // then just three letters if space is tight. The cleanup in fill can change any of these letters.
   function plantDecoys(out, words, size, rnd) {
-    const order = shuffle([...words], rnd);
-    let planted = 0;
-    const goal = 6 + Math.floor(rnd() * 3); // 6 to 8 false starts
-    for (const w of order) {
-      if (planted >= goal) break;
+    for (const w of shuffle([...words], rnd)) {
       const k = w.key;
-      let frag;
-      if (k.length <= 6 && rnd() < 0.35) {
-        // Near-miss: full length with one changed letter near the end.
-        const pos = k.length - 1 - Math.floor(rnd() * 2);
-        let alt = pick(FILLER, rnd);
-        while (alt === k[pos]) alt = pick(FILLER, rnd);
-        frag = k.slice(0, pos) + alt + k.slice(pos + 1);
-      } else {
-        const len = Math.min(k.length - 1, k.length >= 6 && rnd() < 0.5 ? 4 : 3);
-        frag = k.slice(0, Math.max(3, len));
-      }
-      const dirs = shuffle([...ALL], rnd);
-      let done = false;
-      for (let t = 0; t < 24 && !done; t++) {
-        const [dr, dc] = dirs[t % dirs.length];
-        const r = Math.floor(rnd() * size), c = Math.floor(rnd() * size);
-        const er = r + dr * (frag.length - 1), ec = c + dc * (frag.length - 1);
-        if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
-        let ok = true, blanks = 0;
-        const idx = [];
-        for (let i = 0; i < frag.length && ok; i++) {
-          const p = (r + i * dr) * size + c + i * dc;
-          if (out[p] === '') blanks++;
-          else if (out[p] !== frag[i]) ok = false;
-          idx.push(p);
-        }
-        if (!ok || blanks < 2) continue;
-        idx.forEach((p, i) => { out[p] = frag[i]; });
-        planted++;
-        done = true;
+      const span = k.length - 1;
+      const start = d => (d < 0 ? span : 0) + Math.floor(rnd() * (d ? size - span : size));
+      for (let t = 0; t < 160; t++) {
+        const [dr, dc] = pick(ALL, rnd);
+        const r = start(dr), c = start(dc);
+        if (r === w.r && c === w.c) continue;
+        const len = t < 80 ? Math.min(5, k.length - 1) : 3;
+        const path = cells({ key: k.slice(0, len), r, c, dr, dc }, size);
+        if (path.some((p, i) => out[p] && out[p] !== k[i])) continue;
+        if (path.filter(p => !out[p]).length < 2) continue;
+        path.forEach((p, i) => { out[p] = k[i]; });
+        break;
       }
     }
   }
@@ -247,7 +225,8 @@
           const back = p.words.filter(w => w.dc < 0 || (!w.dc && w.dr < 0)).length;
           const diag = p.words.filter(w => w.dr !== 0 && w.dc !== 0).length;
           const revDiag = p.words.filter(w => w.dr !== 0 && w.dc < 0).length;
-          if (back < 6 || diag < 4 || revDiag < 2 || sharedCells(p.words, size) < 4) continue;
+          const easy = p.words.length - (back + diag - revDiag); // Right or straight down.
+          if (back < 8 || diag < 7 || revDiag < 4 || easy > 2 || sharedCells(p.words, size) < 4) continue;
         }
         const grid = fill(p.grid, p.words, size, rnd, hard);
         if (grid) return { level, size, theme: theme.title, grid, words: p.words, found: [], result: '' };
