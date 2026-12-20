@@ -46,13 +46,15 @@ const fine = (d) => (Math.max(0, d) * 100).toFixed(1).replace('.', ',') + ' cm';
 const metres = (z) => String(z).replace('.', ',') + ' m';
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// A phone shows shorter lines, so the terrain keeps its room (lib/zoom.js sets the class).
+const phone = () => document.documentElement.classList.contains('phone-ui');
 // The line of his turn: what to do, then what to click.
 function next() {
   const t = turn();
   if (!t) return OVER;
   if (pending()) return NEXT;
   if (t.who !== 'you') return NAME + ' joue.';
-  if (t.kind === 'cochonnet') return 'À vous de lancer le cochonnet : cliquez sur le terrain pour sa longueur, puis ' + COCHONNET;
+  if (t.kind === 'cochonnet') return phone() ? 'Visez le sol, puis ' + COCHONNET : 'À vous de lancer le cochonnet : cliquez sur le terrain pour sa longueur, puis ' + COCHONNET;
   const left = mene().left.you;
   return (left === 3 ? 'Cliquez sur le terrain là où la boule doit s’arrêter, puis ' : 'Encore ' + plural(left, 'boule') + ' : visez sur le terrain, puis ') + THROW;
 }
@@ -170,7 +172,7 @@ function card() {
   const s = sit(),
     m = s.over || pending() ? s.menes.at(-1) : s.mene;
   $('mene').textContent = 'Mène ' + (m?.n ?? 1);
-  $('goalLine').textContent = 'Partie en ' + E.GOAL[game.level] + ' points';
+  $('goalLine').innerHTML = '<span class="wide">Partie </span>en ' + E.GOAL[game.level] + ' points';
   const { slope } = E.terrainOf(game);
   const sl = $('slopeLine');
   sl.hidden = !slope;
@@ -225,6 +227,12 @@ function pointBox(m) {
     })
   );
 }
+// A small phone shows the three ways of throwing in the place of the arrows, until he picks one.
+function showStyles(on) {
+  $('console').classList.toggle('choosing', on);
+  $('styleBtn').setAttribute('aria-expanded', String(on));
+  $('styleBtn').textContent = on ? 'Voir les flèches' : E.STYLE_NAMES[shot.style] ?? '';
+}
 // The panel: the cochonnet's length, or the style and the corrections of a boule.
 function panel() {
   const t = turn(),
@@ -237,8 +245,10 @@ function panel() {
   $('howTo').textContent = coch ? 'Cliquez sur le terrain là où il doit s’arrêter, de 6 à 10 m.' : tir ? 'Cliquez sur une boule de ' + NAME + ' ou sur le terrain, là où la boule doit frapper.' : 'Cliquez sur le terrain là où la boule doit s’arrêter.';
   $('mode').hidden = coch;
   $('styles').hidden = coch || tir;
-  for (const b of $('mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.mode === 'tirer') === tir));
+  for (const b of $('mode').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String((b.dataset.mode === 'tirer') === tir));
   for (const b of $('styles').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.style === shot.style));
+  showStyles(false);
+  $('styleBtn').hidden = tir;
   $('shoot').textContent = { cochonnet: 'Lancer le cochonnet', boule: 'Lancer la boule', next: 'Mène suivante', over: 'Voir le résultat' }[kind];
   // Which keys can be pressed now, and why the others cannot.
   const why = s.over ? OVER : pending() ? ENDED : busy || !mine ? WAIT : '';
@@ -261,7 +271,7 @@ function panel() {
 function fit() {
   const root = document.documentElement;
   root.classList.remove('tight', 'tighter', 'tightest');
-  if (innerWidth < 700) return;
+  if (phone()) return;
   const over = () => {
     const table = $('table').getBoundingClientRect();
     return $('shoot').getBoundingClientRect().bottom > table.bottom + 1 || $('console').scrollHeight > $('console').clientHeight + 1 || $('card').scrollHeight > $('card').clientHeight + 1;
@@ -578,7 +588,7 @@ async function start(level) {
   side = 0;
   view.clearMeasure();
   view.clearMarks();
-  render('Une nouvelle partie commence. ' + next());
+  render((phone() ? '' : 'Une nouvelle partie commence. ') + next());
   toAim();
   if (await save()) GG.track('petanque', 'start');
 }
@@ -714,13 +724,13 @@ function click(e) {
   }
   if (shot.style === 'tir') {
     // One of Marius's boules is picked only when the click is on it: within 10 cm of it on the gravel, or
-    // 14 px of it on the screen for a boule far away. A click on the gravel beside it aims at the gravel.
+    // 14 px of it on the screen (22 px for a finger) for a boule far away. A click on the gravel beside it aims at the gravel.
     let best = null;
     for (const b of targets()) {
       const p = view.client(b.x, b.z, E.R),
         d = Math.hypot(p.x - e.clientX, p.y - e.clientY),
         near = at && Math.hypot(at.x - b.x, at.z - b.z) < 0.1;
-      if ((near || d < 14 * (window.Zoom ? Zoom.z() : 1)) && (!best || d < best.d)) best = { b, d };
+      if ((near || d < (phone() ? 22 : 14) * (window.Zoom ? Zoom.z() : 1)) && (!best || d < best.d)) best = { b, d };
     }
     if (!best) {
       if (!onGravel) return refuse('Cliquez sur le gravier, entre les planches.', THROW);
@@ -754,7 +764,8 @@ function init() {
   canvas.sounds = sounds;
   new ResizeObserver(() => game && fit()).observe($('table'));
   for (const b of $('styles').querySelectorAll('button')) b.onclick = () => setStyle(b.dataset.style);
-  for (const b of $('mode').querySelectorAll('button')) b.onclick = () => setMode(b.dataset.mode);
+  for (const b of $('mode').querySelectorAll('[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
+  $('styleBtn').onclick = () => showStyles(!$('console').classList.contains('choosing'));
   $('left').onclick = () => step('side', -1);
   $('right').onclick = () => step('side', 1);
   $('shorter').onclick = () => step('len', -1);

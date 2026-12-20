@@ -82,22 +82,6 @@
   #seat1 .backs, #seat3 .backs { grid-column: 1 / -1; justify-self: center; }
   #seat2 { grid-template-columns: auto auto auto; min-width: 390px; }
   #seat1, #seat3 { min-width: 270px; }
-  /* A phone: the seats keep only what fits, the name, the points and the cards. */
-  @media (max-width: 700px) {
-    #seat2, #seat1, #seat3 { min-width: 0; }
-    .seat .where { display: none; }
-    /* The face over the name, so a name such as "Colette" fits a third of the width. */
-    body.phone .seat:not(#seat0) { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; row-gap: 2px; padding: 6px 4px; border-radius: 14px; }
-    body.phone .seat:not(#seat0) > * { grid-column: 1; max-width: 100%; }
-    body.phone .seat .ava { width: 32px; height: 32px; font-size: 20px; }
-    body.phone .seat b { font-size: 20px; }
-    body.phone .seat .backs { display: none; }
-    body.phone .seat .now { white-space: normal; font-size: 20px; line-height: 1.05; }
-    body.phone .seat .now .dots { display: none; }
-    body.phone #seat0 { padding: 4px 12px 4px 4px; }
-    /* The cards received: a white dot instead of the word, which would cover the next card. */
-    body.phone .card.hand .got { font-size: 0; width: 16px; height: 16px; padding: 0; border-radius: 50%; }
-  }
   /* A low window: the three players in one row on top, each a face, a name and the points. His own strip
      sits left of the trick, with one fact per line. */
   #table.row .seat .where, #table.row .seat .backs { display: none; }
@@ -179,12 +163,12 @@
   #table.row #passSlots { grid-area: s; } #table.row #passText, #table.row #passBtn { grid-area: p; }
   /* In a low window the score sheet takes two columns, the words on the left and the points on the right,
      so it fits without shrinking its text. */
-  #table.row #scoreSheet.on { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto 1fr; gap: 10px 26px; align-items: center; text-align: left; }
-  #table.row #scoreSheet h2 { grid-area: 1 / 1; }
-  #table.row #scoreSheet .note { grid-area: 2 / 1; max-width: 340px; }
-  #table.row #scoreSheet button { grid-area: 3 / 1; justify-self: start; align-self: start; }
-  #table.row #scoreSheet table { grid-area: 1 / 2 / 4 / 3; }
-  #table.row #scoreSheet td { padding-block: 6px; }
+  #table.split #scoreSheet.on { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto 1fr; gap: 10px 26px; align-items: center; text-align: left; }
+  #table.split #scoreSheet h2 { grid-area: 1 / 1; }
+  #table.split #scoreSheet .note { grid-area: 2 / 1; max-width: 340px; }
+  #table.split #scoreSheet button { grid-area: 3 / 1; justify-self: start; align-self: start; }
+  #table.split #scoreSheet table { grid-area: 1 / 2 / 4 / 3; }
+  #table.split #scoreSheet td { padding-block: 6px; }
   /* A low window: the line or the button alone, without the three places. */
   html.low #passSlots { display: none; }
   #passWhere { font: 600 21px var(--ui); color: #6A3F8C; }
@@ -288,6 +272,57 @@
   .ddp-ring path.head { fill: rgba(255,255,255,.55); stroke: none; }
   .ddp-ring .on { stroke: #fff; } .ddp-ring path.head.on { fill: #fff; }
   #help { --guide-more: #26302D; }
+
+  /* A phone (body.phone), upright or on its side (#table.land): each seat is a face, a name and the points. */
+  body.phone .seat:not(#seat0) { grid-template-columns: auto minmax(0, 1fr); min-width: 0; column-gap: 6px; row-gap: 0; padding: 5px 6px; border-radius: 12px; }
+  body.phone .seat .ava { width: 30px; height: 30px; font-size: 17px; }
+  body.phone .seat b { font-size: 16px; line-height: 1.2; white-space: nowrap; }
+  body.phone .seat .where, body.phone .seat .backs, body.phone .seat .now .dots { display: none; }
+  body.phone .seat .pts, body.phone .seat .now { margin: 0; gap: 4px; font-size: 16px; line-height: 1.2; }
+  body.phone .seat .pts svg { width: 15px; height: 15px; }
+  body.phone .seat .tot { font: 500 14px/1.2 var(--ui); color: #5A6461; }
+  /* Upright, the chip of the dame de pique lies on the face, so the name and the points stay in view. */
+  body.phone #table:not(.land) .seat:not(#seat0) .qs { top: auto; right: auto; left: 2px; bottom: 2px; }
+  @media (max-width: 359px) { body.phone #table:not(.land) .seat:not(#seat0) .qs { position: static; margin-left: 3px; } }
+  body.phone #scoreSheet tr td:first-child .who::after { white-space: nowrap; }
+  @media (max-width: 600px) { body.phone #table.land #scoreSheet .who > :first-child { display: none; } body.phone #table.land #scoreSheet :is(h2, button) { white-space: nowrap; } }
+  body.phone .seat .qs { position: absolute; right: 3px; top: 3px; margin: 0; padding: 0 3px; font-size: 14px; } body.phone .seat .qs svg { width: 13px; height: 13px; fill: var(--ink); }
+  body.phone #seat0 { gap: 8px; padding: 3px 12px 3px 4px; border-radius: 12px; } body.phone #seat0 .ava { width: 26px; height: 26px; }
+  body.phone #seat0 b { font-size: 16px; } body.phone #seat0.turn .now { font-size: 15px; } body.phone #seat0 .qs { position: static; }
+  /* On his turn, what to play takes the room of his name, or of his points. */
+  body.phone #table:not(.land) #seat0.turn b, body.phone #table.land #seat0.turn .pts { display: none; }
+  body.phone #table.land #seat0 .qs { position: absolute; }
+  body.phone #table.land #seat0 { align-items: start; padding: 5px 6px; gap: 6px; } body.phone #table.land #seat0 .ava { width: 30px; height: 30px; }
+  body.phone #table.land #seat0 .txt { display: grid; justify-items: start; min-width: 0; }
+  body.phone #table.land #seat0 .now { white-space: normal; text-align: left; font-size: 15px; line-height: 1.1; }
+  @media (max-width: 359px) { body.phone #table:not(.land) .seat:not(#seat0) .ava { display: none; } body.phone #table:not(.land) .seat:not(#seat0) { grid-template-columns: minmax(0, 1fr); text-align: center; justify-items: center; } }
+  @media (max-width: 600px) { body.phone #table.land .seat .ava { display: none; } body.phone #table.land .seat:not(#seat0) { grid-template-columns: minmax(0, 1fr); } }
+  /* The cards received: a white dot instead of the word, which would cover the next card. */
+  body.phone .card.hand .got { font-size: 0; width: 14px; height: 14px; padding: 0; border-radius: 50%; top: -5px; left: 70%; }
+  /* Two rows of cards: a smaller rise, so a raised card leaves the ranks above it in view. */
+  body.phone .card.hand.picked, body.phone .card.hand.picked:hover, body.phone .card.hand.hint, body.phone .card.hand.hint:hover { transform: translateY(calc(var(--h) * -.14)); outline-width: 4px; }
+  body.phone .card .first { font-size: 14px; padding: 0 6px; }
+  body.phone #mySlot { font-size: 15px; border-width: 3px; place-items: end center; padding-bottom: 5px; white-space: nowrap; }
+  body.phone #bubble { max-width: min(300px, 92vw); padding: 8px 12px; font-size: 17px; line-height: 1.2; }
+  /* The pass: who receives, then three places that show the chosen cards large, then the button. */
+  body.phone #passSheet { width: max-content; max-width: calc(100% - 16px); padding: 10px 12px 12px; gap: 8px; border-radius: 16px; }
+  body.phone #passSheet h2 { font-size: 18px; white-space: nowrap; }
+  body.phone #passSheet .where { margin: -6px 0 0; }
+  body.phone #passSheet .where .arrow { width: 24px; height: 24px; } body.phone #passSheet .where .arrow svg { width: 18px; height: 18px; }
+  body.phone #passWhere { font-size: 16px; }
+  body.phone #passSlots { display: flex; gap: 8px; }
+  body.phone #passSlots i { width: 54px; height: 62px; font-size: 27px; } body.phone #passSlots i svg { width: 24px; height: 24px; }
+  body.phone #passText { min-height: 46px; font: 600 16px/1.2 var(--ui); } body.phone #passText::after { font-size: 22px; }
+  body.phone #passBtn, body.phone .sheet button { min-height: 46px; padding: 4px 14px; font-size: 17px; line-height: 1.1; }
+  body.phone #table.land #passSheet.on { display: grid; grid-template-areas: "t t" "s p"; gap: 6px 10px; padding: 8px 10px; align-items: center; justify-items: center; }
+  body.phone #table.land #passSheet .where { display: none; }
+  body.phone #table.land #passTitle { grid-area: t; } body.phone #table.land #passSlots { grid-area: s; gap: 5px; }
+  body.phone #table.land #passText, body.phone #table.land #passBtn { grid-area: p; max-width: 120px; padding-inline: 8px; white-space: normal; }
+  body.phone #table.land #passSlots i { width: 40px; height: 52px; font-size: 22px; border-width: 2px; } body.phone #table.land #passSlots i svg { width: 20px; height: 20px; }
+  body.phone #scoreSheet { padding: 14px 12px; gap: 10px; width: max-content; max-width: calc(100% - 12px); }
+  body.phone .sheet h2 { font-size: 20px; } body.phone .sheet .note { font-size: 16px; } body.phone #table.land .sheet .note { max-width: 230px; }
+  body.phone .sheet table { font-size: 17px; } body.phone .sheet th { font-size: 14px; padding: 0 8px 4px; } body.phone .sheet td { padding: 5px 8px; }
+  body.phone .sheet tr.best td:first-child .who::after { font-size: 14px; }
 
   @media (prefers-reduced-motion: reduce) {
     .card.hand, .card.trick { transition: none; }
@@ -407,6 +442,8 @@
 
 <script src="../lib/store.js"></script>
 <script src="../lib/cards.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -470,7 +507,7 @@ const ptsText = n => n === 0 ? 'aucun point' : plural(n, 'point', 'points');
 // The points of a seat in this hand, and its total when the score column is hidden. A phone has room
 // for the points of the hand only: the totals are on the score sheet at the end of each hand. A low
 // window puts the total by the name, so the seats stay narrow: see seatTotal().
-const seatPts = s => L.narrow ? String(G.pts[s])
+const seatPts = s => L.land ? `${G.pts[s]} <span class="tot">· total ${G.scores[s]}</span>` : L.phone ? String(G.pts[s])
   : `${ptsText(G.pts[s])} pris${L.sideW || L.row ? '' : ` · total ${G.scores[s]}`}`;
 const seatTotal = s => L.row && !L.sideW ? `<span class="tot">· total ${G.scores[s]}</span>` : '';
 // "Paul", "Paul et Louise", "Vous et Paul": the players named, he first.
@@ -530,7 +567,7 @@ function turnMessage() {
   if (G.phase === 'pass') {
     const left = 3 - picks.length;
     // What to give: his strongest cards, the ones that would make him take points.
-    if (left === 3) return `Donnez vos cartes les plus fortes, comme la dame de pique ou les gros cœurs : cliquez sur 3 cartes.`;
+    if (left === 3) return L?.phone ? 'Cliquez sur vos 3 cartes les plus fortes.' : `Donnez vos cartes les plus fortes, comme la dame de pique ou les gros cœurs : cliquez sur 3 cartes.`;
     return left ? `Choisissez ${left === 1 ? 'encore 1 carte' : 'encore 2 cartes'} à donner ${TO[passTarget(G, 0)]}.`
       : 'Cliquez sur « Donner ces 3 cartes », ou sur une carte pour la reprendre.';
   }
@@ -822,18 +859,56 @@ function cardEl(c) {
 // The frame of the table: a phone, a low window, and the score column on the right when there is room.
 // A phone and a low window seat the three players in one row on top.
 function frame() {
-  const W = table.clientWidth, H = table.clientHeight, narrow = W < 700;
-  return { W, H, narrow, row: !narrow && H < 450, sideW: W >= 1180 ? 300 : 0, pad: narrow ? 8 : 18 };
+  const W = table.clientWidth, H = table.clientHeight, land = Zoom.phoneLandscape(), narrow = !land && W < 700, phone = narrow || land;
+  return { W, H, narrow, land, phone, row: !phone && H < 450, sideW: W >= 1180 ? 300 : 0, pad: phone ? 8 : 18 };
+}
+// A phone keeps his whole hand inside the table. Upright, the three players share a row on top and his cards
+// lie in two rows, so each one shows a part wide enough for a finger. On its side, the four players sit in
+// the corners, in the order of play, and the hand takes the width. The sizes are those of a full hand, so
+// nothing moves as the cards go.
+const ROW2 = .56; // how far the second row of his hand lies under the first, in card heights
+function layoutPhone({ W, H, land, pad }) {
+  const PW = W - 2 * pad, cx = W / 2, seats = [1, 2, 3].map(s => $('seat' + s)), s0 = $('seat0');
+  const side = Math.floor(Math.min(170, (PW - 292) / 2)), sw = land ? side : Math.floor((PW - 12) / 3);
+  seats.forEach((e, i) => {
+    e.style.width = sw + 'px'; e.style.top = '6px';
+    e.style.left = (land ? i ? W - pad - sw : pad : pad + i * (sw + 6)) + 'px';
+  });
+  const seatH = Math.max(...seats.map(e => e.offsetHeight)), topH = land ? 6 : 6 + seatH;
+  const handH = land ? 1 : 1 + ROW2, strip = land ? 0 : 38;
+  const w = Math.floor(Math.max(50, Math.min((H - topH - strip - 26) / (1.3 * (1.62 + .12 + handH)), land ? (PW - 2 * side - 16) / 3.24 : PW / 4.4, 92)));
+  const h = Math.round(w * 1.3), handTop = Math.round(H - 5 - h * handH);
+  document.documentElement.style.setProperty('--w', w + 'px');
+  document.documentElement.style.setProperty('--h', h + 'px');
+  const bandBot = handTop - Math.round(h * .12) - strip - 8, cy = Math.round((topH + 10 + bandBot) / 2);
+  if (land) {
+    seats[2].style.top = Math.max(seatH + 12, Math.round(handTop - h * .12 - 8 - seatH)) + 'px';
+    s0.style.width = sw + 'px';
+  } else s0.style.width = '';
+  return { W, H, w, h, pad, PW, sideW: 0, handTop, cx, cy, topH, narrow: !land, row: false, land, phone: true, bandBot };
+}
+// Where the cards of his hand lie: one row, or two on an upright phone while he holds more than seven.
+function handSpots(n) {
+  const { w, h, PW, cx, narrow, handTop } = L;
+  const rows = narrow && n > 7 ? 2 : 1, per = Math.ceil(n / rows), step = per > 1 ? Math.min(w * (L.phone ? .8 : .64), (PW - w) / (per - 1)) : 0;
+  L.stepX = step;
+  return Array.from({ length: n }, (_, i) => {
+    const row = Math.floor(i / per), len = row ? n - per : per;
+    return [cx - (w + step * (len - 1)) / 2 + (i % per) * step, handTop + (narrow ? Math.round(h * ROW2 * (rows === 1 ? 1 : row)) : 0)];
+  });
 }
 // The sizes come from the window: his hand along the bottom, the trick in the middle, the three
 // players around it, and the scores on the right when there is room. In a low window the three players
 // sit in one row on top: the seats must hold their text before this runs, since their sizes set the rest.
-function layout({ W, H, narrow, row, sideW, pad }) {
+function layout({ W, H, narrow, row, sideW, pad, phone, land }) {
+  if (phone) return layoutPhone({ W, H, land, pad });
+  // Back from a phone's layout.
+  $('seat0').style.width = '';
   const PW = W - 2 * pad - (sideW ? sideW + 22 : 0);
   const cx = pad + PW / 2;
   // Paul's seat on top, the trick (1.62 card heights), room for a card to rise, then his hand, whose
   // cards show their top 80%: the corner with the rank and the suit is always in view.
-  let topH = narrow ? 104 : 92, byS0 = Infinity;
+  let topH = 92, byS0 = Infinity;
   if (row) {
     // Jeanne, Paul and Louise in one row, as they sit. The trick comes under them.
     const ss = [1, 2, 3].map(s => $('seat' + s)), sw = Math.floor(Math.min(340, (PW - 32) / 3));
@@ -886,9 +961,9 @@ function render() {
     const e = $('seat' + s), p = PLAYERS[s], n = G.hands[s].length;
     const backs = Array.from({ length: n }, (_, i) => `<i style="left:${i * 7}px"></i>`).join('');
     e.innerHTML = `${face(s, 'ava')}
-      <div><b>${p.name}${G.qsTo === s ? QS_CHIP : ''}${seatTotal(s)}</b>${s === 2 ? '' : `<span class="where">${cap(p.where)}</span>`}
-      <span class="pts">${HEART}${seatPts(s)}</span>
-      <span class="now"><span class="dots"><i></i><i></i><i></i></span>${p.name} joue</span></div>
+      <div><b>${p.name}${G.qsTo === s && !L.phone ? QS_CHIP : ''}${seatTotal(s)}</b>${s === 2 ? '' : `<span class="where">${cap(p.where)}</span>`}
+      <span class="pts">${HEART}${seatPts(s)}${G.qsTo === s && L.phone ? QS_CHIP : ''}</span>
+      <span class="now"><span class="dots"><i></i><i></i><i></i></span>${L.phone ? 'joue' : p.name + ' joue'}</span></div>
       <div class="backs" style="width:${n ? 26 + (n - 1) * 7 : 0}px">${backs}</div>`;
     e.classList.toggle('turn', turnSeat === s || (busy && !shown && G.phase === 'play' && G.turn === s));
   }
@@ -896,18 +971,19 @@ function render() {
   // turn. In a low window, one fact per line.
   const s0 = $('seat0');
   const own = `<b>Vous${G.qsTo === 0 ? QS_CHIP : ''}${seatTotal(0)}</b><span class="pts">${HEART}${seatPts(0)}</span><span class="now">${playing && darkWhy() || 'À vous de jouer'}</span>`;
-  s0.innerHTML = `${face(0, 'ava')}${L.row ? `<div class="txt">${own}</div>` : own}`;
+  s0.innerHTML = `${face(0, 'ava')}${L.row || L.land ? `<div class="txt">${own}</div>` : own}`;
   s0.classList.toggle('turn', playing);
   s0.classList.toggle('narrow', !L.sideW);
-  document.body.classList.toggle('phone', L.narrow);
+  document.body.classList.toggle('phone', L.phone);
+  table.classList.toggle('land', L.land);
   table.classList.toggle('row', L.row);
+  // The score sheet in two columns.
+  table.classList.toggle('split', L.row || L.land);
+  table.classList.toggle('big-ix', L.phone); table.classList.toggle('in-hand', L.phone);
   L = layout(L);
   const { w, h, pad, PW, handTop, cx, cy } = L;
   const s1 = $('seat1'), s2 = $('seat2'), s3 = $('seat3');
-  if (L.narrow) {
-    const sw = Math.floor((PW - 16) / 3);
-    [s1, s2, s3].forEach((e, i) => { e.style.width = sw + 'px'; e.style.left = pad + i * (sw + 8) + 'px'; e.style.top = '8px'; });
-  } else if (!L.row) {
+  if (!L.phone && !L.row) {
   [s1, s2, s3].forEach(e => { e.style.width = ''; });
   // Paul sits just above the trick, as across a real table; on a low window, at the top.
   s2.style.left = Math.round(Math.max(pad, cx - s2.offsetWidth / 2)) + 'px';
@@ -931,17 +1007,17 @@ function render() {
   const live = new Set();
   const hand = G.hands[0];
   const n = hand.length;
-  const stepX = n > 1 ? Math.min(w * .64, (PW - w) / (n - 1)) : 0;
-  const x0 = cx - (w + stepX * (n - 1)) / 2;
-  L.stepX = stepX;
+  const spots = handSpots(n), x0 = n ? spots[0][0] : 0;
   // His seat above the left end of his hand; in a low window, also left of the trick and its arrows.
   const s0x = n ? x0 : cx - s0.offsetWidth / 2;
   s0.style.left = Math.round(Math.max(pad, L.row ? Math.min(s0x, cx - w * 1.62 - Math.max(24, w * .3) / 2 - 6 - s0.offsetWidth) : s0x)) + 'px';
   // Above the "Reçue" tags of the cards just received, while they show.
   const tags = got.some(c => hand.includes(c)) ? h * .17 + 4 : playing ? h * .1 + 6 : 10;
   s0.style.top = Math.round(handTop - s0.offsetHeight - tags) + 'px';
+  // A phone: above the left end of his hand, or in the corner under the player on his left.
+  if (L.phone) { s0.style.left = pad + 'px'; s0.style.top = (L.land ? Math.max(s1.offsetHeight + 12, Math.round(handTop - h * .12 - 8 - s0.offsetHeight)) : Math.round(handTop - h * .12 - 6 - s0.offsetHeight)) + 'px'; }
   // Jeanne and Louise stay clear of his seat, in a low window.
-  if (!L.narrow && !L.row) for (const e of [s1, s3]) e.style.top = Math.round(Math.max(pad, Math.min(parseFloat(e.style.top), s0.offsetTop - e.offsetHeight - 8))) + 'px';
+  if (!L.phone && !L.row) for (const e of [s1, s3]) e.style.top = Math.round(Math.max(pad, Math.min(parseFloat(e.style.top), s0.offsetTop - e.offsetHeight - 8))) + 'px';
   // His place in the trick waits for his card.
   const slot = $('mySlot'), [sx, sy] = trickXY(0);
   slot.classList.toggle('on', playing);
@@ -952,7 +1028,7 @@ function render() {
     if (G.phase === 'pass' && !stale && !busy) e.classList.add(picks.includes(c) ? 'picked' : 'can');
     else if (playing) e.classList.add(...ok.has(c) ? ['can', 'up'] : ['no']);
     if (hint.includes(c) && !(G.phase === 'pass' && !picks.includes(c))) e.classList.add('hint');
-    e.style.left = x0 + i * stepX + 'px'; e.style.top = handTop + 'px'; e.style.zIndex = 100 + i;
+    e.style.left = spots[i][0] + 'px'; e.style.top = spots[i][1] + 'px'; e.style.zIndex = 100 + i;
     e.tabIndex = playing || G.phase === 'pass' ? 0 : -1;
     e.setAttribute('role', 'button'); e.setAttribute('aria-label', cardName(c));
     let tag = e.querySelector('.got');
@@ -996,16 +1072,17 @@ function render() {
       const c = picks[k];
       return c === undefined ? '<i></i>' : `<i class="on ${Cards.rd(c) ? 'red' : ''}">${Cards.RANKS[Cards.rk(c)]}${Cards.suitHtml(Cards.st(c))}</i>`;
     }).join('');
-    $('passText').textContent = picks.length ? `Encore ${plural(3 - picks.length, 'carte', 'cartes')} : cliquez dans votre jeu` : 'Cliquez sur 3 cartes de votre jeu';
+    $('passText').textContent = picks.length ? `Encore ${plural(3 - picks.length, 'carte', 'cartes')}${L.land ? '' : ' : cliquez dans votre jeu'}` : L.land ? 'Cliquez sur 3 cartes' : 'Cliquez sur 3 cartes de votre jeu';
     const b = $('passBtn');
     b.textContent = picks.length === 3 ? `Donner ces 3 cartes à ${PLAYERS[to].name}` : `Encore ${plural(3 - picks.length, 'carte', 'cartes')} à choisir`;
     b.disabled = picks.length !== 3 || stale;
     b.toggleAttribute('data-nudge', !b.disabled);
     ps.style.width = '';
+    ps.style.maxWidth = L.land ? L.PW - 2 * $('seat1').offsetWidth - 12 + 'px' : '';
     // Between the seat across and his hand, so it covers no other player. His own strip says nothing
     // useful during the pass, so the sheet takes its place.
-    const top = (L.row ? L.topH : $('seat2').offsetTop + $('seat2').offsetHeight) + 12, bottom = handTop - h * .24 - 8;
-    place(ps, cx, Math.max(top + ps.offsetHeight / 2, Math.min(cy, bottom - ps.offsetHeight / 2)), bottom, L.row ? top : 8);
+    const top = L.phone ? L.topH + 8 : (L.row ? L.topH : $('seat2').offsetTop + $('seat2').offsetHeight) + 12, bottom = handTop - h * (L.phone ? .14 : .24) - 8;
+    place(ps, cx, Math.max(top + ps.offsetHeight / 2, Math.min(cy, bottom - ps.offsetHeight / 2)), bottom, L.row || L.phone ? top : 8);
   }
 
   // The score sheet at the end of a hand, and at the end of the game.

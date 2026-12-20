@@ -19,17 +19,18 @@ function build() {
 // narrow window (a phone) turns a wide board a quarter, so its squares stay large.
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
-  const turned = H > W && G.w > G.h;
+  const phone = document.documentElement.classList.contains('phone-ui');
+  const turned = G.w > G.h && (H > W || W < 32 + 24 * (G.w + .4));
   const cols = turned ? G.h : G.w, rows = turned ? G.w : G.h;
   const room = (len, n) => (len - 32) / (n + .4);
   const flags = $('flags');
   // The flag sign stands on the left of the board when there is room, else under it.
   flags.classList.remove('under');
   const fw = flags.offsetWidth;
-  const size = h => Math.floor(Math.max(24, Math.min(room(W, cols), innerWidth < 700 ? 72 : room(h, rows), 72)));
+  const size = h => Math.floor(Math.max(24, Math.min(room(W, cols), turned && phone ? 72 : room(h, rows), 72)));
   // A phone scrolls down to the rest of the board rather than make its squares too small.
   S = size(H);
-  let side = (W - cols * S) / 2 - Math.max(8, Math.round(S * .2)) - 20 >= fw + 16;
+  let side = phone || (W - cols * S) / 2 - Math.max(8, Math.round(S * .2)) - 20 >= fw + 16;
   if (!side) { flags.classList.add('under'); S = size(H - flags.offsetHeight - 16); }
   const F = Math.max(8, Math.round(S * .2));
   const extra = side ? 0 : flags.offsetHeight + 16;
@@ -51,6 +52,7 @@ function render() {
   build();
   // The sign is filled first: its size places the board.
   const flagText = `${D.flags(G)} sur ${G.mines}`;
+  $('flagCount').textContent = flagText;
   if ($('flags').dataset.text !== flagText) { $('flags').dataset.text = flagText; $('flags').innerHTML = FLAG + `<span>Drapeaux</span><b>${flagText}</b>`; }
   layout();
   const framed = new Set(hint ? hint.cells : []), ringed = new Set(hint && hint.ring ? hint.ring : []);

@@ -195,6 +195,21 @@
     #tagline { font-size: 19px; }
   }
   @media (prefers-reduced-motion: reduce) { .tile { transition: none; } a.tile:hover { transform: none; } }
+  #shortcuts, .back-top { display: none; }
+  .phone-ui main { padding-top: 16px; }
+  .phone-ui .greeting { margin-bottom: 12px; }
+  .phone-ui #shortcuts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 16px; }
+  .phone-ui #shortcuts a:not([hidden]), .phone-ui .back-top {
+    display: flex; align-items: center; justify-content: center; min-height: 46px; padding: 6px;
+    background: #fffaf0; color: #18362e; border-radius: 12px; text-decoration: none; font: 700 16px/1.2 var(--ui);
+    box-shadow: 0 3px 0 #b5c3b9; text-align: center;
+  }
+  .phone-ui #shortcuts #resume:not([hidden]) { grid-column: 1 / -1; background: var(--gold); box-shadow: 0 3px 0 #c9951a; font-size: 19px; }
+  .phone-ui #news .head { flex-wrap: wrap; }
+  .phone-ui #news .rule { min-width: 0; }
+  .phone-ui #news h2 { white-space: normal; font-size: 20px; }
+  .phone-ui .back-top { margin-top: 14px; }
+  .phone-ui .family h2 { scroll-margin-top: 12px; }
 </style>
 <link rel="stylesheet" href="lib/cards.css">
 <link rel="stylesheet" href="lib/site-nav.css">
@@ -256,6 +271,11 @@
   <header class="greeting">
     <h1>Des jeux classiques à votre rythme</h1>
     <p id="tagline">Simples et sans publicité. Cliquez sur un jeu pour commencer.</p>
+    <nav id="shortcuts" aria-label="Accès rapide aux jeux">
+      <a id="resume" hidden></a>
+      <a href="#family-cartes">Cartes</a><a href="#family-plateau">Plateau et dés</a>
+      <a href="#family-tete">Réflexion</a><a href="#family-adresse">Adresse</a>
+    </nav>
   </header>
 
   <section id="news" aria-labelledby="news-title" hidden></section>
@@ -1045,7 +1065,18 @@ function renderNews(fresh) {
 }
 // What the page shows of each game: whether it is new and hidden from the shelf, and whether a game is in
 // progress. A redraw that changes none of it is skipped, so the focus stays on the tile he chose.
-const shownState = fresh => JSON.stringify(GAMES.map(g => [fresh.includes(g), newsHidden.includes(g.id), inProgress(partsOf(GG.meta(g.id)))]));
+function mostRecent() {
+  let game, latest = -1;
+  for (const g of GAMES) {
+    const meta = GG.meta(g.id);
+    if (inProgress(partsOf(meta)) && meta.updatedAt > latest) {
+      game = g;
+      latest = meta.updatedAt;
+    }
+  }
+  return game;
+}
+const shownState = fresh => JSON.stringify([mostRecent()?.id, ...GAMES.map(g => [fresh.includes(g), newsHidden.includes(g.id), inProgress(partsOf(GG.meta(g.id)))])]);
 let lastState = '';
 function refresh() {
   const fresh = newGames();
@@ -1057,6 +1088,12 @@ function render(fresh = newGames()) {
   const focused = document.activeElement?.closest?.('[data-id]');
   const where = focused && (focused.closest('#news') ? '#news' : '#games');
   renderNews(fresh);
+  const last = mostRecent(), resume = document.getElementById('resume');
+  resume.hidden = !last;
+  if (last) {
+    resume.href = last.id + '/';
+    resume.textContent = 'Reprendre · ' + last.title;
+  }
   const tile = g => {
     // The tile shows no line about the saved game: only the button says a game is in progress.
     const playing = inProgress(partsOf(GG.meta(g.id)));
@@ -1071,7 +1108,7 @@ function render(fresh = newGames()) {
   document.getElementById('games').innerHTML = FAMILIES.map(([id, name]) => {
     const games = GAMES.filter(g => g.family === id);
     return games.length ? `<section class="family" aria-labelledby="family-${id}"><h2 id="family-${id}">${esc(name)}</h2>
-      <div class="grid">${games.map(tile).join('')}</div></section>` : '';
+      <div class="grid">${games.map(tile).join('')}</div><a class="back-top" href="#shortcuts">Toutes les catégories ↑</a></section>` : '';
   }).join('');
   if (where) document.querySelector(`${where} [data-id="${focused.dataset.id}"]`)?.focus();
 }
@@ -1079,6 +1116,9 @@ function opening(e) {
   const t = e.target.closest('a.tile');
   // A click with Cmd, Ctrl or Shift opens the game in another tab or window: this page stays.
   if (!t || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (document.documentElement.classList.contains('phone-ui')) {
+    try { sessionStorage.setItem('gg:return-tile', t.dataset.id); } catch {}
+  }
   t.classList.add('opening');
   t.querySelector('.play').textContent = 'Un instant…';
   // If the browser stops the navigation, the tiles must not stay on "Un instant…".
@@ -1086,7 +1126,17 @@ function opening(e) {
 }
 document.getElementById('games').addEventListener('click', opening);
 // Safari keeps the page in memory when Papi goes into a game. Coming back, redraw the tiles.
-addEventListener('pageshow', e => { if (e.persisted) render(); });
+addEventListener('pageshow', e => {
+  if (e.persisted) render();
+  try {
+    const id = sessionStorage.getItem('gg:return-tile');
+    sessionStorage.removeItem('gg:return-tile');
+    if (id && !location.hash && document.documentElement.classList.contains('phone-ui')) {
+      const tile = [...document.querySelectorAll('#games a.tile')].find(t => t.dataset.id === id);
+      tile?.scrollIntoView({ block: 'center' });
+    }
+  } catch {}
+});
 // Back from a game in another tab, or after a long time open, the shelf and the tags follow what changed.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 // A library left open for days still drops a game once its 3 days are over.

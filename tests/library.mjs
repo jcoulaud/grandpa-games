@@ -194,6 +194,27 @@ try {
   check('no sideways scroll at 390 px', await phone.evaluate(() => document.documentElement.scrollWidth <= 390));
   await phone.screenshot({ path: join(OUT, 'library-phone.png'), fullPage: true });
 
+  await phone.setViewportSize({ width: 320, height: 568 });
+  check('all four category links fit on a small phone', await phone.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth &&
+    [...document.querySelectorAll('#shortcuts a[href^="#family-"]')].filter(a =>
+      document.querySelector(a.hash) && a.getBoundingClientRect().height >= 44).length === 4));
+  await phone.click('#shortcuts a[href="#family-plateau"]');
+  await phone.click('a.tile[data-id="morpion"]');
+  await phone.click('#grid .cell');
+  await phone.waitForFunction(() => G.moves.length === 2);
+  await phone.click('#home');
+  await phone.waitForSelector('#resume');
+  const previous = phone.locator('#games a[data-id="morpion"]');
+  await phone.waitForFunction(() => {
+    const rect = document.querySelector('#games a[data-id="morpion"]').getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  });
+  check('the shortcut resumes the last game', await phone.getAttribute('#resume', 'href') === await previous.getAttribute('href'));
+  await phone.click('#resume');
+  await phone.waitForFunction(() => G.moves.length === 2);
+  await phone.close();
+
   // 8. New games: a band under the heading names the games added in the last 60 days that he has not opened,
   // for 3 days after it first showed them, and their tiles carry a « Nouveau » tag. The clock is fixed at
   // the day after the last game was added, so the test does not depend on today's date.

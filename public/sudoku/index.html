@@ -58,7 +58,8 @@
   .cell { position: absolute; z-index: 1; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none;
     background: transparent; color: var(--chalk); display: flex; align-items: center; justify-content: center;
     font: 500 var(--fd)/1 var(--ui); cursor: pointer; transition: background-color .15s; }
-  .cell:hover { background: rgba(255,255,255,.10); }
+  /* A finger leaves no hover behind it. */
+  @media (hover: hover) { .cell:hover { background: rgba(255,255,255,.10); } }
   .cell:active { background: rgba(255,255,255,.14); transform: none; box-shadow: none; }
   .cell:focus-visible { outline: none; box-shadow: none; }
   .cell .d { pointer-events: none; display: block; }
@@ -84,7 +85,7 @@
   #pad { flex: none; display: grid; gap: var(--kg, 12px); }
   .key { position: relative; min-height: 0; padding: 0; justify-content: center; border-radius: 14px; font: 700 var(--fk)/1 var(--ui);
     background: #FBFAF6; color: #1F2830; border-color: #8C979F; box-shadow: 0 4px 0 #8C979F; }
-  .key:hover { background: #FFF3C4; }
+  @media (hover: hover) { .key:hover { background: #FFF3C4; } }
   /* No empty cell chosen: the keys rest, pale. A click still says what to do first. */
   #pad.off .key { background: #ECEEEC; color: #8A9298; border-color: #B9C0C4; box-shadow: 0 4px 0 #B9C0C4; }
   #pad.off .key .left { opacity: .55; }
@@ -114,6 +115,19 @@
   #count b { color: var(--mine); font-weight: 700; }
   #count:empty { visibility: hidden; }
   #stage.under #count { flex-direction: column; gap: 0; font-size: 20px; line-height: 1.05; padding-block: 0; min-height: 0; }
+  /* A phone: every key stays in view with the grid, under it or, turned sideways, beside it. The badges are
+     small, clear of the digit. On a short phone (.flat) « Effacer » is the tenth key and the count is a line. */
+  .phone-ui #stage { padding-inline: 6px; }
+  .phone-ui #stage .key { border-radius: 10px; box-shadow: 0 3px 0 #8C979F; }
+  .phone-ui #stage .key .left { top: -5px; right: -4px; min-width: 20px; height: 20px; padding: 0 4px; font-size: 14px; box-shadow: 0 0 0 2px #fff; }
+  .phone-ui #stage .key.done::after { width: 20px; height: 20px; top: -5px; right: -4px; box-shadow: 0 0 0 2px #fff; }
+  .phone-ui #stage .tool { font-size: 17px; border-radius: 10px; gap: 5px; padding: 2px 4px; }
+  .phone-ui #stage #count { font-size: 15px; padding: 0 6px; }
+  #stage.flat #count { flex-direction: row; gap: 5px; background: none; box-shadow: none; padding: 0; }
+  #stage.flat .tool { flex-direction: column; gap: 0; font-size: 13px; padding: 0; }
+  #stage.wide { width: 100%; justify-content: space-evenly; }
+  #stage.wide #pad { position: sticky; top: 4px; }
+  #stage.wide #count { flex-direction: column; gap: 0; }
 
   /* ---------- The rules guide ----------
      Each page: one picture on the slate felt, made of the same chalk digits, keys and buttons as the game,
@@ -167,7 +181,6 @@
     .guide-pic { --ec: 31px; --ef: 24px; --ek: 58px; }
     .ex-line span { height: 44px; }
     .ex-block span { height: 40px; }
-    #hintBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
   }
 
   /* Keep the buttons still. Only the chalk, the rings and the light move. */
@@ -281,6 +294,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -591,9 +606,10 @@ function cellPos(k) { const b = Math.floor(k / 3); return geo.t + k * geo.c + (k
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // The slate of a size: its frame f, its block lines t, its cells c and the grid inside the frame gw.
 function slateOf(slate) {
-  const f = slate < 360 ? 7 : Math.round(clamp(slate * .03, 8, 20));
+  const phone = document.documentElement.classList.contains('phone-ui');
+  const f = phone ? 5 : slate < 360 ? 7 : Math.round(clamp(slate * .03, 8, 20));
   const t = slate < 420 ? 3 : 4;
-  const c = Math.max(28, Math.floor((slate - 2 * f - 4 * t - 6) / 9));
+  const c = Math.max(!phone ? 28 : stage.classList.contains('flat') ? 22 : 26, Math.floor((slate - 2 * f - 4 * t - 6) / 9));
   return { f, t, c, gw: 9 * c + 4 * t + 6 };
 }
 // The pad beside a grid of gw: the count on top (hc high), three rows of keys of K, the tool row of T.
@@ -610,7 +626,10 @@ function sidePad(gw, c, f) {
 }
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
-  const phone = innerWidth < 700;
+  const phone = document.documentElement.classList.contains('phone-ui');
+  stage.classList.remove('flat', 'wide');
+  stage.style.marginBlock = '';
+  if (phone) return layoutPhone(W, H);
   // The stage keeps pv px above and under the slate.
   const pv = H < 400 ? 2 : 16;
   let slate = H - pv, side;
@@ -622,16 +641,12 @@ function layout() {
   const s0 = slateOf(slate);
   side = sidePad(s0.gw, s0.c, s0.f);
   // Under the grid: 1 to 5, then 6 to 9 centred under them, then the count and a wide "Effacer".
-  // A phone has keys of 44 px, the least for his hand, so the whole pad shows under the grid.
-  const kh = phone ? 44 : 58, padH = 3 * kh + 2 * 8;
-  // A phone keeps cells of 33 px or more, even under a long message: the table then scrolls down to the pad.
-  const low = Math.min(W - 16, Math.max(H - pv - 12 - padH, Math.min(W - 16, phone ? 320 : 300)));
-  const under = phone || !side.ok || slate < low;
+  const kh = 58, padH = 3 * kh + 2 * 8;
+  const low = Math.min(W - 16, Math.max(H - pv - 12 - padH, Math.min(W - 16, 300)));
+  const under = !side.ok || slate < low;
   stage.classList.toggle('under', under);
   if (under) slate = low;
-  const { f, t, c, gw } = slateOf(slate);
-  geo = { c, t };
-  const at = (e, area) => { if (e.style.gridArea !== area) e.style.gridArea = area; };
+  const { f } = slateOf(slate);
   let gap, kg, fk;
   if (!under) {
     ({ gap, g: kg } = side);
@@ -658,6 +673,52 @@ function layout() {
     fk = Math.max(26, kh * .56);
   }
   stage.style.paddingBlock = (pv / 3) + 'px ' + (pv * 2 / 3) + 'px';
+  draw(slate, gap, kg, fk);
+}
+const at = (e, area) => { if (e.style.gridArea !== area) e.style.gridArea = area; };
+// A phone. Upright, the pad is docked under the grid: 1 to 5, 6 to 9, then the count and « Effacer », or two
+// rows of five keys when three would make the grid smaller. Sideways, it stands beside the grid, and stays
+// there if a very low window scrolls the grid.
+function layoutPhone(W, H) {
+  const wide = innerWidth >= 560 && innerHeight <= 500, kg = 6;
+  stage.classList.toggle('under', !wide);
+  stage.classList.toggle('wide', wide);
+  padEl.style.marginTop = '';
+  if (wide) {
+    const slate = H - 4, K = Math.floor(Math.min(60, (H - 8 - 3 * kg) / 4));
+    const kw = Math.floor(clamp((W - Math.max(slate, 262) - 44) / 3, 48, 92));
+    padEl.style.gridTemplateColumns = `repeat(6, ${(3 * kw - 3 * kg) / 6}px)`;
+    padEl.style.gridTemplateRows = `repeat(4, ${K}px)`;
+    keys.forEach((e, k) => { const r = 1 + Math.floor(k / 3), col = 1 + 2 * (k % 3); at(e, `${r} / ${col} / ${r + 1} / ${col + 2}`); });
+    at($('count'), '4 / 1 / 5 / 4');
+    at($('eraseBtn'), '4 / 4 / 5 / 7');
+    stage.style.paddingBlock = '2px';
+    return draw(slate, 12, kg, K * .56);
+  }
+  // The height of the table under the usual message line: a longer message takes the room above the grid, so
+  // the grid stays where it is.
+  const full = W - 12, usual = innerHeight - $('bar').offsetHeight - 68, rows3 = 3 * 44 + 2 * kg;
+  const flat = full + 14 + rows3 > usual;
+  stage.classList.toggle('flat', flat);
+  const count = flat ? 18 : 0, rows = flat ? 2 : 3, rest = count + (rows - 1 + (flat ? 1 : 0)) * kg + 14;
+  const slate = Math.min(full, H - rest - rows * 44);
+  const kh = Math.floor(clamp((Math.min(H, usual) - rest - slate) / rows, 44, 58));
+  const kw = (full - 4 * kg) / 5;
+  padEl.style.gridTemplateColumns = `repeat(10, ${(kw - kg) / 2}px)`;
+  padEl.style.gridTemplateRows = (flat ? '18px ' : '') + `repeat(${rows}, ${kh}px)`;
+  const top = flat ? 2 : 1;
+  keys.forEach((e, k) => { const r = top + Math.floor(k / 5), col = 1 + 2 * (k % 5) + (!flat && k > 4 ? 1 : 0); at(e, `${r} / ${col} / ${r + 1} / ${col + 2}`); });
+  at($('count'), flat ? '1 / 1 / 2 / 11' : '3 / 1 / 4 / 5');
+  at($('eraseBtn'), flat ? '3 / 9 / 4 / 11' : '3 / 5 / 4 / 11');
+  stage.style.paddingBlock = '2px 4px';
+  const spare = Math.max(0, usual - rest - slate - rows * kh);
+  stage.style.marginBlock = `auto ${Math.floor(Math.min(spare / 2, Math.max(0, H - rest - slate - rows * kh)))}px`;
+  draw(slate, 8, kg, kh * .56);
+}
+// Puts the sizes on the page: the slate, its digits and lines, the gap to the pad and the digits of the keys.
+function draw(slate, gap, kg, fk) {
+  const { f, t, c, gw } = slateOf(slate);
+  geo = { c, t };
   const root = document.documentElement.style;
   root.setProperty('--c', c + 'px'); root.setProperty('--t', t + 'px'); root.setProperty('--f', f + 'px');
   // The digits: two thirds of a cell, and never under 30 px while the cell holds them.

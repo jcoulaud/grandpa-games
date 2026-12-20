@@ -59,10 +59,10 @@
     font: 600 var(--f)/1 var(--ui); color: var(--ink); }
   .letter { pointer-events: none; }
   .cell::before, .cell::after { content: ""; position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
-  .cell:hover::after { inset: 8%; background: rgba(166,58,80,.13); }
+  @media (hover: hover) { .cell:hover::after { inset: 8%; background: rgba(166,58,80,.13); } }
   /* The lines from the first letter chosen: a soft yellow dot on each letter they cross. */
   .cell.lane::after { inset: 18%; background: rgba(255,200,61,.42); }
-  .cell.lane:hover::after { inset: 8%; background: rgba(255,200,61,.6); }
+  @media (hover: hover) { .cell.lane:hover::after { inset: 8%; background: rgba(255,200,61,.6); } }
   /* The first letter chosen: a yellow disc in a dark hairline, with a glow. */
   .cell.anchor::before { inset: 3%; background: #FFE08A; box-shadow: 0 0 0 4px var(--gold), 0 0 0 5.5px #5A4300, 0 0 16px 5px rgba(255,200,61,.8); z-index: -1; }
   /* "Montrer un mot": a thick dashed blue ring, in the ink of a felt pen, around the first letter of a word,
@@ -84,6 +84,7 @@
   .band.try { background: rgba(196,18,47,.08); box-shadow: none; border: 3px dashed #C4122F; }
 
   /* The list beside the grid: the theme as a headline, then the words. */
+  #side { display: contents; }
   #list { flex: none; display: flex; flex-direction: column; min-width: 0; }
   #kicker { font: 700 20px/1.1 var(--ui); letter-spacing: .08em; text-transform: uppercase; color: #A63A50; }
   #theme { margin: 4px 0 0; font: 700 30px/1.1 var(--ui); letter-spacing: -.01em; white-space: nowrap; }
@@ -159,9 +160,6 @@
   html.low .gpaper { padding: 8px; }
 
   @media (max-width: 700px) {
-    #hintBtn, #helpBtn { flex-direction: column; gap: 0; padding: 3px 2px; text-align: center; font-size: 18px; }
-    #theme { font-size: 26px; white-space: normal; }
-    #list { align-self: stretch; }
     .guide-pic, html.low .guide-pic { --gc: 36px; padding: 14px 8px; gap: 14px 12px; }
     .gdir { padding: 8px 6px 6px; } .gdir b { font-size: 20px; } .gdir svg { width: 84px; height: 84px; }
     .garrow { width: 40px; }
@@ -169,10 +167,28 @@
     .guide-pic.with-list { --gc: 29px; flex-wrap: nowrap; gap: 10px; }
     .with-list .gpaper { padding: 7px; }
     .glist b { font-size: 20px; } .glist span { font-size: 20px; gap: 6px; } .glist span::before { width: 12px; height: 12px; }
-    #words { grid-auto-flow: row; grid-template-columns: 1fr 1fr; grid-template-rows: none; }
-    /* On a phone the list is under the grid: the button comes first, right under the letters. */
-    #drop { order: -1; margin: 0 0 12px; }
   }
+  /* A phone: the theme, the count and the words to find stand above the grid, in view with it, and « Enlever »
+     under it where there is room. Sideways (.wide), they stay on the right while a low window scrolls the grid. */
+  #next { display: none; }
+  .phone-ui #sheet { box-shadow: none; }
+  .phone-ui #sheet::before { display: none; }
+  .phone-ui #next { display: block; align-self: stretch; order: -1; }
+  .phone-ui #head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .phone-ui #sheet #theme { margin: 0; font-size: 18px; line-height: 20px; white-space: normal; }
+  .phone-ui #sheet #count { margin: 0; font-size: 14px; line-height: 20px; }
+  .phone-ui #sheet :is(#kicker, hr) { display: none; }
+  .phone-ui #sheet #words { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .phone-ui #sheet #words li { gap: 4px; line-height: 1.18; }
+  .phone-ui #words .dot { width: 10px; height: 10px; border-width: 2px; }
+  .phone-ui #words li.found .w::after { height: 2px; }
+  .phone-ui #words li.hinted .w { text-underline-offset: 3px; text-decoration-thickness: 2px; }
+  .phone-ui #sheet #list { align-self: stretch; }
+  .phone-ui #sheet #drop { margin: 0; width: 100%; font-size: 18px; }
+  .phone-ui #sheet.tight #list { display: none; }
+  .phone-ui #sheet.stack.tight #theme { font-size: 15px; } .phone-ui #sheet.stack.tight #head { gap: 4px; } .phone-ui #sheet.stack.tight #count { font-size: 13px; white-space: nowrap; }
+  .phone-ui #sheet.wide #side { position: sticky; top: 6px; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .phone-ui #sheet.wide #head { flex-direction: column; gap: 0; margin-bottom: 4px; }
   @media (prefers-reduced-motion: no-preference) {
     .cell.hint::before { animation: ringIn .48s ease-out; }
     .cell.anchor::before { animation: ringIn .36s ease-out; }
@@ -222,14 +238,15 @@
 <div id="table">
   <div id="sheet">
     <div id="board"><div id="bands"></div><div id="grid" role="grid" aria-label="Grille de lettres"></div><div id="stamp" aria-hidden="true">Bravo !</div></div>
+    <div id="side"><div id="next"></div>
     <div id="list">
       <div id="kicker">Mots mêlés</div>
-      <h2 id="theme"></h2>
-      <p id="count"></p>
+      <div id="head"><h2 id="theme"></h2>
+      <p id="count"></p></div>
       <hr>
       <ul id="words" aria-label="Les mots à trouver"></ul>
       <button id="drop" data-icon="close"><span>Enlever le <b></b></span></button>
-    </div>
+    </div></div>
   </div>
 </div>
 <footer id="rail"><div class="zoom"></div></footer>
@@ -282,6 +299,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="words.js"></script>
 <script src="engine.js"></script>
@@ -357,7 +376,8 @@ function load() {
 /* ---------- His clicks ----------
    A click chooses the first letter, a click on another letter ends the word, a click on the same letter
    cancels it. A drag of more than 16 px from one letter to another also works: it ends on the letter
-   where the button is let go. A second click within half a second on the same letter, or within 24 px,
+   where the button is let go. A finger only taps the two ends: a swipe scrolls the page, and leaves the
+   letter chosen and the message as they were. A second click within half a second on the same letter, or within 24 px,
    is a double-click: it counts as one click. */
 let lastTap = null, press = null;
 const chosen = i => `Cliquez sur la dernière lettre du mot que vous avez trouvé.\nPour annuler, cliquez encore sur le ${G.grid[i]}.`;
@@ -438,11 +458,12 @@ gridEl().addEventListener('pointerdown', e => {
   if (!cell || e.button !== 0) return;
   // A touch keeps the events on the letter it started on: release it, so the letter under the finger is known.
   if (cell.hasPointerCapture && cell.hasPointerCapture(e.pointerId)) cell.releasePointerCapture(e.pointerId);
-  press = { i: +cell.dataset.i, x: e.clientX, y: e.clientY, moved: false };
+  press = { i: +cell.dataset.i, x: e.clientX, y: e.clientY, moved: false, touch: e.pointerType === 'touch' };
 });
 // A drag starts once the pointer is 16 px away, on another letter: a small move inside a letter stays a click.
 addEventListener('pointermove', e => {
   if (!press || press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 16) return;
+  if (press.touch) { press = null; return; }
   const at = cellOf(e);
   // A press that left its letter by 16 px is a drag, even if it comes back to it.
   if (at !== press.i) press.far = true;
@@ -465,6 +486,7 @@ addEventListener('pointerup', e => {
   Kit.say(chosen(p.i));
 });
 addEventListener('pointercancel', () => { press = null; });
+$('table').addEventListener('scroll', () => { press = null; });
 
 /* ---------- Buttons ---------- */
 async function undo() {
@@ -508,6 +530,9 @@ function showHint() {
     hintW = M.hint(G, hintW); hintMore = false;
     text = `Le mot ${name(hintW)} commence par la lettre entourée de bleu. Cliquez dessus.`;
   }
+  // A low phone may have scrolled the letter away.
+  const shown = M.cells(G, hintW), end = hintMore && anchor !== shown.at(-1) ? shown.at(-1) : shown[0];
+  if (document.documentElement.classList.contains('phone-ui')) cellEls[end].scrollIntoView({ block: 'nearest', inline: 'nearest' });
   // Another letter is chosen: it must go first, or the next click would end a word at it.
   if (anchor >= 0 && own < 0) text = text.replace(/ Cliquez dessus\.$| : cliquez sur la première, puis sur la dernière\.$/, '.') + ` Enlevez d'abord le ${L} : cliquez encore dessus.`;
   render();
@@ -668,33 +693,34 @@ function build() {
 // one to three columns and the size of its words, whatever leaves the largest squares.
 function layout() {
   const n = G.size, W = table.clientWidth, H = table.clientHeight;
-  const phone = innerWidth < 700;
+  const phone = document.documentElement.classList.contains('phone-ui');
+  if (($('head').parentElement === $('next')) !== phone) {
+    if (phone) $('next').append($('head'), wordsEl);
+    else { $('kicker').after($('head')); $('drop').before(wordsEl); }
+  }
+  if (phone) return layoutPhone(n, W, H);
+  sheet.classList.remove('stack', 'wide', 'tight');
+  sheet.style.width = '';
   // Use the compact margins with the compact toolbar too, so zooming in leaves room for 13 rows.
-  const low = !phone && (H < 370 || (n === 13 && document.documentElement.classList.contains('low')));
+  const low = H < 370 || (n === 13 && document.documentElement.classList.contains('low'));
   const frame = low ? 10 : 16;
-  const pad = phone ? 10 : low ? 5 : Math.round(Math.max(10, Math.min(22, H * .025)));
-  const gap = phone ? 14 : low ? 16 : Math.round(Math.max(18, Math.min(40, W * .025)));
+  const pad = low ? 5 : Math.round(Math.max(10, Math.min(22, H * .025)));
+  const gap = low ? 16 : Math.round(Math.max(18, Math.min(40, W * .025)));
   sheet.style.setProperty('--pad', pad + 'px');
   sheet.style.setProperty('--gap', gap + 'px');
-  sheet.classList.toggle('stack', phone);
-  if (phone) {
-    cell = Math.floor(Math.min((W - 2 * pad - frame - 4) / n, 60));
-    sheet.style.setProperty('--lf', '20px');
-  } else {
-    let best = null;
-    for (const lf of [26, 24, 22, 20]) for (const cols of [1, 2, 3]) {
-      sheet.style.setProperty('--lf', lf + 'px');
-      wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / cols)));
-      const lw = listEl.offsetWidth, lh = listEl.offsetHeight;
-      if (lh > H - 2 * pad) continue;
-      const c = Math.floor(Math.min((H - 2 * pad - frame) / n, (W - 2 * pad - gap - lw - frame - 8) / n, 64));
-      if (!best || c > best.c) best = { c, lf, cols };
-    }
-    best = best || { c: Math.floor((H - 2 * pad - frame) / n), lf: 20, cols: G.words.length > 12 ? 3 : 2 };
-    cell = Math.max(20, best.c);
-    sheet.style.setProperty('--lf', best.lf + 'px');
-    wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / best.cols)));
+  let best = null;
+  for (const lf of [26, 24, 22, 20]) for (const cols of [1, 2, 3]) {
+    sheet.style.setProperty('--lf', lf + 'px');
+    wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / cols)));
+    const lw = listEl.offsetWidth, lh = listEl.offsetHeight;
+    if (lh > H - 2 * pad) continue;
+    const c = Math.floor(Math.min((H - 2 * pad - frame) / n, (W - 2 * pad - gap - lw - frame - 8) / n, 64));
+    if (!best || c > best.c) best = { c, lf, cols };
   }
+  best = best || { c: Math.floor((H - 2 * pad - frame) / n), lf: 20, cols: G.words.length > 12 ? 3 : 2 };
+  cell = Math.max(20, best.c);
+  sheet.style.setProperty('--lf', best.lf + 'px');
+  wordsEl.style.setProperty('--rows', String(Math.ceil(G.words.length / best.cols)));
   let f = Math.min(cell * .9, Math.max(30, cell * .62));
   if (n === 13) {
     // At 130% on the laptop a square is 24 CSS pixels. Use up to 97% for a 30 px letter.
@@ -703,11 +729,47 @@ function layout() {
     const z = Zoom.z();
     const target = Math.max(30 * z, innerHeight / 30);
     const limit = Math.max(20, Math.floor(innerHeight * .045));
-    f = Math.min(cell * .97, phone ? 30 : Math.min(target, limit) / z);
+    f = Math.min(cell * .97, Math.min(target, limit) / z);
   }
+  setCell(f);
+}
+function setCell(f) {
   sheet.style.setProperty('--c', cell + 'px');
   sheet.style.setProperty('--f', f + 'px');
   sheet.style.setProperty('--h', Math.round(cell * .8) + 'px');
+}
+
+// A phone. Upright, the words, the grid and « Enlever » share the height: the words take the largest type that
+// leaves the squares the whole width, then the button goes, then the squares get smaller. Sideways, the grid
+// stands beside them, with squares of 24 px or more, and the table scrolls to its last rows.
+function layoutPhone(n, W, H) {
+  // The frame adds 8 px to the squares, and its outer rule 4 px more, in the padding.
+  const wide = innerWidth >= 560 && innerHeight <= 500, frame = 8, pad = 5, gap = wide ? 12 : 6;
+  sheet.style.setProperty('--pad', pad + 'px');
+  sheet.style.setProperty('--gap', gap + 'px');
+  sheet.style.width = W - 8 + 'px';
+  sheet.classList.toggle('stack', !wide);
+  sheet.classList.toggle('wide', wide);
+  const next = $('next'), full = Math.floor(Math.min((W - 8 - 2 * pad - frame) / n, 60));
+  const type = (sizes, fits) => { for (const lf of sizes) { sheet.style.setProperty('--lf', lf + 'px'); if (fits()) return true; } return false; };
+  if (wide) {
+    cell = Math.floor(Math.max(W < 700 ? 24 : 28, Math.min((H - 2 * pad - frame) / n, 44)));
+    sheet.style.setProperty('--c', cell + 'px');
+    const fits = room => () => next.offsetHeight <= room;
+    sheet.classList.toggle('tight', !type([20, 18, 17, 16], fits(H - 84)));
+    if (sheet.classList.contains('tight')) type([18, 17, 16, 15, 14, 13], fits(H - 20));
+  } else {
+    // What the words may take beside a grid of squares of c px, with the button or without it.
+    const room = (c, drop) => H - 2 * pad - n * c - frame - gap - (drop ? 54 + gap + 4 : 0);
+    const fits = (c, drop) => () => next.offsetHeight <= room(c, drop);
+    cell = full;
+    const drop = type([22, 20, 18, 17, 16, 15, 14], fits(full, true));
+    sheet.classList.toggle('tight', !drop);
+    if (!drop && !type([18, 17, 16, 15, 14, 13], fits(full, false))) {
+      cell = Math.max(20, Math.min(full, Math.floor((H - 2 * pad - frame - gap - next.offsetHeight) / n)));
+    }
+  }
+  setCell(Math.min(cell * .86, Math.max(20, cell * .68)));
 }
 
 // Puts a band from the middle of cell a to the middle of cell b.

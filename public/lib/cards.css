@@ -54,4 +54,22 @@
   #help .guide-art { gap: 8px; }
 }
 
+/* A phone: the cards are small, so the corner grows until it reads at arm's length, and one large suit takes
+   the place of the pips. The game puts the class on its table: "big-ix" when the cards cover each other in a
+   column (the rank beside its suit), "big-ix in-hand" when they lie side by side in a hand (the suit under the rank). */
+.big-ix > .card > .ix { left: calc(var(--w) * .06); top: calc(var(--w) * .05); width: auto; flex-direction: row; gap: calc(var(--w) * .05); font-size: calc(var(--w) * .42); line-height: .86; }
+.big-ix > .card > .ix > .s { width: calc(var(--w) * .3); height: calc(var(--w) * .3); }
+.big-ix > .card > .c.pips { display: none; }
+.big-ix > .card > .c.pic { left: 14%; right: 14%; top: 38%; bottom: 5%; }
+/* The second corner becomes the large suit: its rank is hidden. A card with a picture keeps the picture. */
+.big-ix > .card > .ix.end { top: auto; left: auto; right: calc(var(--w) * .1); bottom: calc(var(--w) * .1); transform: none; font-size: 0; }
+.big-ix > .card > .ix.end > .s { width: calc(var(--w) * .56); height: calc(var(--w) * .56); }
+.big-ix > .card > .c.pic + .ix.end { display: none; }
+/* "big-ix tight": a long column on a phone on its side shows a thin strip of each card. */
+.big-ix.tight > .card > .ix:not(.end) { top: 0; font-size: max(13px, calc(var(--w) * .32)); line-height: .84; }
+.big-ix.tight > .card > .ix:not(.end) > .s { width: max(11px, calc(var(--w) * .25)); height: max(11px, calc(var(--w) * .25)); }
+.big-ix.in-hand > .card > .ix:not(.end) { flex-direction: column; align-items: flex-start; gap: calc(var(--w) * .04); font-size: calc(var(--w) * .38); }
+.big-ix.in-hand > .card > .ix.end > .s { width: calc(var(--w) * .48); height: calc(var(--w) * .48); }
+.big-ix.in-hand > .card > .c.pic { left: 44%; right: 5%; top: 30%; bottom: 6%; }
+
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }

@@ -18,6 +18,8 @@ const holes = () => course(game.level, game.seed);
 const finished = () => game.rounds.length === 9 && current(game).done;
 const sum = () => totalStrokes(game);
 const totalPar = () => holes().reduce((n, h) => n + h.par, 0);
+// A phone shows a shorter first line, so the hole keeps its room (lib/zoom.js sets the class).
+const phone = () => document.documentElement.classList.contains('phone-ui');
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const plural = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
 // How a score compares with the par, as on the score card.
@@ -107,7 +109,9 @@ function render(message) {
     message ||
       (done
         ? 'Le trou est terminé : cliquez sur « ' + shoot.textContent + ' ».'
-        : 'Cliquez sur le gazon, là où la balle doit s’arrêter, ou tirez la balle en arrière.')
+        : phone()
+          ? 'Cliquez sur le gazon pour viser, ou tirez la balle en arrière.'
+          : 'Cliquez sur le gazon, là où la balle doit s’arrêter, ou tirez la balle en arrière.')
   );
   if (done) Kit.point(shoot);
   else coachSpot();
@@ -171,7 +175,8 @@ function pullOf(p) {
   const dx = ball.x - hand.x,
     dz = ball.z - hand.z,
     d = Math.hypot(dx, dz) || 1,
-    full = Math.max(150, Math.min(280, $('stage').clientHeight * 0.45)),
+    // A phone has little room behind the ball, so a full pull is shorter there.
+    full = Math.max(phone() ? 96 : 150, Math.min(280, $('stage').clientHeight * 0.45)),
     strength = Math.min(1, (px - CANCEL) / (full - CANCEL)),
     // The longest shot crosses the hole; a short pull is a gentle putt.
     reach = distOf(h, strength);

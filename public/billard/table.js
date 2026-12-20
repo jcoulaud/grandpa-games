@@ -42,10 +42,10 @@ export function createTable(canvas, T) {
     if (!cw || !ch) return false;
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
-    portrait = ch > cw * 1.15;
     const ew = L + 2 * (WOOD + CUSHION),
-      eh = W + 2 * (WOOD + CUSHION),
-      [aw, ah] = portrait ? [eh, ew] : [ew, eh];
+      eh = W + 2 * (WOOD + CUSHION);
+    portrait = ch > cw; // the way that draws the table larger
+    const [aw, ah] = portrait ? [eh, ew] : [ew, eh];
     s = Math.min(canvas.width / aw, canvas.height / ah);
     const ox = (canvas.width - aw * s) / 2 + (WOOD + CUSHION) * s,
       oy = (canvas.height - ah * s) / 2 + (WOOD + CUSHION) * s;
@@ -600,6 +600,7 @@ export function createTable(canvas, T) {
     state,
     draw: redraw,
     toTable,
+    metres: px, // css pixels of the page, in metres of the table
     toScreen: (x, y) => {
       const { X, Y } = toScreen(x, y);
       return { x: X / dpr, y: Y / dpr };

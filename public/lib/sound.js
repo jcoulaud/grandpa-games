@@ -124,11 +124,13 @@
       key.addEventListener('click', () => { on = !on; write(on); drawAll(); changed(); if (on) { unlock(); setTimeout(() => play('tap'), 30); } });
       box.prepend(key);
     }
-    key.innerHTML = speaker(on) + (on ? 'Couper le son' : 'Remettre le son');
+    const label = on ? 'Couper le son' : 'Remettre le son';
+    key.innerHTML = speaker(on) + (box.id === 'guideSound' ? '' : label);
+    key.setAttribute('aria-label', label);
     key.title = on ? 'Ne plus entendre les sons des jeux' : 'Entendre les sons des jeux';
     key.setAttribute('aria-pressed', String(!on));
   }
-  const drawAll = () => document.querySelectorAll('.zoom').forEach(draw);
+  const drawAll = () => document.querySelectorAll('.zoom, #guideSound').forEach(draw);
   // lib/zoom.js draws its keys on DOMContentLoaded too, and it loads first, so the sound key goes before them.
   addEventListener('DOMContentLoaded', drawAll);
   addEventListener('storage', e => { if (e.key === KEY) { on = read(); drawAll(); changed(); } });

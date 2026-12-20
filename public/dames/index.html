@@ -217,6 +217,17 @@
     .pc, .pc.moving { transition: none; }
     .sq.go.hint::before, .pc.hint b, .dots i, .tray i.new { animation: none; }
   }
+
+  .phone-ui #colR { gap: 6px; }
+  .phone-ui #colR.below { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phone-ui #drawNote { grid-column: 1 / -1; font-size: 14px; padding: 4px; }
+  .phone-ui .panel { padding: 6px; border-radius: 12px; }
+  .phone-ui .panel .head { gap: 6px; }
+  .phone-ui .panel .disc { width: 18px; height: 18px; }
+  .phone-ui .panel .head span, .phone-ui .tray { display: none; }
+  .phone-ui .panel b { font-size: 15px; }
+  .phone-ui .panel .now, .phone-ui .took { font-size: 13px; margin-top: 4px; padding: 0; }
+
 </style>
 <script src="../lib/zoom.js"></script>
 <script src="../lib/sound.js"></script>
@@ -299,6 +310,8 @@
 </div>
 
 <script src="../lib/store.js"></script>
+<script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
 <script src="../lib/kit.js"></script>
 <script src="engine.js"></script>
 <script>
@@ -735,13 +748,14 @@ function build() {
 let twoCols = null, layoutMode = null;
 function layout() {
   const W = table.clientWidth, H = table.clientHeight;
-  const panelW = 290, gap = 36;
+  const phone = document.documentElement.classList.contains('phone-ui');
+  const panelW = phone ? 198 : 290, gap = phone ? 14 : 36;
   const byH = (H - 30) / 10.4;
   const byTwo = (W - 2 * (panelW + gap) - 40) / 10.4, byOne = (W - panelW - gap - 40) / 10.4;
-  const mode = byTwo >= Math.min(byH, 60) ? 2 : byOne >= 40 ? 1 : 0;
+  const mode = phone ? (W >= 550 && W > H ? 1 : 0) : byTwo >= Math.min(byH, 60) ? 2 : byOne >= 40 ? 1 : 0;
   // Under the board, the draw warning still shows without scrolling.
   const note = mode === 0 && $('drawNote').textContent ? $('drawNote').offsetHeight + 24 : 0;
-  S = Math.floor(Math.max(20, Math.min(byH - note / 10.4, mode === 2 ? byTwo : mode === 1 ? byOne : (W - 16) / 10.4, 92)));
+  S = Math.floor(Math.max(20, Math.min(byH - (note + (phone && !mode ? 94 : 0)) / 10.4, mode === 2 ? byTwo : mode === 1 ? byOne : (W - 16) / 10.4, 92)));
   const F = Math.round(S * .2);
   BY = mode ? Math.max(F + 6, Math.round((H - 10 * S) / 2)) : F + 8;
   BX = mode === 1 ? Math.max(F + 20, Math.round((W - 10 * S - gap - panelW) / 2)) : Math.round((W - 10 * S) / 2);
@@ -753,6 +767,7 @@ function layout() {
   for (let n = 1; n <= 50; n++) { squares[n].style.left = colOf(n) * S + 'px'; squares[n].style.top = rowOf(n) * S + 'px'; }
   const L = $('colL'), R = $('colR');
   if (mode !== layoutMode) {
+    R.classList.toggle('below', !mode);
     layoutMode = mode; twoCols = mode === 2;
     if (twoCols) L.prepend($('whoB')); else R.prepend($('whoB'));
     // On a narrow window the column is under the board: the draw warning goes first, so it is seen.
@@ -768,7 +783,7 @@ function layout() {
     R.style.top = BY + 10 * S + F + 16 + 'px'; R.style.height = 'auto';
   }
   R.style.justifyContent = twoCols ? 'flex-end' : mode ? 'space-between' : 'flex-start';
-  R.style.paddingBottom = mode ? '0' : '16px';
+  R.style.paddingBottom = mode || phone ? '0' : '16px';
   table.style.overflowY = mode ? 'hidden' : 'auto';
   L.style.display = twoCols ? 'flex' : 'none';
   L.style.left = BX - F - gap - panelW + 'px'; L.style.width = panelW + 'px'; L.style.top = BY - F + 'px';

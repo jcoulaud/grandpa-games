@@ -146,45 +146,86 @@ html.low .pt-pic {padding-block:8px}
 .pt-styles span {display:flex;gap:10px;align-items:center;padding:4px 10px;border-radius:10px;border:2px solid #b8ab8e;background:#fff;font:600 19px/1.15 var(--ui)}
 .pt-styles span em {font-style:normal;font-weight:500;color:#4b5546}
 .pt-pic .guide-hand {left:calc(50% + 120px);top:calc(100% - 64px)}
+/* A phone (lib/zoom.js sets .phone-ui): the two players on one line, the terrain, then the keys. « #table » in
+   each rule outranks the rules of a short window, which a phone also is. */
+#styleBtn,.phone-ui .wide {display:none}
+.phone-ui #table#table {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:5px;margin:0 5px 5px;font-size:14px}
+.phone-ui #table #card {position:relative;z-index:1;overflow:visible;grid-column:1;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;padding:3px 4px 4px;border-top-width:3px}
+.phone-ui #table #meneLine {grid-column:2;grid-row:1;flex-direction:column;gap:0;font-size:13px;line-height:1.1}
+.phone-ui #table #goalLine {display:block;white-space:nowrap}
+.phone-ui #table #mene {font-size:15px}
+.phone-ui #table .player {grid-row:1;grid-template-columns:28px minmax(0,1fr) auto;padding:2px 5px;gap:0 5px;border-width:2px;border-radius:11px}
+.phone-ui #table .player img {width:28px;height:28px}
+.phone-ui #table .player .name {font-size:15px}
+.phone-ui #table .player .pts {font-size:24px}
+.phone-ui #table .player .left {gap:3px}
+.phone-ui #table .player .left i {width:13px;height:13px}
+/* The slope and who has the point: one line each over the trees, so the terrain keeps its size. */
+.phone-ui #table :is(#slopeLine,#pointBox) {position:absolute;left:5px;top:calc(100% + 10px);pointer-events:none}
+.phone-ui #table #slopeLine {font-size:14px;padding:1px 7px;border-width:1px;max-width:calc(100% - 10px)}
+.phone-ui #table #pointBox {right:5px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:1px 7px;border-width:2px;border-radius:10px}
+.phone-ui #table #pointBox[hidden] {display:none}
+.phone-ui #table #card.sloped #pointBox {top:calc(100% + 35px)}
+.phone-ui #table #pointText {font-size:15px}
+.phone-ui #table #ranking {display:flex;gap:8px}
+.phone-ui #table #ranking li {font-size:14px;grid-template-columns:19px auto;gap:3px}
+.phone-ui #table #ranking li:nth-child(n+3),.phone-ui #table #ranking .who {display:none}
+.phone-ui #table #ranking .rk {width:19px;height:19px;font-size:13px}
+.phone-ui #table :is(#stage,#console) {grid-column:1}
+.phone-ui #table #console {display:grid;gap:5px;padding:5px 6px 8px}
+.phone-ui #table :is(#console h2,#howTo) {display:none}
+.phone-ui #table #console button {min-height:44px;font-size:15px}
+.phone-ui #table #mode {gap:5px}
+.phone-ui #table #mode button svg {width:18px;height:18px}
+.phone-ui #table #styles {grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.phone-ui #table #styles button {grid-template-columns:1fr;grid-template-rows:auto;justify-items:center;text-align:center;padding:2px}
+.phone-ui #table :is(#styles button svg,#styles .ds) {display:none}
+.phone-ui #table #styles .nm {font-size:15px;line-height:1.05}
+.phone-ui #table :is(#styles,#mode)[hidden] {display:none}
+.phone-ui #table #trim {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0;padding:0;border:0}
+.phone-ui #table #trim button {flex-direction:column;gap:0;padding:1px 2px;font-size:14px;line-height:1.05}
+/* The four arrows stand above their words, all on one line. */
+.phone-ui #table #trim button svg {width:20px;height:20px;order:-1}
+.phone-ui #table #console #shoot {min-height:48px;font-size:19px;margin:0}
+.phone-ui #sheet {padding:7px 14px} .phone-ui #sheet b {font-size:18px} .phone-ui #sheet span {font-size:14px}
+.phone-ui #ribbon {font-size:28px;padding:6px 22px}
+@media (max-width:359px),(min-width:560px) and (max-height:500px) {
+ .phone-ui #table .player {grid-template-columns:24px minmax(0,1fr) auto;padding-inline:3px;gap:0 4px}
+ .phone-ui #table .player img {width:24px;height:24px}
+ .phone-ui #table .player .name {font-size:14px}
+ .phone-ui #table .player .pts {font-size:22px}
+ .phone-ui #table .player .left {gap:2px}
+ .phone-ui #table #trim button {font-size:13px}
+ .phone-ui #table #trim button svg {width:17px;height:17px}
+}
+/* No room for the three ways of throwing: a key names the one in use, and shows them in the place of the arrows. */
+@media (min-height:501px) and (max-height:699px),(max-width:359px),(max-height:385px) {
+ .phone-ui #table #mode:has(#styleBtn:not([hidden])) {grid-template-columns:1fr 1fr 1.25fr}
+ .phone-ui #table #styleBtn:not([hidden]) {display:inline-flex;padding:2px;line-height:1.05;text-align:center}
+ .phone-ui #table #console:not(.choosing) #styles,.phone-ui #table #console.choosing:has(#styles:not([hidden])) #trim {display:none}
+ .phone-ui #table #console.choosing #styles {min-height:51px}
+ .phone-ui #table #trim button {min-height:51px}
+}
+/* A phone on its side: the score, the terrain, the keys. */
+@media (min-width:560px) and (max-height:500px) {
+ .phone-ui #table#table {grid-template-columns:118px minmax(0,1fr) clamp(238px,32%,300px);grid-template-rows:minmax(0,1fr)}
+ .phone-ui #table #card {grid-template-columns:minmax(0,1fr)}
+ .phone-ui #table :is(#meneLine,.player) {grid-column:1;grid-row:auto}
+ .phone-ui #table :is(#slopeLine,#pointBox) {position:static}
+ .phone-ui #table #slopeLine {white-space:normal;padding:1px 3px}
+ .phone-ui #table #pointBox {flex-direction:column;align-items:stretch;gap:1px;padding:2px 5px}
+ .phone-ui #table #ranking {flex-direction:column;gap:0}
+ .phone-ui #table #stage {grid-column:2} .phone-ui #table #console {grid-column:3}
+ .phone-ui #table #mode:has(#styleBtn) button {padding-inline:2px}
+}
+/* The lowest windows keep the nearest boule only, and no icon beside « Pointer » and « Tirer ». */
+@media (min-width:560px) and (max-height:385px) {
+ .phone-ui #table #mode button svg {display:none}
+}
+@media (min-width:560px) and (max-height:350px) {
+ .phone-ui #table #card.sloped #goalLine,.phone-ui #table #ranking li:nth-child(n+2) {display:none}
+}
 @media (max-width:699px) {
- #table {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:5px;margin:0 5px 5px;font-size:14px}
- #card {grid-column:1;grid-template-columns:1fr 1fr;align-items:center;gap:4px 6px;padding:4px 6px 6px;border-top-width:3px}
- #meneLine {grid-column:1/-1;flex-direction:row;align-items:center;justify-content:center;gap:8px;font-size:14px}
- #card.sloped #goalLine {display:none}
- #slopeLine {font-size:14px;padding:1px 6px;border-width:1px}
- #mene {font-size:16px}
- .player {grid-template-columns:30px minmax(0,1fr) auto;padding:4px 5px 3px;gap:0 5px}
- .player img {width:30px;height:30px}
- .player .name {font-size:16px}
- .player .pts {font-size:26px}
- .player .left i {width:13px;height:13px}
- #pointBox {grid-column:1/-1;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 8px;padding:3px 8px;border-width:2px}
- #pointText {font-size:16px}
- #ranking {grid-auto-flow:column;justify-content:end;gap:8px}
- #ranking li {font-size:14px;grid-template-columns:19px auto;gap:3px}
- #ranking li:nth-child(n+3) {display:none}
- #ranking .rk {width:19px;height:19px;font-size:13px}
- #ranking .who {display:none}
- #stage,#console {grid-column:1}
- #console {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px}
- #console h2,#howTo {display:none}
- #trim {grid-column:1/-1}
- #styles,#mode {grid-column:1/-1}
- #styles {grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
- #trim {margin-top:2px;padding-top:4px}
- #mode button svg {width:18px;height:18px}
- #styles button {grid-template-columns:1fr;justify-items:center;text-align:center;padding:2px}
- #styles button svg,#styles .ds {display:none}
- #styles .nm {font-size:14px}
- #trim {grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
- #trim button {flex-direction:column;gap:0;font-size:13px}
- #trim button svg {width:18px;height:18px}
- #console button {min-height:44px;font-size:14px}
- #console #shoot {grid-column:1/-1;min-height:48px;font-size:18px}
- #msg,#msg.long {font-size:16px;line-height:1.15;min-height:66px;height:auto;padding-block:3px}
- #say {padding:5px}
- #sheet b {font-size:18px} #sheet span {font-size:14px}
- #ribbon {font-size:28px;padding:6px 22px}
  .pt-styles span {font-size:15px}
  .pt-pic > svg.half {max-height:112px}
  .pt-rank {font-size:16px;padding:6px 10px} .pt-rank b {font-size:18px}
@@ -212,6 +253,7 @@ html.low .pt-pic {padding-block:8px}
   <div id="mode" role="group" aria-label="Pointer ou tirer">
    <button data-mode="pointer" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg>Pointer</button>
    <button data-mode="tirer" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14c5-7 11-8 15-4"/><circle cx="19" cy="14" r="3"/></svg>Tirer</button>
+   <button id="styleBtn" aria-expanded="false" aria-controls="styles">Demi-portée</button>
   </div>
   <div id="styles" role="group" aria-label="La façon de pointer">
    <button data-style="roulette" aria-pressed="false"><svg viewBox="0 0 58 30" aria-hidden="true"><path d="M2 27h54" stroke="#b9a57f" stroke-width="3"/><path class="arc" d="M5 23q5-5 10-1H52" fill="none" stroke="#263326" stroke-width="3" stroke-linecap="round"/><circle cx="53" cy="22" r="3.5" fill="#d23b22"/></svg><span class="nm">Roulette</span><span class="ds">Elle roule tout du long</span></button>
@@ -287,4 +329,6 @@ html.low .pt-pic {padding-block:8px}
   <p class="guide-lead">Pour tirer, choisissez «&nbsp;Tirer&nbsp;», puis cliquez sur une boule de Marius.</p>
   <p class="guide-more">Votre boule vole droit dessus pour la chasser.</p>
 </section>
-</div><script src="../lib/store.js"></script><script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>
+</div><script src="../lib/store.js"></script><script src="../lib/coach.js"></script>
+<script src="../lib/guide.js"></script>
+<script src="../lib/kit.js"></script><script type="module" src="game.js"></script></body></html>
