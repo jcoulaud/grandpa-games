@@ -669,7 +669,8 @@ function build() {
 function layout() {
   const n = G.size, W = table.clientWidth, H = table.clientHeight;
   const phone = innerWidth < 700;
-  const low = !phone && H < 370;
+  // Use the compact margins with the compact toolbar too, so zooming in leaves room for 13 rows.
+  const low = !phone && (H < 370 || (n === 13 && document.documentElement.classList.contains('low')));
   const frame = low ? 10 : 16;
   const pad = phone ? 10 : low ? 5 : Math.round(Math.max(10, Math.min(22, H * .025)));
   const gap = phone ? 14 : low ? 16 : Math.round(Math.max(18, Math.min(40, W * .025)));
